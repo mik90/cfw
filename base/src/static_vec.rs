@@ -11,6 +11,12 @@ pub struct StaticVec<T, const CAPACITY: usize> {
     len: usize,
 }
 
+#[derive(Debug, Clone)]
+pub struct TruncatedStaticVecResult<T, const CAPACITY: usize> {
+    pub vec: StaticVec<T, CAPACITY>,
+    pub dropped_elements: usize,
+}
+
 impl<T, const CAPACITY: usize> StaticVec<T, CAPACITY> {
     pub const fn new() -> Self {
         Self {
@@ -19,6 +25,42 @@ impl<T, const CAPACITY: usize> StaticVec<T, CAPACITY> {
             entries: [const { mem::MaybeUninit::uninit() }; CAPACITY],
             len: 0,
         }
+    }
+
+    pub fn from_vec_truncated(mut dynamic_vec: Vec<T>) -> TruncatedStaticVecResult<T, CAPACITY> {
+        let dropped_elements = dynamic_vec.len().saturating_sub(CAPACITY);
+
+        let mut static_vec = StaticVec::<T, CAPACITY>::new();
+
+        for elem in dynamic_vec.drain(..) {
+            if !static_vec.push(elem) {
+                return TruncatedStaticVecResult {
+                    vec: static_vec,
+                    dropped_elements,
+                };
+            }
+        }
+        return TruncatedStaticVecResult {
+            vec: static_vec,
+            dropped_elements,
+        };
+    }
+
+    /// Returns a StaticVec if the vec's size was the same as [`CAPACITY`].
+    /// Otherwise, returns the provided vec
+    pub fn from_vec(mut dynamic_vec: Vec<T>) -> Result<StaticVec<T, CAPACITY>, Vec<T>> {
+        if dynamic_vec.len() == CAPACITY {
+            let mut static_vec = StaticVec::<T, CAPACITY>::new();
+            for elem in dynamic_vec.drain(..) {
+                debug_assert!(
+                    static_vec.push(elem),
+                    "Length should've already been checked to ensure that Vec will fit into StaticVec"
+                );
+            }
+            return Ok(static_vec);
+        }
+
+        Err(dynamic_vec)
     }
 
     /// Constructs a [`StaticVec`] from an array. Takes ownership fo the array to avoid
@@ -511,6 +553,36 @@ mod tests {
         expect_eq!(vec[0], 11);
         expect_eq!(vec[1], 22);
         expect_eq!(&vec[..], &[11, 22]);
+    }
+
+    #[gtest]
+    fn convert_from_vec_fits() {
+        let dynamic_vec = vec![1usize, 2];
+        let static_vec = StaticVec::<usize, 2>::from_vec(dynamic_vec);
+        expect_true!(static_vec.is_ok(), "Dynamic vec should've fit");
+    }
+
+    #[gtest]
+    fn convert_from_vec_doesnt_fit() {
+        let dynamic_vec = vec![1usize, 2];
+        let static_vec = StaticVec::<usize, 1>::from_vec(dynamic_vec);
+        expect_true!(static_vec.is_err(), "Dynamic vec shouldnt've fit");
+    }
+
+    #[gtest]
+    fn convert_from_vec_truncated_fits() {
+        let dynamic_vec = vec![1usize, 2];
+        let truncated_static_vec = StaticVec::<usize, 2>::from_vec_truncated(dynamic_vec);
+        expect_eq!(truncated_static_vec.vec, static_vec![1usize, 2]);
+        expect_eq!(truncated_static_vec.dropped_elements, 0);
+    }
+
+    #[gtest]
+    fn convert_from_vec_truncated_doesnt_fit() {
+        let dynamic_vec = vec![1usize, 2];
+        let truncated_static_vec = StaticVec::<usize, 1>::from_vec_truncated(dynamic_vec);
+        expect_eq!(truncated_static_vec.vec, static_vec![1usize]);
+        expect_eq!(truncated_static_vec.dropped_elements, 1);
     }
 
     #[gtest]
