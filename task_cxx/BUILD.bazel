@@ -20,10 +20,10 @@ rust_library(
     srcs = glob(["src/**/*.rs"]),
     crate_features = ["cxx"],
     include_default_features = False,
+    # all_crate_deps may not include task_cxx if the 'default features' hack doesn't include cxx.
+    # Although, we already have "cxx" as a feature so what the heck?
     deps = all_crate_deps(normal = True) + [
         ":bridge",
-        "//task",
-        "@crates//:cxx-1.0.205",
     ],
 )
 

@@ -14,9 +14,10 @@ cxx = { workspace = true, optional = true }
 cxx-build = { workspace = true, optional = true }
 
 [features]
-# Off by default so workspace builds need no C++ toolchain; task bridges that
-# alias these types enable `task_cxx/cxx`.
-default = []
+# Enable or disable by default to bring in cxx build.
+# I wish i could set this at the workspace level, maybe using default-members
+# more heavily would make sense.
+default = ["cxx"]
 cxx = ["dep:cxx", "dep:cxx-build", "dep:task"]
 
 [lints]

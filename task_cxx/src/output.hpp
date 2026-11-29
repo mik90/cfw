@@ -97,9 +97,15 @@ class Output {
 
     explicit operator bool() const noexcept { return payload_ != nullptr; }
     T* operator->() const noexcept { return payload_; }
-    T& operator*() const noexcept { return *payload_; }
-    T& value() const noexcept { return *payload_; }
-    T& value_mut() const noexcept { return *payload_; }
+
+    T& operator*() const& noexcept { return *payload_; }
+    T& operator*() const&& noexcept = delete;
+
+    T& value() const& noexcept { return *payload_; }
+    T& value() const&& noexcept = delete;
+
+    T& value_mut() const& noexcept { return *payload_; }
+    T& value_mut() const&& noexcept = delete;
 
     /// Publishes the payload and disarms the handle. Like Rust's
     /// `OutputSpanEntry::send`, this consumes the output.
