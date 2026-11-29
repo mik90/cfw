@@ -40,10 +40,10 @@ impl<T, const CAPACITY: usize> StaticVec<T, CAPACITY> {
                 };
             }
         }
-        return TruncatedStaticVecResult {
+        TruncatedStaticVecResult {
             vec: static_vec,
             dropped_elements,
-        };
+        }
     }
 
     /// Returns a StaticVec if the vec's size was the same as [`CAPACITY`].
