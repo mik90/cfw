@@ -147,11 +147,11 @@ impl ExecutionLogStorage {
         let events = self.events.bind();
         let mut record_publishers = BTreeMap::new();
         for (name, key) in &self.record_publishers {
-            record_publishers.insert(name.clone(), records.take_publisher(key)?);
+            record_publishers.insert(name.into(), records.take_publisher(key)?);
         }
         let mut event_publishers = BTreeMap::new();
         for (name, key) in &self.event_publishers {
-            event_publishers.insert(name.clone(), events.take_publisher(key)?);
+            event_publishers.insert(name.into(), events.take_publisher(key)?);
         }
         let record_capture = Capture::native(records.take_subscriber(&self.record_capture)?);
         let event_capture = Capture::native(events.take_subscriber(&self.event_capture)?);

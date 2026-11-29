@@ -53,9 +53,10 @@ impl ExecutionLogModes {
         self.callbacks.insert(name.into(), mode);
         self
     }
-    pub fn mode_for(&self, name: &str) -> ExecutionLogMode {
+
+    pub fn mode_for(&self, name: impl AsRef<CallbackName>) -> ExecutionLogMode {
         self.callbacks
-            .get(name)
+            .get(name.as_ref())
             .copied()
             .unwrap_or(self.default_mode)
     }

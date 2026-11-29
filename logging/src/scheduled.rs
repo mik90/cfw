@@ -320,7 +320,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
                 .zip(triggers)
                 .enumerate()
                 .map(|(index, (session, trigger))| ScheduledCallback {
-                    name: format!("LogTask[{index}]"),
+                    name: format!("LogTask[{index}]").into(),
                     schedule: schedule
                         .clone()
                         .with_execution_duration(Duration::ZERO)

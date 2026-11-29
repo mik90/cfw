@@ -4,7 +4,7 @@ use std::time::Duration;
 use task::string_interner::{CallbackNameInterner, ChannelNameInterner};
 
 use task::time::FrameworkTime;
-use task::{Callback, Context};
+use task::{Callback, CallbackName, ChannelName, Context};
 
 use crate::PoolIndex;
 
@@ -15,11 +15,11 @@ type Factory<'build, 'graph_storage> =
 
 #[derive(Debug)]
 pub enum GraphBuildError {
-    DuplicateCallback(String),
-    ZeroPeriod(String),
-    NeverRuns(String),
+    DuplicateCallback(CallbackName),
+    ZeroPeriod(CallbackName),
+    NeverRuns(CallbackName),
     Factory {
-        callback: String,
+        callback: CallbackName,
         source: FactoryError,
     },
 }
@@ -48,7 +48,11 @@ impl std::error::Error for GraphBuildError {}
 /// Factories can borrow temporary bindings for `'build`; returned callbacks only
 /// retain their storage borrows for `'graph_storage` and can move to scoped workers.
 pub struct GraphBuilder<'build, 'graph_storage> {
-    factories: Vec<(String, CallbackSchedule, Factory<'build, 'graph_storage>)>,
+    factories: Vec<(
+        CallbackName,
+        CallbackSchedule,
+        Factory<'build, 'graph_storage>,
+    )>,
     channel_names: Arc<ChannelNameInterner>,
 }
 
@@ -68,11 +72,8 @@ impl<'build, 'graph_storage> GraphBuilder<'build, 'graph_storage> {
 
     /// Include channels without callback endpoints, such as fixture-only channels.
     /// Names are sorted to keep their IDs independent of declaration order.
-    pub fn with_channel_names(names: impl IntoIterator<Item = impl AsRef<str>>) -> Self {
-        let mut names: Vec<_> = names
-            .into_iter()
-            .map(|name| name.as_ref().to_owned())
-            .collect();
+    pub fn with_channel_names(names: impl IntoIterator<Item = impl Into<ChannelName>>) -> Self {
+        let mut names: Vec<ChannelName> = names.into_iter().map(|name| name.into()).collect();
         names.sort();
         names.dedup();
         let mut channel_names = ChannelNameInterner::new();
@@ -86,7 +87,7 @@ impl<'build, 'graph_storage> GraphBuilder<'build, 'graph_storage> {
         }
     }
 
-    pub fn add_callback<F, C>(&mut self, name: impl Into<String>, factory: F)
+    pub fn add_callback<F, C>(&mut self, name: impl Into<CallbackName>, factory: F)
     where
         F: FnOnce() -> Result<C, FactoryError> + 'build,
         C: Callback + 'graph_storage,
@@ -96,7 +97,7 @@ impl<'build, 'graph_storage> GraphBuilder<'build, 'graph_storage> {
 
     pub fn add_scheduled_callback<F, C>(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<CallbackName>,
         schedule: CallbackSchedule,
         factory: F,
     ) where
@@ -224,7 +225,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         self,
         mut map: impl FnMut(
             usize,
-            &str,
+            &CallbackName,
             Box<dyn Callback + 'graph_storage>,
         ) -> Result<Box<dyn Callback + 'graph_storage>, E>,
     ) -> Result<Self, E> {
@@ -389,7 +390,7 @@ impl CallbackSchedule {
 }
 
 pub struct ScheduledCallback<'graph_storage> {
-    pub name: String,
+    pub name: CallbackName,
     pub callback: Box<dyn Callback + 'graph_storage>,
     pub schedule: CallbackSchedule,
 }

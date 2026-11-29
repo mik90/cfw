@@ -1,4 +1,6 @@
 //! Declaration-driven construction with externally owned channel storage.
+use task::CallbackName;
+
 use crate::{BuildError, CallbackSchedule, GraphPlan, GraphStorage, Task, TaskRegistration};
 
 /// Collect tasks whose channel annotations provide the default wiring.
@@ -15,7 +17,7 @@ impl ApplicationBuilder {
     /// Configure per-instance wiring through the returned registration.
     pub fn add_task(
         &mut self,
-        name: impl Into<String>,
+        name: impl Into<CallbackName>,
         task: impl Task + 'static,
         schedule: CallbackSchedule,
     ) -> &mut TaskRegistration {

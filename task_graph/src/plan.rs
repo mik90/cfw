@@ -132,14 +132,14 @@ impl ChannelOverrides {
 /// An unbound task and its per-instance configuration, reusable by executor and
 /// test graph construction. Channel wiring becomes fixed during registration.
 pub struct TaskRegistration {
-    name: String,
+    name: CallbackName,
     schedule: crate::CallbackSchedule,
     task: Box<dyn Task>,
     channels: ChannelOverrides,
 }
 impl TaskRegistration {
     pub fn new(
-        name: impl Into<String>,
+        name: impl Into<CallbackName>,
         task: impl Task + 'static,
         schedule: crate::CallbackSchedule,
     ) -> Self {
@@ -185,7 +185,7 @@ impl TaskRegistration {
     }
 }
 
-type TaskDefinition = (String, crate::CallbackSchedule, TaskBinding);
+type TaskDefinition = (CallbackName, crate::CallbackSchedule, TaskBinding);
 
 pub(crate) trait Plan {
     fn forwarding_slots(&self) -> Result<usize, BuildError>;

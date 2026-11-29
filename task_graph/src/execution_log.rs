@@ -12,7 +12,7 @@ use std::{
     time::Instant,
 };
 use task::{
-    Callback, Context, LoanError, Publisher,
+    Callback, CallbackName, Context, LoanError, Publisher,
     execution_log_schema::{
         CallbackDescriptor, Direction, EndpointDescriptor, ExecutionDescriptor, ExecutionLogMode,
         ExecutionLogModes, ExecutionRecord, InternTables, Iox2EventRecord, LoggedIox2Event,
@@ -25,8 +25,8 @@ use task::{
 
 /// Publishers for every callback with execution logging enabled.
 pub struct ExecutionLogPublishers<'graph_storage> {
-    pub records: BTreeMap<String, Publisher<'graph_storage, ExecutionRecord>>,
-    pub iox2_events: BTreeMap<String, Publisher<'graph_storage, Iox2EventRecord>>,
+    pub records: BTreeMap<CallbackName, Publisher<'graph_storage, ExecutionRecord>>,
+    pub iox2_events: BTreeMap<CallbackName, Publisher<'graph_storage, Iox2EventRecord>>,
 }
 
 /// Persisted execution-log metadata. Contains no live records.
@@ -86,7 +86,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
                 validate_record_capacity(name, &endpoints)?;
             }
             descriptors.push(CallbackDescriptor {
-                name: name.into(),
+                name: name.clone(),
                 mode,
                 endpoints: endpoints.clone(),
             });
