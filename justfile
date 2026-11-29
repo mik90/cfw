@@ -52,6 +52,7 @@ bazel-test *flags:
     set -euo pipefail
     bazel test //... "$@"
 
+# Avoids tests tagged as slow. I have better tagging in bazel than cargo.
 bazel-miri *flags:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -64,3 +65,6 @@ bazel-miri-full *flags:
 
 no-std:
     cargo check -p base -p task --no-default-features --target thumbv7em-none-eabihf
+
+# Little bit of everything
+mini-ci: lint bazel-lint test bazel-miri no-std
