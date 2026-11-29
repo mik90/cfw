@@ -54,7 +54,9 @@ impl ExecutionLogModes {
         self
     }
 
-    pub fn mode_for(&self, name: impl AsRef<CallbackName>) -> ExecutionLogMode {
+    /// `CallbackName` borrows as `str`, so both `&CallbackName` and `&str`
+    /// can be looked up without allocating.
+    pub fn mode_for(&self, name: impl AsRef<str>) -> ExecutionLogMode {
         self.callbacks
             .get(name.as_ref())
             .copied()

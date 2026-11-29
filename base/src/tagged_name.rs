@@ -112,7 +112,7 @@ impl<Tag> AsRef<str> for TaggedName<Tag> {
 
 impl<Tag> AsRef<TaggedName<Tag>> for TaggedName<Tag> {
     fn as_ref(&self) -> &Self {
-        &self
+        self
     }
 }
 
@@ -207,7 +207,7 @@ mod tests {
         let mut names = [DummyName::new("b"), DummyName::new("a")];
         names.sort();
         expect_eq!(
-            names.iter().map(AsRef::as_ref).collect::<Vec<_>>(),
+            names.iter().map(DummyName::as_str).collect::<Vec<_>>(),
             ["a", "b"]
         );
     }

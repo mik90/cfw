@@ -171,7 +171,7 @@ impl TaskRegistration {
             return Err(BuildError(format!("duplicate task '{}'", self.name)));
         }
         let start = plan.endpoints.len();
-        plan.active_task = Some(self.name.clone().into());
+        plan.active_task = Some(self.name.clone());
         let binding = self
             .task
             .register(plan, &self.channels)
@@ -179,7 +179,7 @@ impl TaskRegistration {
         plan.active_task = None;
         let binding = binding?;
         plan.tasks
-            .insert(self.name.clone().into(), start..plan.endpoints.len());
+            .insert(self.name.clone(), start..plan.endpoints.len());
         plan.callbacks.push((self.name, self.schedule, binding));
         Ok(())
     }

@@ -146,7 +146,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             }
             if !node.schedule.has_execution_duration() {
                 return Err(StepError::Timing {
-                    callback: node.name,
+                    callback: node.name.to_string(),
                     source: TimingError::MissingDuration,
                 });
             }
@@ -183,7 +183,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 state.event_targets.extend(
                     targets
                         .into_iter()
-                        .map(|(ordinal, target)| ((node.name.clone(), ordinal), target)),
+                        .map(|(ordinal, target)| ((node.name.to_string(), ordinal), target)),
                 );
                 state.events.extend(registrations);
             }
@@ -195,7 +195,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 node.schedule
                     .next_after(state.time)
                     .map_err(|source| StepError::Timing {
-                        callback: node.name.clone(),
+                        callback: node.name.to_string(),
                         source,
                     })?
             };
@@ -207,7 +207,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 next,
             });
             state.notifications.push(notification);
-            state.names.push(node.name);
+            state.names.push(node.name.to_string());
             state.schedules.push(node.schedule);
             state.callbacks.push(node.callback);
         }

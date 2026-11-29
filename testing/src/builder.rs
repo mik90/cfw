@@ -360,7 +360,7 @@ impl UnitTestExecutorBuilder {
         schedule: CallbackSchedule,
     ) -> &mut task_graph::TaskRegistration {
         self.tasks
-            .add_task(name, task, duration.into().apply(schedule))
+            .add_task(name.into(), task, duration.into().apply(schedule))
     }
     pub fn add_test_publisher<T: Send + Sync + 'static>(&mut self, channel: &str) -> TestInput<T> {
         let queue = Arc::new(Mutex::new(VecDeque::new()));
