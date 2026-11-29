@@ -1,4 +1,5 @@
 //! Fixed-capacity inline sequence.
+use alloc::vec::Vec;
 use core::mem;
 use core::ops::Deref;
 use core::slice;
