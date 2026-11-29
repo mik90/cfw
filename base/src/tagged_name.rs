@@ -110,6 +110,12 @@ impl<Tag> AsRef<str> for TaggedName<Tag> {
     }
 }
 
+impl<Tag> AsRef<TaggedName<Tag>> for TaggedName<Tag> {
+    fn as_ref(&self) -> &Self {
+        &self
+    }
+}
+
 // Lets &TaggedName coerce to &str at fn and method boundaries.
 impl<Tag> Deref for TaggedName<Tag> {
     type Target = str;

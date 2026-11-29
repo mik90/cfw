@@ -2,6 +2,8 @@ use crate::clock::WallClock;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex};
 use std::thread;
+#[cfg(feature = "iceoryx2")]
+use task::CallbackName;
 use task::executor::TimeSource;
 use task_graph::{
     BuiltGraph, GraphMetadata, ScheduledCallback, ThreadPoolConfig, ThreadPoolConfigList,
@@ -135,7 +137,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
         let mut registrations = Vec::new();
         #[cfg(feature = "iceoryx2")]
         let mut event_targets = std::collections::BTreeMap::<
-            String,
+            CallbackName,
             std::collections::BTreeMap<usize, task::iox2::Iox2EventTarget<'graph_storage>>,
         >::new();
         for (index, node) in nodes.iter_mut().enumerate() {

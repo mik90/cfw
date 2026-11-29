@@ -5,13 +5,16 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 #[cfg(feature = "iceoryx2")]
 use std::sync::OnceLock;
+#[cfg(feature = "iceoryx2")]
+use task::CallbackName;
 
 /// Event targets borrow callback publishers; the router lives only while the
 /// executor graph storage is alive.
 #[cfg(feature = "iceoryx2")]
 #[derive(Debug)]
 pub(crate) struct EventRouter<'graph_storage> {
-    pub targets: BTreeMap<String, BTreeMap<usize, task::iox2::Iox2EventTarget<'graph_storage>>>,
+    pub targets:
+        BTreeMap<CallbackName, BTreeMap<usize, task::iox2::Iox2EventTarget<'graph_storage>>>,
 }
 
 /// Stop and drain controls. `'graph_storage` is the graph lifetime used by event

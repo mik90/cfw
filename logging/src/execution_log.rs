@@ -2,7 +2,8 @@
 use crate::Capture;
 use std::collections::BTreeMap;
 use task::{
-    ChannelPlan, ChannelStorage, PublisherKey, SubscriberKey,
+    CallbackName, ChannelPlan, ChannelStorage, PublisherKey, SubscriberKey,
+    callback_name::CallbackNameTag,
     execution_log_schema::{
         EXECUTION_LOG_CHANNEL, ExecutionLogMode, ExecutionLogModes, ExecutionRecord,
         IOX2_EVENT_RECORD_CHANNEL, Iox2EventRecord,
