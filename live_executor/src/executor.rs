@@ -1,13 +1,13 @@
 use crate::clock::WallClock;
+#[cfg(feature = "iceoryx2")]
+use callback::CallbackName;
+use callback::executor::TimeSource;
+use callback_graph::{
+    BuiltGraph, GraphMetadata, ScheduledCallback, ThreadPoolConfig, ThreadPoolConfigList,
+};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, Mutex};
 use std::thread;
-#[cfg(feature = "iceoryx2")]
-use task::CallbackName;
-use task::executor::TimeSource;
-use task_graph::{
-    BuiltGraph, GraphMetadata, ScheduledCallback, ThreadPoolConfig, ThreadPoolConfigList,
-};
 
 use crate::pool_state::Scheduler;
 use crate::{
@@ -138,7 +138,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
         #[cfg(feature = "iceoryx2")]
         let mut event_targets = std::collections::BTreeMap::<
             CallbackName,
-            std::collections::BTreeMap<usize, task::iox2::Iox2EventTarget<'graph_storage>>,
+            std::collections::BTreeMap<usize, callback::iox2::Iox2EventTarget<'graph_storage>>,
         >::new();
         for (index, node) in nodes.iter_mut().enumerate() {
             if node.schedule.is_timed() {
@@ -161,7 +161,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
                 node.callback.take_iox2_events(&mut |registration| {
                     registrations_for_node.push(registration)
                 });
-                let targets = task::iox2::event_targets(
+                let targets = callback::iox2::event_targets(
                     &registrations_for_node,
                     node.callback.recording_endpoints(),
                 )
@@ -181,7 +181,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
         let shutdown = if registrations.is_empty() {
             None
         } else {
-            let shutdown = task::iox2::Iox2Shutdown::new().map_err(|error| {
+            let shutdown = callback::iox2::Iox2Shutdown::new().map_err(|error| {
                 LiveExecutorError::Start(LiveExecutorStartError {
                     reason: format!("{error:?}"),
                 })
@@ -327,14 +327,14 @@ impl Drop for StopOnExit<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use callback_graph::{CallbackSchedule, GraphBuilder};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
-    use task_graph::{CallbackSchedule, GraphBuilder};
 
     struct Clock;
     impl TimeSource for Clock {
-        fn now(&self) -> task::time::FrameworkTime {
-            task::time::FrameworkTime::from_nanos(0)
+        fn now(&self) -> callback::time::FrameworkTime {
+            callback::time::FrameworkTime::from_nanos(0)
         }
     }
     struct Probe(Arc<AtomicUsize>);
@@ -348,14 +348,14 @@ mod tests {
     #[cfg(not(feature = "iceoryx2"))]
     fn rejects_ipc_endpoints_without_iceoryx2_feature() {
         struct IpcCallback;
-        impl task::Callback for IpcCallback {
+        impl callback::Callback for IpcCallback {
             fn has_iox2_endpoints(&self) -> bool {
                 true
             }
             fn has_triggering_inputs(&self) -> bool {
                 true
             }
-            fn run(&mut self, _: &task::Context) -> Result<(), task::LoanError> {
+            fn run(&mut self, _: &callback::Context) -> Result<(), callback::LoanError> {
                 Ok(())
             }
         }
@@ -390,21 +390,23 @@ mod tests {
     #[cfg(feature = "iceoryx2")]
     #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
     fn worker_spawn_failure_joins_already_attached_readiness_thread() {
-        use task::iox2::{Iox2ChannelPlan, Iox2EventBindings, Iox2EventSubscriber, Iox2Runtime};
+        use callback::iox2::{
+            Iox2ChannelPlan, Iox2EventBindings, Iox2EventSubscriber, Iox2Runtime,
+        };
         struct EventCallback(Iox2EventSubscriber);
-        impl task::Callback for EventCallback {
+        impl callback::Callback for EventCallback {
             fn outputs_are_local(&self) -> bool {
                 true
             }
             fn has_triggering_inputs(&self) -> bool {
                 true
             }
-            fn set_waker(&mut self, wake: task::wake::WakeHandle) {
+            fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
                 self.0.set_waker(wake);
             }
             fn take_iox2_events<'a>(
                 &mut self,
-                visit: &mut dyn FnMut(task::iox2::Iox2EventRegistration<'a>),
+                visit: &mut dyn FnMut(callback::iox2::Iox2EventRegistration<'a>),
             ) where
                 Self: 'a,
             {
@@ -412,7 +414,7 @@ mod tests {
                     visit(registration);
                 }
             }
-            fn run(&mut self, _: &task::Context) -> Result<(), task::LoanError> {
+            fn run(&mut self, _: &callback::Context) -> Result<(), callback::LoanError> {
                 Ok(())
             }
         }

@@ -1,12 +1,12 @@
 use std::path::Path;
 
+use callback_graph::{ApplicationBuilder, BuiltGraph};
 use exact_replay_executor::{ExactReplayConfig, ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use logging::{
     CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, GraphReplayPlan,
     LogSession, ReplayOptions, ReplaySource,
 };
-use task_graph::{ApplicationBuilder, BuiltGraph};
-use test_tasks::{
+use test_callbacks::{
     FIZZ_BUZZ_STRING_CHANNEL, FizzBuzzCalculator, INTEGER_CHANNEL, IncrementingIntegerPublisher,
     StringCollector,
 };
@@ -24,24 +24,24 @@ fn application(
 ) -> ApplicationBuilder {
     let mut app = ApplicationBuilder::new();
     if producer {
-        app.add_task(
+        app.add_callback(
             PRODUCER,
             IncrementingIntegerPublisher::default(),
             IncrementingIntegerPublisher::schedule(),
         );
     }
     if calculator {
-        app.add_task(
+        app.add_callback(
             CALCULATOR,
             FizzBuzzCalculator,
             FizzBuzzCalculator::schedule(),
         );
     }
-    app.add_task(COLLECTOR, collected.clone(), StringCollector::schedule());
+    app.add_callback(COLLECTOR, collected.clone(), StringCollector::schedule());
     app
 }
 
-pub fn replay_denylist(strings_only: bool) -> std::collections::HashSet<task::ChannelName> {
+pub fn replay_denylist(strings_only: bool) -> std::collections::HashSet<callback::ChannelName> {
     [if strings_only {
         INTEGER_CHANNEL
     } else {

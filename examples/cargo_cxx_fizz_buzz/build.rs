@@ -4,11 +4,11 @@ fn main() {}
 
 #[cfg(feature = "cxx")]
 fn main() {
-    println!("cargo:rerun-if-changed=src/tasks.rs");
+    println!("cargo:rerun-if-changed=src/callbacks.rs");
     println!("cargo:rerun-if-changed=src/fizz_buzz.cpp");
     println!("cargo:rerun-if-changed=src/fizz_buzz.hpp");
 
-    task_cxx_codegen::generate_bridge_file("src/tasks.rs", "gen/bridge.rs").unwrap();
+    callback_cxx_codegen::generate_bridge_file("src/callbacks.rs", "gen/bridge.rs").unwrap();
 
     cxx_build::bridge("gen/bridge.rs")
         .file("src/fizz_buzz.cpp")

@@ -7,7 +7,7 @@
 
 namespace cfw::fizz_buzz {
 
-void NormTask::run(NormCalculatorCxxInputs& inputs,
+void NormCallback::run(NormCalculatorCxxInputs& inputs,
                    NormCalculatorCxxOutputs& outputs,
                    const Context& /*context*/) {
     const cfw::messages::Vec3& value = inputs.value();
@@ -20,8 +20,8 @@ void NormTask::run(NormCalculatorCxxInputs& inputs,
     outputs.length_send();
 }
 
-std::unique_ptr<NormTask> make_norm_task() {
-    return std::make_unique<NormTask>();
+std::unique_ptr<NormCallback> make_norm_callback() {
+    return std::make_unique<NormCallback>();
 }
 
 } // namespace cfw::fizz_buzz

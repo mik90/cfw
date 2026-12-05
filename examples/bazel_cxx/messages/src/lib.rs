@@ -1,12 +1,12 @@
-//! Payload types shared between Rust tasks and C++ tasks.
+//! Payload types shared between Rust callbacks and C++ callbacks.
 //!
 //! The definitions live in the cxx bridge so both languages see the same layout;
-//! task bridges alias these types via `type Vec3 = ::cxx_fizz_buzz_messages::Vec3;`.
+//! callback bridges alias these types via `type Vec3 = ::cxx_fizz_buzz_messages::Vec3;`.
 //!
 //! This is a separate crate on purpose: it exercises the real linking/including
 //! setup. Payload structs must be declared in a cxx bridge, and cross-crate
 //! aliasing only works when this crate exposes its generated header via `links`
-//! and task bridges `include!` it.
+//! and callback bridges `include!` it.
 //!
 //! The whole crate is gated behind the `cxx` feature so default workspace builds
 //! need no C++ toolchain.
@@ -27,7 +27,7 @@ mod ffi {
 
 // Bridge-declared structs cannot derive serde, so logging/replay support is
 // written by hand. Simple payloads can serialize a tuple of their fields.
-impl task::loggable::Loggable for Vec3 {
+impl callback::loggable::Loggable for Vec3 {
     type Context<'a>
         = ()
     where
@@ -36,14 +36,14 @@ impl task::loggable::Loggable for Vec3 {
     fn serialize(
         &self,
         writer: &mut dyn std::io::Write,
-    ) -> Result<(), task::loggable::SerializeError> {
+    ) -> Result<(), callback::loggable::SerializeError> {
         serde_json::to_writer(writer, &(self.x, self.y, self.z)).map_err(Into::into)
     }
 
     fn deserialize_with_ctx<'a>(
         bytes: &[u8],
         _: (),
-    ) -> Result<Self, task::loggable::DeserializeError>
+    ) -> Result<Self, callback::loggable::DeserializeError>
     where
         Self: 'a,
     {
@@ -54,7 +54,7 @@ impl task::loggable::Loggable for Vec3 {
 
 #[cfg(test)]
 mod tests {
-    use task::loggable::Loggable;
+    use callback::loggable::Loggable;
 
     use super::Vec3;
 

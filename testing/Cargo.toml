@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-task = { path = "../task", default-features = false, features = ["testing"] }
-task_graph = { path = "../task_graph", default-features = false }
+callback = { path = "../callback", default-features = false, features = ["testing"] }
+callback_graph = { path = "../callback_graph", default-features = false }
 # Unit test support is a thin wrapper over simulation
 simulation_executor = { path = "../simulation_executor", default-features = false }
 iceoryx2 = { workspace = true, optional = true }
@@ -13,8 +13,8 @@ iceoryx2 = { workspace = true, optional = true }
 [features]
 default = ["iceoryx2"]
 iceoryx2 = [
-    "task/iceoryx2",
-    "task_graph/iceoryx2",
+    "callback/iceoryx2",
+    "callback_graph/iceoryx2",
     "simulation_executor/iceoryx2",
     "dep:iceoryx2",
 ]
@@ -23,7 +23,7 @@ iceoryx2 = [
 logging = { path = "../logging" }
 serde_json = { workspace = true }
 googletest = { workspace = true }
-task_macros = { path = "../task_macros" }
+callback_macros = { path = "../callback_macros" }
 
 [lints]
 workspace = true

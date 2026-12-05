@@ -1,10 +1,10 @@
 #![cfg(feature = "serde")]
+use callback::{message::MessageHeader, time::FrameworkTime};
 use logging::{LogFileWriter, LogReadError, OwnedLogEntry, SortedLogStreamReader};
 use std::{
     collections::HashMap,
     io::{Cursor, Read},
 };
-use task::{message::MessageHeader, time::FrameworkTime};
 
 fn entry(time: i64, value: u8) -> OwnedLogEntry {
     OwnedLogEntry {

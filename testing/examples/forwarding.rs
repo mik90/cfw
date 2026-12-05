@@ -1,4 +1,8 @@
 //! Run with: cargo run -p testing --example forwarding
+use callback::{
+    ArenaReaderPtr, Forwardable, Forwarded, InputSpan, Output, RequiredInput, message::Message,
+};
+use callback_macros::{ForwardedSources, callback};
 use std::{
     sync::{
         Arc,
@@ -6,10 +10,6 @@ use std::{
     },
     time::Duration,
 };
-use task::{
-    ArenaReaderPtr, Forwardable, Forwarded, InputSpan, Output, RequiredInput, message::Message,
-};
-use task_macros::{ForwardedSources, task_callback};
 use testing::UnitTestExecutorBuilder;
 
 struct Image {
@@ -29,7 +29,7 @@ struct DetectionSources<'graph_storage> {
 }
 
 struct Detect;
-#[task_callback]
+#[callback]
 impl Detect {
     fn run<'graph_storage>(
         &self,
@@ -60,7 +60,7 @@ impl Detect {
 }
 
 struct Retain(Arc<AtomicUsize>);
-#[task_callback]
+#[callback]
 impl Retain {
     fn run<'graph_storage>(
         &self,
@@ -87,8 +87,8 @@ impl Retain {
 fn main() {
     let retained = Arc::new(AtomicUsize::new(0));
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("detect", Detect, Duration::from_nanos(1));
-    builder.add_task("retain", Retain(retained.clone()), Duration::from_nanos(1));
+    builder.add_callback("detect", Detect, Duration::from_nanos(1));
+    builder.add_callback("retain", Retain(retained.clone()), Duration::from_nanos(1));
     let mut images = builder.add_test_publisher::<Image>("images");
     let mut calibration = builder.add_test_publisher::<Calibration>("calibration");
     builder.run(|mut executor| {

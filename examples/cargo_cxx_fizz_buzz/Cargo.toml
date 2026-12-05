@@ -5,35 +5,35 @@ edition = "2024"
 publish = false
 
 [dependencies]
-task = { path = "../../task", optional = true }
-task_graph = { path = "../../task_graph", optional = true }
-task_cxx = { path = "../../task_cxx", optional = true }
-task_cxx_macros = { path = "../../task_cxx_macros", optional = true }
+callback = { path = "../../callback", optional = true }
+callback_graph = { path = "../../callback_graph", optional = true }
+callback_cxx = { path = "../../callback_cxx", optional = true }
+callback_cxx_macros = { path = "../../callback_cxx_macros", optional = true }
 cxx_fizz_buzz_messages = { path = "messages", optional = true }
 cxx = { workspace = true, optional = true }
 
 [build-dependencies]
 cxx-build = { workspace = true, optional = true }
-task_cxx_codegen = { path = "../../task_cxx_codegen", optional = true }
+callback_cxx_codegen = { path = "../../callback_cxx_codegen", optional = true }
 
 [features]
 default = ["cxx"]
 cxx = [
     "dep:cxx",
     "dep:cxx-build",
-    "dep:task_cxx_codegen",
-    "dep:task",
-    "dep:task_graph",
-    "dep:task_cxx",
-    "task_cxx/cxx",
-    "dep:task_cxx_macros",
+    "dep:callback_cxx_codegen",
+    "dep:callback",
+    "dep:callback_graph",
+    "dep:callback_cxx",
+    "callback_cxx/cxx",
+    "dep:callback_cxx_macros",
     "dep:cxx_fizz_buzz_messages",
     "cxx_fizz_buzz_messages/cxx",
 ]
 
 [dev-dependencies]
 testing = { path = "../../testing" }
-test_tasks = { path = "../../test_tasks" }
+test_callbacks = { path = "../../test_callbacks" }
 live_executor = { path = "../../live_executor" }
 
 [lints]

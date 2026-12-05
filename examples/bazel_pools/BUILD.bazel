@@ -1,9 +1,10 @@
-# Bazel-only example: task API crates are generated into bazel-out, so this
+# Bazel-only example: callback API crates are generated into bazel-out, so this
 # package is not a Cargo workspace member.
 
 load("//bazel:rust.bzl", "rust_library")
 load(
-    "//bazel_task_graph:defs.bzl",
+    "//bazel_callback_graph:defs.bzl",
+    "cfw_callback",
     "cfw_channel",
     "cfw_custom_schedule",
     "cfw_fixed_schedule",
@@ -11,29 +12,28 @@ load(
     "cfw_pool",
     "cfw_publisher",
     "cfw_subscriber",
-    "cfw_task",
 )
 
 package(default_visibility = ["//visibility:public"])
 
 rust_library(
-    name = "task_impls",
+    name = "callback_impls",
     srcs = ["src/lib.rs"],
     deps = [
         ":counter_api",
         ":doubler_api",
         ":printer_api",
         ":pulse_api",
+        "//callback",
+        "//callback_graph",
         "//examples/bazel_pools/messages",
-        "//task",
-        "//task_graph",
     ],
 )
 
 rust_library(
     name = "schedules",
     srcs = ["schedules.rs"],
-    deps = ["//task_graph"],
+    deps = ["//callback_graph"],
 )
 
 cfw_channel(
@@ -126,53 +126,53 @@ cfw_custom_schedule(
     function = "doubler",
 )
 
-cfw_task(
+cfw_callback(
     name = "counter",
     publishers = [
         ":counter_output",
         ":counter_notify",
     ],
-    rust_type = "task_impls::Counter",
+    rust_type = "callback_impls::Counter",
     schedule = ":counter_periodic",
-    implementation = ":task_impls",
+    implementation = ":callback_impls",
 )
 
-cfw_task(
+cfw_callback(
     name = "doubler",
     publishers = [":doubler_output"],
-    rust_type = "task_impls::Doubler",
+    rust_type = "callback_impls::Doubler",
     schedule = ":doubler_interval",
     subscribers = [
         ":doubler_input",
         ":doubler_event",
     ],
-    implementation = ":task_impls",
+    implementation = ":callback_impls",
 )
 
-cfw_task(
+cfw_callback(
     name = "printer",
-    rust_type = "task_impls::Printer",
+    rust_type = "callback_impls::Printer",
     subscribers = [":printer_input"],
-    implementation = ":task_impls",
+    implementation = ":callback_impls",
 )
 
-cfw_task(
+cfw_callback(
     name = "pulse",
-    rust_type = "task_impls::Pulse",
+    rust_type = "callback_impls::Pulse",
     subscribers = [":pulse_input"],
-    implementation = ":task_impls",
+    implementation = ":callback_impls",
 )
 
 cfw_pool(
     name = "control",
-    tasks = [
+    callbacks = [
         ":counter",
         ":doubler",
         ":printer",
         ":pulse",
     ],
     threads = 2,
-    deps = [":task_impls"],
+    deps = [":callback_impls"],
 )
 
 cfw_live_application(

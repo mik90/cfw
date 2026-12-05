@@ -1,12 +1,12 @@
-use logging::{CaptureOptions, GraphCapturePlan};
-use logging::{GraphReplayPlan, ReplayOptions};
-use task::{
+use callback::{
     InputSpan, Output, OutputSpan,
     loggable::{DeserializeError, Loggable, SerializeError},
     time::FrameworkTime,
 };
-use task_graph::{CallbackSchedule, GraphPlan, TaskRegistration, ThreadPoolConfigList};
-use task_macros::task_callback;
+use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan, ThreadPoolConfigList};
+use callback_macros::callback;
+use logging::{CaptureOptions, GraphCapturePlan};
+use logging::{GraphReplayPlan, ReplayOptions};
 
 struct Value(u64);
 impl Loggable for Value {
@@ -38,7 +38,7 @@ impl Loggable for Contextual {
     }
 }
 struct Source(u64);
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&self, #[capacity(2)] output: OutputSpan<Value>, hidden: Output<Hidden>) {
         let first = output.take_entry(Value(self.0)).unwrap();
@@ -49,7 +49,7 @@ impl Source {
     }
 }
 struct Sum;
-#[task_callback]
+#[callback]
 impl Sum {
     fn run(
         &self,
@@ -67,13 +67,13 @@ impl Sum {
 #[test]
 fn discovers_custom_loggable_channels_deduplicates_and_applies_resolved_exclusions() {
     let mut plan = GraphPlan::default();
-    let mut a = TaskRegistration::new("a", Source(10), CallbackSchedule::input_triggered());
+    let mut a = CallbackRegistration::new("a", Source(10), CallbackSchedule::input_triggered());
     a.output_channel("output", "wire");
     a.register(&mut plan).unwrap();
-    let mut b = TaskRegistration::new("b", Source(20), CallbackSchedule::input_triggered());
+    let mut b = CallbackRegistration::new("b", Source(20), CallbackSchedule::input_triggered());
     b.output_channel("output", "wire");
     b.register(&mut plan).unwrap();
-    let mut sum = TaskRegistration::new("sum", Sum, CallbackSchedule::input_triggered());
+    let mut sum = CallbackRegistration::new("sum", Sum, CallbackSchedule::input_triggered());
     sum.input_channel("input", "wire")
         .output_channel("summary", "totals");
     sum.register(&mut plan).unwrap();
@@ -133,7 +133,7 @@ fn discovers_custom_loggable_channels_deduplicates_and_applies_resolved_exclusio
 }
 
 #[test]
-fn capture_subscribers_do_not_satisfy_task_wiring_requirements_and_can_rebind() {
+fn capture_subscribers_do_not_satisfy_callback_wiring_requirements_and_can_rebind() {
     let mut plan = GraphPlan::default();
     let publisher = plan.publisher::<Value>("manual", 1).unwrap();
     plan.register_loggable_native::<Value>("manual").unwrap();
@@ -164,17 +164,21 @@ fn capture_subscribers_do_not_satisfy_task_wiring_requirements_and_can_rebind() 
 
 #[test]
 fn nonloggable_only_graph_has_no_automatic_captures() {
-    struct Task;
-    #[task_callback]
-    impl Task {
+    struct HiddenCallback;
+    #[callback]
+    impl HiddenCallback {
         fn run(&self, output: Output<Hidden>) {
             output.write(Hidden).send();
         }
     }
     let mut plan = GraphPlan::default();
-    TaskRegistration::new("hidden", Task, CallbackSchedule::input_triggered())
-        .register(&mut plan)
-        .unwrap();
+    CallbackRegistration::new(
+        "hidden",
+        HiddenCallback,
+        CallbackSchedule::input_triggered(),
+    )
+    .register(&mut plan)
+    .unwrap();
     let captures = GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(1)).unwrap();
     assert!(captures.channels().is_empty());
     let storage = plan.allocate().unwrap();
@@ -190,13 +194,15 @@ fn nonloggable_only_graph_has_no_automatic_captures() {
 }
 
 #[test]
-fn automatic_replay_preserves_headers_fanout_and_task_publisher_accounting() {
+fn automatic_replay_preserves_headers_fanout_and_callback_publisher_accounting() {
     let mut plan = GraphPlan::default();
     for name in ["first", "second"] {
-        let mut task = TaskRegistration::new(name, Sum, CallbackSchedule::input_triggered());
-        task.input_channel("input", "wire")
+        let mut callback =
+            CallbackRegistration::new(name, Sum, CallbackSchedule::input_triggered());
+        callback
+            .input_channel("input", "wire")
             .output_channel("summary", format!("{name}_result"));
-        task.register(&mut plan).unwrap();
+        callback.register(&mut plan).unwrap();
     }
     let replay = GraphReplayPlan::declare(
         &mut plan,
@@ -224,7 +230,7 @@ fn automatic_replay_preserves_headers_fanout_and_task_publisher_accounting() {
             ..Default::default()
         },
     );
-    let header = task::message::MessageHeader {
+    let header = callback::message::MessageHeader {
         published_at: FrameworkTime::from_nanos(9),
         publisher_index: 12,
         batch_index: 3,
@@ -232,7 +238,7 @@ fn automatic_replay_preserves_headers_fanout_and_task_publisher_accounting() {
     sources[0].inject(header, &10_u64.to_le_bytes()).unwrap();
     sources[0]
         .inject(
-            task::message::MessageHeader {
+            callback::message::MessageHeader {
                 batch_index: 4,
                 ..header
             },
@@ -256,7 +262,7 @@ fn automatic_replay_preserves_headers_fanout_and_task_publisher_accounting() {
 #[test]
 fn replay_planning_rejects_missing_and_contextual_decoders_without_mutating_publishers() {
     struct Consumer;
-    #[task_callback]
+    #[callback]
     impl Consumer {
         fn run(
             &self,
@@ -274,7 +280,7 @@ fn replay_planning_rejects_missing_and_contextual_decoders_without_mutating_publ
         }
     }
     let mut plan = GraphPlan::default();
-    TaskRegistration::new("consumer", Consumer, CallbackSchedule::input_triggered())
+    CallbackRegistration::new("consumer", Consumer, CallbackSchedule::input_triggered())
         .register(&mut plan)
         .unwrap();
     assert_eq!(plan.replayable_channels().collect::<Vec<_>>(), ["input"]);
@@ -286,7 +292,7 @@ fn replay_planning_rejects_missing_and_contextual_decoders_without_mutating_publ
         "opaque",
         "contextual",
         "missing",
-        task::execution_log_schema::EXECUTION_LOG_CHANNEL,
+        callback::execution_log_schema::EXECUTION_LOG_CHANNEL,
     ] {
         assert!(
             GraphReplayPlan::declare(&mut plan, ["input", channel], &ReplayOptions::new(1))
@@ -314,10 +320,10 @@ fn log_driven_source_selection_carries_exclusions_into_replay_feed() {
     use logging::{OwnedLogEntry, SortedLogStreamReader};
     use std::collections::HashMap;
     let mut plan = GraphPlan::default();
-    TaskRegistration::new("sum", Sum, CallbackSchedule::input_triggered())
+    CallbackRegistration::new("sum", Sum, CallbackSchedule::input_triggered())
         .register(&mut plan)
         .unwrap();
-    let header = task::message::MessageHeader {
+    let header = callback::message::MessageHeader {
         published_at: FrameworkTime::from_nanos(5),
         publisher_index: 2,
         batch_index: 1,
@@ -383,14 +389,14 @@ fn log_driven_planning_rejects_incomplete_logs_before_allocating_sources() {
 #[test]
 fn serde_payloads_are_discovered_without_explicit_codec_registration() {
     struct SerdeSource;
-    #[task_callback]
+    #[callback]
     impl SerdeSource {
         fn run(&self, output: Output<u64>) {
             output.write(42).send();
         }
     }
     let mut plan = GraphPlan::default();
-    TaskRegistration::new("serde", SerdeSource, CallbackSchedule::input_triggered())
+    CallbackRegistration::new("serde", SerdeSource, CallbackSchedule::input_triggered())
         .register(&mut plan)
         .unwrap();
     let captures = GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(1)).unwrap();
@@ -429,7 +435,7 @@ fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
     }
     for capacity in [1, 2] {
         let mut plan = GraphPlan::default();
-        TaskRegistration::new("source", Source(5), CallbackSchedule::input_triggered())
+        CallbackRegistration::new("source", Source(5), CallbackSchedule::input_triggered())
             .register(&mut plan)
             .unwrap();
         let captures =
@@ -460,12 +466,13 @@ fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
             bytes.0.lock().unwrap().as_slice(),
         )
         .unwrap();
-        let descriptor: task::execution_log_schema::ExecutionDescriptor = serde_json::from_slice(
-            reader
-                .artifact(task::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT)
-                .unwrap(),
-        )
-        .unwrap();
+        let descriptor: callback::execution_log_schema::ExecutionDescriptor =
+            serde_json::from_slice(
+                reader
+                    .artifact(callback::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT)
+                    .unwrap(),
+            )
+            .unwrap();
         assert_eq!(descriptor.logged_channels, ["output"]);
         assert_eq!(
             reader

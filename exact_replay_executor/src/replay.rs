@@ -3,6 +3,13 @@ use crate::{
     ReplayBindings, ReplayLog,
     report::{DEFAULT_MAX_MISMATCH_DETAILS, ReplayReport},
 };
+use callback::{
+    Callback,
+    execution_log_schema::{
+        Direction, EndpointDescriptor, ExecutionRecord, LoggedMessage, Transport,
+    },
+};
+use callback_graph::{BuiltGraph, GraphMetadata};
 use std::{
     collections::{BTreeMap, HashSet},
     sync::{
@@ -10,13 +17,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use task::{
-    Callback,
-    execution_log_schema::{
-        Direction, EndpointDescriptor, ExecutionRecord, LoggedMessage, Transport,
-    },
-};
-use task_graph::{BuiltGraph, GraphMetadata};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DivergencePolicy {
@@ -45,11 +45,11 @@ pub enum ExactReplayStepError {
     Setup(String),
     Divergence(String),
     Gap {
-        channel: task::ChannelName,
+        channel: callback::ChannelName,
         reason: String,
     },
     Callback {
-        callback: task::CallbackName,
+        callback: callback::CallbackName,
         reason: String,
     },
     Poisoned,
@@ -67,15 +67,15 @@ impl StopSignal {
         self.0.store(true, Ordering::Release);
     }
 }
-impl task::executor::ExecutorStopSignal for StopSignal {
+impl callback::executor::ExecutorStopSignal for StopSignal {
     fn request_stop(&self) {
         StopSignal::request_stop(self);
     }
 }
 #[derive(Debug)]
 pub struct ReplayStep {
-    pub callback: task::CallbackName,
-    pub time: task::time::FrameworkTime,
+    pub callback: callback::CallbackName,
+    pub time: callback::time::FrameworkTime,
     pub executed: bool,
 }
 
@@ -86,7 +86,7 @@ struct PublisherIndices {
 
 pub struct ExactReplayExecutor<'graph_storage> {
     detail_endpoint: Option<(Direction, usize)>,
-    detail_header: Option<task::message::MessageHeader>,
+    detail_header: Option<callback::message::MessageHeader>,
     callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
     mapping: Vec<usize>,
     publishers: Vec<BTreeMap<usize, PublisherIndices>>,
@@ -118,7 +118,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         config: ExactReplayConfig,
     ) -> Result<Self, ExactReplayStepError> {
         let (nodes, mut metadata) = graph.into_parts();
-        let mut callback_names = task::string_interner::CallbackNameInterner::new();
+        let mut callback_names = callback::string_interner::CallbackNameInterner::new();
         for callback in &log.descriptor.callbacks {
             callback_names.intern(&callback.name);
         }
@@ -403,8 +403,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         }
         self.detail_endpoint = None;
         self.detail_header = None;
-        let Some(prepared) = task::callback::prepare_callback(self.callbacks[index].as_mut())
-        else {
+        let Some(prepared) = callback::prepare_callback(self.callbacks[index].as_mut()) else {
             return Err(ExactReplayStepError::Callback {
                 callback: name.clone(),
                 reason: "recorded snapshot does not satisfy required inputs".into(),
@@ -622,7 +621,7 @@ fn endpoint(
         .find(|p| p.direction == direction && p.ordinal == ordinal)
         .expect("validated endpoint")
 }
-fn headers(messages: &[LoggedMessage]) -> BTreeMap<usize, Vec<task::message::MessageHeader>> {
+fn headers(messages: &[LoggedMessage]) -> BTreeMap<usize, Vec<callback::message::MessageHeader>> {
     let mut groups = BTreeMap::<_, Vec<_>>::new();
     for message in messages {
         groups

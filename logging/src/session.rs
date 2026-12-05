@@ -2,9 +2,9 @@ pub use crate::diagnostics::LogStatus;
 use crate::{
     BoxedLogError, Capture, DiagnosticKind, DiagnosticPolicy, LogDiagnostic, LogFileWriter,
 };
-use task::time::FrameworkTime;
+use callback::time::FrameworkTime;
 #[cfg(feature = "serde")]
-use task_graph::execution_log::ExecutionLogMetadata;
+use callback_graph::execution_log::ExecutionLogMetadata;
 
 /// Storage must outlive the session. Known failures are sticky and, with serde,
 /// persisted best-effort. Final cleanup never propagates a diagnostic-policy panic.
@@ -53,7 +53,7 @@ impl<'a> LogSession<'a> {
         let channels = self
             .captures
             .iter()
-            .map(|c| task::ChannelName::new(c.channel()))
+            .map(|c| callback::ChannelName::new(c.channel()))
             .collect();
         self.attach_execution_log_for(metadata, channels)
     }
@@ -61,12 +61,12 @@ impl<'a> LogSession<'a> {
     pub(crate) fn attach_execution_log_for(
         &mut self,
         metadata: ExecutionLogMetadata,
-        mut channels: Vec<task::ChannelName>,
+        mut channels: Vec<callback::ChannelName>,
     ) -> Result<(), BoxedLogError> {
         let mut descriptor = metadata.descriptor.clone();
         channels.retain(|channel| {
-            channel.as_str() != task::execution_log_schema::EXECUTION_LOG_CHANNEL
-                && channel.as_str() != task::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
+            channel.as_str() != callback::execution_log_schema::EXECUTION_LOG_CHANNEL
+                && channel.as_str() != callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
         });
         descriptor.logged_channels = channels;
         descriptor.logged_channels.sort();
@@ -141,7 +141,7 @@ impl<'a> LogSession<'a> {
             if let Err(error) =
                 capture.drain(|header, body| self.writer.store_message(&channel, &header, body))
             {
-                use task_graph::capture::{CaptureFailure, CaptureFailureKind};
+                use callback_graph::capture::{CaptureFailure, CaptureFailureKind};
                 let (kind, header) = error
                     .downcast_ref::<CaptureFailure>()
                     .map(|e| {
@@ -177,7 +177,7 @@ impl<'a> LogSession<'a> {
                 self.report(
                     DiagnosticKind::Overflow,
                     at,
-                    Some(task::execution_log_schema::EXECUTION_LOG_CHANNEL),
+                    Some(callback::execution_log_schema::EXECUTION_LOG_CHANNEL),
                     &error,
                 );
                 first.get_or_insert(error);
@@ -191,7 +191,7 @@ impl<'a> LogSession<'a> {
                 self.report(
                     DiagnosticKind::Overflow,
                     at,
-                    Some(task::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL),
+                    Some(callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL),
                     &error,
                 );
                 first.get_or_insert(error);

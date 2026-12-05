@@ -1,3 +1,9 @@
+use callback::{
+    Output, RequiredInput,
+    loggable::{DeserializeError, Loggable, SerializeError},
+};
+use callback_graph::{ApplicationBuilder, CallbackSchedule, GraphPlan, PoolIndex};
+use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use live_executor::LiveExecutor;
 use logging::{
@@ -12,12 +18,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use task::{
-    Output, RequiredInput,
-    loggable::{DeserializeError, Loggable, SerializeError},
-};
-use task_graph::{ApplicationBuilder, CallbackSchedule, GraphPlan, PoolIndex};
-use task_macros::task_callback;
 
 mod common;
 
@@ -121,7 +121,7 @@ struct LargeMessagePublisher {
     next_sequence: u64,
     remaining: usize,
 }
-#[task_callback]
+#[callback]
 impl LargeMessagePublisher {
     fn run(&mut self, mut output: Output<LargeMessage>) {
         if self.remaining == 0 {
@@ -150,7 +150,7 @@ struct LargeMessageSink {
     checksums: Checksums,
     stop: Option<mpsc::Sender<()>>,
 }
-#[task_callback]
+#[callback]
 impl LargeMessageSink {
     fn run(
         &self,
@@ -177,7 +177,7 @@ impl LargeMessageSink {
 
 fn build_plan(stop: Option<mpsc::Sender<()>>, checksums: Checksums) -> GraphPlan {
     let mut app = ApplicationBuilder::new();
-    app.add_task(
+    app.add_callback(
         "large_source",
         LargeMessagePublisher {
             next_sequence: 0,
@@ -188,7 +188,7 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, checksums: Checksums) -> GraphPlan
             .with_execution_duration(Duration::from_millis(1)),
     )
     .output_channel("output", LARGE_CHANNEL);
-    app.add_task(
+    app.add_callback(
         "large_sink",
         LargeMessageSink { checksums, stop },
         CallbackSchedule::input_triggered()
@@ -221,8 +221,11 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
         .with_execution_log(metadata)
         .unwrap();
 
-    let executor =
-        LiveExecutor::new(task_graph::ThreadPoolConfig::try_from(1).unwrap(), graph).unwrap();
+    let executor = LiveExecutor::new(
+        callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
+        graph,
+    )
+    .unwrap();
     let mut stopped_by_sink = false;
     executor
         .run_with(|stop| {

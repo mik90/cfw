@@ -3,14 +3,14 @@ pub use crate::builder::UnitTestExecutorBuilder;
 pub use crate::testing_subscriber::{
     DEFAULT_TEST_SUBSCRIBER_CAPACITY, DroppedMessages, TestSubscriber,
 };
+use callback::{Publisher, Subscriber, time::FrameworkTime};
+use callback_graph::BuiltGraph;
 pub use simulation_executor::{SimulationConfig as UnitTestExecutorConfig, StepResult};
 use simulation_executor::{SimulationState, StepError};
 use std::{
     num::Saturating,
     sync::{Arc, Mutex},
 };
-use task::{Publisher, Subscriber, time::FrameworkTime};
-use task_graph::BuiltGraph;
 
 /// Typed fixture publisher sharing the executor's clock and scheduled input queue.
 pub struct TestPublisher<'graph_storage, T> {
@@ -19,7 +19,7 @@ pub struct TestPublisher<'graph_storage, T> {
     time: Arc<TimeSource>,
 }
 impl<T> TestPublisher<'_, T> {
-    pub fn try_send(&mut self, value: T) -> Result<(), task::LoanError> {
+    pub fn try_send(&mut self, value: T) -> Result<(), callback::LoanError> {
         let mut publisher = self.publisher.lock().unwrap();
         publisher.publish(value)?;
         publisher.flush(self.time.get());
@@ -165,7 +165,7 @@ impl<'graph_storage> UnitTestExecutor<'graph_storage> {
     pub fn current_time(&self) -> FrameworkTime {
         self.simulation.current_time()
     }
-    pub fn metadata(&self) -> &task_graph::GraphMetadata {
+    pub fn metadata(&self) -> &callback_graph::GraphMetadata {
         self.simulation.metadata()
     }
     /// Schedule fixture work before ready callbacks at the given time.

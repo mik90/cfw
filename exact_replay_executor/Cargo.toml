@@ -6,16 +6,16 @@ edition = "2024"
 [features]
 default = ["iceoryx2"]
 iceoryx2 = [
-    "task/iceoryx2",
-    "task_graph/iceoryx2",
+    "callback/iceoryx2",
+    "callback_graph/iceoryx2",
     "logging/iceoryx2",
     "dep:iceoryx2",
 ]
 
 [dependencies]
 base = { path = "../base", features = ["serde"] }
-task = { path = "../task", default-features = false, features = ["serde"] }
-task_graph = { path = "../task_graph", default-features = false }
+callback = { path = "../callback", default-features = false, features = ["serde"] }
+callback_graph = { path = "../callback_graph", default-features = false }
 logging = { path = "../logging", default-features = false, features = [
     "serde",
 ] }
@@ -25,7 +25,7 @@ serde = { workspace = true }
 
 [dev-dependencies]
 testing = { path = "../testing", default-features = false }
-task_macros = { path = "../task_macros" }
+callback_macros = { path = "../callback_macros" }
 
 [lints]
 workspace = true

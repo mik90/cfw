@@ -1,4 +1,4 @@
-use task::{executor::TimeSource, time::FrameworkTime};
+use callback::{executor::TimeSource, time::FrameworkTime};
 
 #[derive(Debug)]
 pub struct WallClock;

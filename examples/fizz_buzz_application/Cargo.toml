@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-task = { path = "../../task", default-features = false, features = ["serde"] }
-task_graph = { path = "../../task_graph" }
-test_tasks = { path = "../../test_tasks" }
+callback = { path = "../../callback", default-features = false, features = ["serde"] }
+callback_graph = { path = "../../callback_graph" }
+test_callbacks = { path = "../../test_callbacks" }
 live_executor = { path = "../../live_executor" }
 live_replay_executor = { path = "../../live_replay_executor" }
 exact_replay_executor = { path = "../../exact_replay_executor" }

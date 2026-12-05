@@ -1,5 +1,5 @@
 use messages::{Iox2, Value};
-use task::Context;
+use callback::Context;
 
 #[derive(Default)]
 pub struct Counter {
@@ -20,7 +20,7 @@ impl counter_api::Run for Counter {
     }
 }
 
-counter_api::impl_task!(Counter);
+counter_api::impl_callback!(Counter);
 
 #[derive(Default)]
 pub struct Doubler;
@@ -40,7 +40,7 @@ impl doubler_api::Run for Doubler {
     }
 }
 
-doubler_api::impl_task!(Doubler);
+doubler_api::impl_callback!(Doubler);
 
 #[derive(Default)]
 pub struct Printer;
@@ -56,7 +56,7 @@ impl printer_api::Run for Printer {
     }
 }
 
-printer_api::impl_task!(Printer);
+printer_api::impl_callback!(Printer);
 
 #[derive(Default)]
 pub struct Pulse;
@@ -72,4 +72,4 @@ impl pulse_api::Run for Pulse {
     }
 }
 
-pulse_api::impl_task!(Pulse);
+pulse_api::impl_callback!(Pulse);

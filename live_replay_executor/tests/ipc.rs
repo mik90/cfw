@@ -1,4 +1,11 @@
 #![cfg(feature = "iceoryx2")]
+use callback::iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime};
+use callback::{
+    ChannelPlan, Output, RequiredInput, execution_log_schema::*, message::MessageHeader,
+    time::FrameworkTime,
+};
+use callback_graph::GraphBuilder;
+use callback_macros::callback;
 use live_replay_executor::{LiveReplayConfig, LiveReplayExecutor};
 use logging::{CapturePlan, OwnedLogEntry, ReplaySource, ReplaySourcePlan, SortedLogStreamReader};
 use std::{
@@ -6,16 +13,9 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use task::iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime};
-use task::{
-    ChannelPlan, Output, RequiredInput, execution_log_schema::*, message::MessageHeader,
-    time::FrameworkTime,
-};
-use task_graph::GraphBuilder;
-use task_macros::task_callback;
 
 struct Producer;
-#[task_callback]
+#[callback]
 impl Producer {
     fn run(&self, #[trigger(true)] input: RequiredInput<u64>, mut output: Iox2Output<u64>) {
         std::thread::sleep(Duration::from_millis(5));
@@ -28,7 +28,7 @@ struct Receive {
     name: &'static str,
     trace: Trace,
 }
-#[task_callback]
+#[callback]
 impl Receive {
     fn run(&self, event: Iox2Event, input: Iox2OptionalInput<u64>, output: Output<u64>) {
         self.trace.lock().unwrap().push((self.name, event.count()));
@@ -130,7 +130,7 @@ fn recorded_events_target_recipients_without_duplicate_kernel_notifications() {
         callbacks: ["a", "b"]
             .into_iter()
             .map(|name| CallbackDescriptor {
-                mode: task::execution_log_schema::ExecutionLogMode::Full,
+                mode: callback::execution_log_schema::ExecutionLogMode::Full,
                 name: name.into(),
                 endpoints: vec![EndpointDescriptor {
                     ordinal: 0,
@@ -147,7 +147,7 @@ fn recorded_events_target_recipients_without_duplicate_kernel_notifications() {
     let mut rows = vec![row(0, &channel, b"42")];
     for (index, count) in [(0, 3), (1, 5)] {
         let event = Iox2EventRecord {
-            callback_id: task::string_interner::CallbackId::from_index(index).unwrap(),
+            callback_id: callback::string_interner::CallbackId::from_index(index).unwrap(),
             observed_at: FrameworkTime::from_nanos(0),
             iox2_event: LoggedIox2Event {
                 ordinal: 0,

@@ -5,6 +5,6 @@ package(default_visibility = ["//visibility:public"])
 rust_library(
     name = "types",
     srcs = ["src/lib.rs"],
-    proc_macro_deps = ["//task_macros:task_macros"],
-    deps = ["//task"],
+    proc_macro_deps = ["//callback_macros:callback_macros"],
+    deps = ["//callback"],
 )

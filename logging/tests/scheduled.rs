@@ -1,27 +1,27 @@
+use callback::{ChannelPlan, Output, message::MessageHeader, time::FrameworkTime};
+use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
+use callback_macros::callback;
 use logging::{CapturePlan, FlushEventPlan, LogFileWriter, LoggingScope};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use task::{ChannelPlan, Output, message::MessageHeader, time::FrameworkTime};
-use task_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
-use task_macros::task_callback;
 
 #[derive(Default)]
 struct Wire(u64);
-impl task::loggable::Loggable for Wire {
+impl callback::loggable::Loggable for Wire {
     type Context<'a> = ();
     fn serialize(
         &self,
         writer: &mut dyn std::io::Write,
-    ) -> Result<(), task::loggable::SerializeError> {
+    ) -> Result<(), callback::loggable::SerializeError> {
         writer.write_all(&self.0.to_le_bytes())?;
         Ok(())
     }
     fn deserialize_with_ctx<'a>(
         bytes: &[u8],
         _: (),
-    ) -> Result<Self, task::loggable::DeserializeError>
+    ) -> Result<Self, callback::loggable::DeserializeError>
     where
         Self: 'a,
     {
@@ -67,7 +67,7 @@ impl LogFileWriter for Writer {
     }
 }
 struct Source;
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&self, output: Output<Wire>) {
         output.write(Wire(42)).send();
@@ -309,7 +309,7 @@ fn invalid_schedule_trigger_count_and_duplicate_attachment_are_rejected() {
 #[cfg(feature = "serde")]
 #[test]
 fn shards_share_a_writer_and_record_only_workload_callbacks_once() {
-    use task::execution_log_schema::{
+    use callback::execution_log_schema::{
         EXECUTION_LOG_CHANNEL, EXECUTION_LOG_DESCRIPTOR_ARTIFACT, ExecutionDescriptor,
     };
     let mut a = ChannelPlan::new("a");
@@ -431,17 +431,20 @@ fn live_periodic_logger_flushes_while_workers_run() {
     let graph = logger
         .attach_periodic(graph.build().unwrap(), Duration::from_millis(1))
         .unwrap();
-    live_executor::LiveExecutor::new(task_graph::ThreadPoolConfig::try_from(2).unwrap(), graph)
-        .unwrap()
-        .run_with(|stop| {
-            let start = std::time::Instant::now();
-            while writer.0.lock().unwrap().messages.is_empty() {
-                assert!(start.elapsed() < Duration::from_secs(5));
-                std::thread::yield_now();
-            }
-            stop.request_stop();
-        })
-        .unwrap();
+    live_executor::LiveExecutor::new(
+        callback_graph::ThreadPoolConfig::try_from(2).unwrap(),
+        graph,
+    )
+    .unwrap()
+    .run_with(|stop| {
+        let start = std::time::Instant::now();
+        while writer.0.lock().unwrap().messages.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::yield_now();
+        }
+        stop.request_stop();
+    })
+    .unwrap();
     logger.finish().unwrap();
     assert_eq!(writer.0.lock().unwrap().messages.len(), 1);
 }

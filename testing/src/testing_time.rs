@@ -1,6 +1,6 @@
 use std::sync::RwLock;
 
-use task::time::FrameworkTime;
+use callback::time::FrameworkTime;
 
 /// Thread-safe time source so that we can access time across multiple test threads.
 /// Time will only ever be updated by the simulation executor between steps, although it'll be read often

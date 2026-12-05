@@ -1,0 +1,24 @@
+[package]
+name = "callback_cxx"
+version = "0.1.0"
+edition = "2024"
+publish = false
+# Exposes the cxx-generated header to dependent callback bridge crates.
+links = "callback_cxx"
+
+[dependencies]
+callback = { path = "../callback", default-features = false, optional = true }
+cxx = { workspace = true, optional = true }
+
+[build-dependencies]
+cxx-build = { workspace = true, optional = true }
+
+[features]
+# Enable or disable by default to bring in cxx build.
+# I wish i could set this at the workspace level, maybe using default-members
+# more heavily would make sense.
+default = ["cxx"]
+cxx = ["dep:cxx", "dep:cxx-build", "dep:callback"]
+
+[lints]
+workspace = true

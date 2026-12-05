@@ -26,11 +26,11 @@ miri_test(
     srcs = ["tests/execution_log.rs"],
     slow = True,
     deps = [
+        "//callback",
+        "//callback_graph",
+        "//callback_macros",
         "//logging",
         "//simulation_executor",
-        "//task",
-        "//task_graph",
-        "//task_macros",
     ] + all_crate_deps(
         cargo_only = True,
         normal = True,
@@ -43,11 +43,11 @@ miri_test(
     srcs = ["tests/recording.rs"],
     slow = True,
     deps = [
+        "//callback",
+        "//callback_graph",
+        "//callback_macros",
         "//logging",
         "//simulation_executor",
-        "//task",
-        "//task_graph",
-        "//task_macros",
     ] + all_crate_deps(
         cargo_only = True,
         normal = True,

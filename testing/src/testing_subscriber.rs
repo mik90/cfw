@@ -1,4 +1,4 @@
-use task::{Subscriber, message::Message};
+use callback::{Subscriber, message::Message};
 
 pub const DEFAULT_TEST_SUBSCRIBER_CAPACITY: usize = 10;
 

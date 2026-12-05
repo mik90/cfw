@@ -6,7 +6,7 @@ use core::cmp::Ordering;
 use core::hash::Hash;
 use core::marker::PhantomData;
 
-/// Strong-type for accessing interned channel names or task names
+/// Strong-type for accessing interned channel names or callback names
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "serde", serde(transparent, bound = ""))]

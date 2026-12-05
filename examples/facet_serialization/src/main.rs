@@ -1,7 +1,7 @@
 //! How to plug in your own (de)serialization backend.
 //!
 //! The framework's serialization seam is the [`Loggable`] trait
-//! (`task::loggable::Loggable`). Anything that implements it can be written to
+//! (`callback::loggable::Loggable`). Anything that implements it can be written to
 //! and replayed from the framework's log file, no matter which serialization
 //! library produces the bytes.
 //!
@@ -30,6 +30,10 @@
 //! Run `live` to write a facet-serialized log, then `verify` to read it back
 //! and prove the round-trip.
 
+use callback::OutputDefault;
+use callback::loggable::Loggable;
+use callback_graph::{ApplicationBuilder, CallbackSchedule};
+use callback_macros::callback;
 use clap::{Parser, Subcommand};
 use facet::Facet;
 use live_executor::LiveExecutor;
@@ -39,17 +43,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use task::OutputDefault;
-use task::loggable::Loggable;
-use task_graph::{ApplicationBuilder, CallbackSchedule};
-use task_macros::task_callback;
 
 // ───────────────────────────── CLI ────────────────────────────────────────
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct CliArgs {
-    /// Print the task graph and exit without running.
+    /// Print the callback graph and exit without running.
     #[arg(long)]
     print: bool,
 
@@ -90,13 +90,13 @@ struct MyCustomData {
 /// `Send + Sync` (for replay registration) and must not derive serde.
 macro_rules! facet_loggable {
     ($t:ty) => {
-        impl task::loggable::Loggable for $t {
+        impl callback::loggable::Loggable for $t {
             type Context<'a> = ();
 
             fn serialize(
                 &self,
                 w: &mut dyn std::io::Write,
-            ) -> Result<(), task::loggable::SerializeError> {
+            ) -> Result<(), callback::loggable::SerializeError> {
                 facet_json::to_writer_std(w, self)?;
                 Ok(())
             }
@@ -104,7 +104,7 @@ macro_rules! facet_loggable {
             fn deserialize_with_ctx<'a>(
                 bytes: &[u8],
                 _ctx: Self::Context<'a>,
-            ) -> Result<Self, task::loggable::DeserializeError>
+            ) -> Result<Self, callback::loggable::DeserializeError>
             where
                 Self: 'a,
             {
@@ -116,16 +116,16 @@ macro_rules! facet_loggable {
 
 facet_loggable!(MyCustomData);
 
-// ─────────────────────────── Task wiring ──────────────────────────────────
+// ─────────────────────────── Callback wiring ──────────────────────────────────
 
 /// Publishes `MyCustomData` on the `custom_data` channel every 100ms.
-struct MyTask {}
+struct MyCallback {}
 
-#[task_callback]
-impl MyTask {
+#[callback]
+impl MyCallback {
     fn run(
         &self,
-        context: &task::Context,
+        context: &callback::Context,
         #[channel("custom_data")] mut output: OutputDefault<MyCustomData>,
     ) {
         output.integer = context.now.to_nanoseconds() as u64;
@@ -154,16 +154,16 @@ fn run_live(
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&term))?;
     signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&term))?;
 
-    println!("Building the facet-serialized task graph for live execution");
+    println!("Building the facet-serialized callback graph for live execution");
 
     if print {
-        println!("CustomTask -> custom_data (100ms period)");
+        println!("CustomCallback -> custom_data (100ms period)");
         return Ok(());
     }
     let mut app = ApplicationBuilder::new();
-    app.add_task(
-        "CustomTask",
-        MyTask {},
+    app.add_callback(
+        "CustomCallback",
+        MyCallback {},
         CallbackSchedule::periodic(Duration::from_millis(100))
             .with_execution_duration(Duration::from_micros(100)),
     );
@@ -180,15 +180,17 @@ fn run_live(
         std::fs::File::create(log_path)?,
     ));
     let mut session = LogSession::new(writer, captures).with_execution_log(metadata)?;
-    LiveExecutor::new(task_graph::ThreadPoolConfig::try_from(1).unwrap(), graph)?.run_with(
-        |stop| -> Result<(), logging::BoxedLogError> {
-            while !term.load(Ordering::Relaxed) && !stop.is_stopped() {
-                session.flush()?;
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Ok(())
-        },
-    )??;
+    LiveExecutor::new(
+        callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
+        graph,
+    )?
+    .run_with(|stop| -> Result<(), logging::BoxedLogError> {
+        while !term.load(Ordering::Relaxed) && !stop.is_stopped() {
+            session.flush()?;
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        Ok(())
+    })??;
     session.finish()?;
     println!("Done");
     Ok(())
@@ -252,7 +254,7 @@ mod tests {
             writer
                 .store_message(
                     "custom_data",
-                    &task::message::MessageHeader::default(),
+                    &callback::message::MessageHeader::default(),
                     &bytes,
                 )
                 .expect("store message");

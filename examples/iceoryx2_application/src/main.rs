@@ -54,8 +54,10 @@ fn run_fizzer(count: NonZeroUsize, channel: &str) -> Result<(), Box<dyn std::err
         count.get(),
         published,
         |graph| -> Result<(), Box<dyn std::error::Error>> {
-            let executor =
-                LiveExecutor::new(task_graph::ThreadPoolConfig::try_from(1).unwrap(), graph)?;
+            let executor = LiveExecutor::new(
+                callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
+                graph,
+            )?;
             // The launcher closes stdin after the buzzer consumes the final sample.
             executor.run_with(|_| io::copy(&mut io::stdin(), &mut io::sink()))??;
             Ok(())
@@ -73,8 +75,10 @@ fn run_buzzer(count: NonZeroUsize, channel: &str) -> Result<(), Box<dyn std::err
         Arc::clone(&complete),
         Arc::clone(&printed),
         |graph| -> Result<(), Box<dyn std::error::Error>> {
-            let executor =
-                LiveExecutor::new(task_graph::ThreadPoolConfig::try_from(1).unwrap(), graph)?;
+            let executor = LiveExecutor::new(
+                callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
+                graph,
+            )?;
             executor.run_with(|stop| -> Result<(), Box<dyn std::error::Error>> {
                 // run_with begins only after the readiness waitset has attached its listeners.
                 println!("{READY}");

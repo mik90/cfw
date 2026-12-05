@@ -3,15 +3,15 @@
 members = [
     "base",
     
-    "task",
-    "task_graph",
+    "callback",
+    "callback_graph",
     
-    "task_macros",
-    "task_macro_common",
+    "callback_macros",
+    "callback_macro_common",
     
-    "task_cxx",
-    "task_cxx_codegen",
-    "task_cxx_macros",
+    "callback_cxx",
+    "callback_cxx_codegen",
+    "callback_cxx_macros",
     
     "live_executor",
     "exact_replay_executor",
@@ -21,10 +21,10 @@ members = [
     "logging",
 
     "testing",
-    "test_tasks",
+    "test_callbacks",
     "logging_test",
     "integration_tests",
-    "task_cxx_tests",
+    "callback_cxx_tests",
 
     "examples/*",
 ]

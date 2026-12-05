@@ -1,7 +1,7 @@
 //! Inspectable failures independent of reporting policy. Print writes to stderr;
 //! Panic is applied after best-effort persistence/flush and suppressed in Drop.
+use callback::{message::MessageHeader, time::FrameworkTime};
 use std::sync::{Arc, Mutex};
-use task::{message::MessageHeader, time::FrameworkTime};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DiagnosticPolicy {
@@ -27,7 +27,7 @@ pub enum DiagnosticKind {
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub struct LogDiagnostic {
-    pub channel: Option<task::string_interner::ChannelId>,
+    pub channel: Option<callback::string_interner::ChannelId>,
     /// Executor time supplied to flush_at; absent for manual/final cleanup.
     pub at: Option<FrameworkTime>,
     pub header: Option<MessageHeader>,

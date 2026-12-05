@@ -1,0 +1,32 @@
+[package]
+name = "callback"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+
+[features]
+default = ["std", "iceoryx2"] # Just enable by default for ease of iteration
+std = ["base/std", "dep:libc"]
+testing = ["std"]
+serde = ["std", "dep:serde", "dep:serde_json", "base/serde"]
+iceoryx2 = ["std", "dep:iceoryx2"]
+
+[dependencies]
+base = { path = "../base", default-features = false }
+libc = { version = "0.2.186", optional = true } # Used for retrieving time from the system
+serde = { workspace = true, optional = true }      # Allows serde loggability for callback types
+serde_json = { workspace = true, optional = true } # Default backend for loggability
+iceoryx2 = { workspace = true, optional = true }   # Optional iceoryx2 integration
+
+
+[dev-dependencies]
+criterion = "0.5"
+googletest.workspace = true
+
+[[bench]]
+name = "pub_sub_latency"
+harness = false
+
+[lints]
+workspace = true

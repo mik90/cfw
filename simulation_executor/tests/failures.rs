@@ -1,11 +1,11 @@
+use callback::{ChannelPlan, LoanError, Publisher};
+use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
 use simulation_executor::{SimulationConfig, SimulationState, StepError};
 use std::sync::{
     Arc,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
-use task::{ChannelPlan, LoanError, Publisher};
-use task_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
 
 struct Counted(Arc<AtomicUsize>);
 impl Drop for Counted {
@@ -18,9 +18,9 @@ fn sender<'a>(
     publisher: Publisher<'a, Counted>,
     drops: &Arc<AtomicUsize>,
     fail: u8,
-) -> task::testing::FakePublisherCallback<'a, Counted> {
+) -> callback::testing::FakePublisherCallback<'a, Counted> {
     let drops = drops.clone();
-    task::testing::FakePublisherCallback {
+    callback::testing::FakePublisherCallback {
         publisher,
         body: Box::new(move |publisher, _| {
             publisher.publish(Counted(drops.clone()))?;
@@ -82,14 +82,14 @@ fn body_error_panic_and_post_execution_timing_failure_cancel_the_whole_batch() {
 #[test]
 fn panic_during_commit_preserves_already_published_messages_and_cancels_remaining_loans() {
     struct CommitPanic<'a>(Publisher<'a, Counted>, Arc<AtomicUsize>);
-    impl task::Callback for CommitPanic<'_> {
+    impl callback::Callback for CommitPanic<'_> {
         fn outputs_are_local(&self) -> bool {
             true
         }
-        fn run(&mut self, _: &task::Context) -> Result<(), LoanError> {
+        fn run(&mut self, _: &callback::Context) -> Result<(), LoanError> {
             self.0.publish(Counted(self.1.clone()))
         }
-        fn flush_outputs(&mut self, _: task::time::FrameworkTime) {
+        fn flush_outputs(&mut self, _: callback::time::FrameworkTime) {
             panic!("flush failed");
         }
         fn discard_outputs(&mut self) {

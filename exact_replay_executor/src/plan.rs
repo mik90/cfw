@@ -1,10 +1,10 @@
 use crate::{ExactReplayStepError, OutputCapture};
-use logging::{BoxedLogError, ReplaySource};
-use std::collections::BTreeMap;
-use task::{
+use callback::{
     ChannelBindings, ChannelPlan, PublisherKey, StorageError, SubscriberKey, loggable::Loggable,
     message::MessageHeader,
 };
+use logging::{BoxedLogError, ReplaySource};
+use std::collections::BTreeMap;
 
 type Decoder<'a, T> = std::sync::Arc<dyn Fn(&[u8]) -> Result<T, BoxedLogError> + Send + Sync + 'a>;
 /// Bounded arena storage for forwarded-source resolution, declared in the same
@@ -29,7 +29,7 @@ impl<T> SourceCachePlan<T> {
     pub fn bind<'a>(
         self,
         bindings: &ChannelBindings<'a, T>,
-    ) -> Result<SourceCache<'a, T>, task::EndpointError>
+    ) -> Result<SourceCache<'a, T>, callback::EndpointError>
     where
         T: Send + Sync + 'static,
         for<'ctx> T: Loggable<Context<'ctx> = ()>,
@@ -40,7 +40,7 @@ impl<T> SourceCachePlan<T> {
         self,
         bindings: &ChannelBindings<'a, T>,
         decode: impl Fn(&[u8]) -> Result<T, BoxedLogError> + Send + Sync + 'a,
-    ) -> Result<SourceCache<'a, T>, task::EndpointError>
+    ) -> Result<SourceCache<'a, T>, callback::EndpointError>
     where
         T: Send + Sync + 'a,
     {
@@ -56,16 +56,16 @@ impl<T> SourceCachePlan<T> {
     }
 }
 struct CacheData<'a, T> {
-    publisher: task::Publisher<'a, T>,
-    subscriber: task::Subscriber<'a, T>,
-    messages: Vec<base::arena::ArenaReaderPtr<'a, task::message::Message<T>>>,
+    publisher: callback::Publisher<'a, T>,
+    subscriber: callback::Subscriber<'a, T>,
+    messages: Vec<base::arena::ArenaReaderPtr<'a, callback::message::Message<T>>>,
     capacity: usize,
 }
-impl<'a, T> task::loggable::MessageLog<'a, T> for CacheData<'a, T> {
+impl<'a, T> callback::loggable::MessageLog<'a, T> for CacheData<'a, T> {
     fn lookup(
         &self,
         header: &MessageHeader,
-    ) -> Option<base::arena::ArenaReaderPtr<'a, task::message::Message<T>>> {
+    ) -> Option<base::arena::ArenaReaderPtr<'a, callback::message::Message<T>>> {
         self.messages.iter().find(|m| m.header == *header).cloned()
     }
 }
@@ -73,12 +73,12 @@ pub struct SourceCache<'a, T> {
     data: std::sync::Arc<std::sync::Mutex<CacheData<'a, T>>>,
     decode: Decoder<'a, T>,
 }
-impl<'a, T> task::loggable::MessageLog<'a, T> for SourceCache<'a, T> {
+impl<'a, T> callback::loggable::MessageLog<'a, T> for SourceCache<'a, T> {
     fn lookup(
         &self,
         header: &MessageHeader,
-    ) -> Option<base::arena::ArenaReaderPtr<'a, task::message::Message<T>>> {
-        task::loggable::MessageLog::lookup(&*self.data.lock().ok()?, header)
+    ) -> Option<base::arena::ArenaReaderPtr<'a, callback::message::Message<T>>> {
+        callback::loggable::MessageLog::lookup(&*self.data.lock().ok()?, header)
     }
 }
 impl<T> Clone for SourceCache<'_, T> {
@@ -130,7 +130,7 @@ impl<T> ReplayInputPlan<T> {
     pub fn bind<'a>(
         self,
         bindings: &ChannelBindings<'a, T>,
-    ) -> Result<ReplaySource<'a>, task::EndpointError>
+    ) -> Result<ReplaySource<'a>, callback::EndpointError>
     where
         T: Send + Sync + 'static,
         for<'ctx> T: Loggable<Context<'ctx> = ()>,
@@ -143,7 +143,7 @@ impl<T> ReplayInputPlan<T> {
         self,
         bindings: &ChannelBindings<'a, T>,
         decode: impl FnMut(&[u8]) -> Result<T, BoxedLogError> + Send + 'a,
-    ) -> Result<ReplaySource<'a>, task::EndpointError>
+    ) -> Result<ReplaySource<'a>, callback::EndpointError>
     where
         T: Send + Sync + 'a,
     {
@@ -153,15 +153,15 @@ impl<T> ReplayInputPlan<T> {
         ))
     }
 }
-pub(crate) type Endpoint = (task::CallbackName, usize);
+pub(crate) type Endpoint = (callback::CallbackName, usize);
 /// Isolated contextual hydration for a heterogeneous source bundle.
-pub struct BundleReplayInputPlan<M, S: task::ForwardedSources> {
-    plan: ReplayInputPlan<task::Forwarded<M, S::Bound<'static>>>,
+pub struct BundleReplayInputPlan<M, S: callback::ForwardedSources> {
+    plan: ReplayInputPlan<callback::Forwarded<M, S::Bound<'static>>>,
 }
-impl<M: Send + Sync + 'static, S: task::ForwardedSources> BundleReplayInputPlan<M, S> {
+impl<M: Send + Sync + 'static, S: callback::ForwardedSources> BundleReplayInputPlan<M, S> {
     pub fn declare(
-        plan: &mut ChannelPlan<task::Forwarded<M, S::Bound<'static>>>,
-        subscriber: &SubscriberKey<task::Forwarded<M, S::Bound<'static>>>,
+        plan: &mut ChannelPlan<callback::Forwarded<M, S::Bound<'static>>>,
+        subscriber: &SubscriberKey<callback::Forwarded<M, S::Bound<'static>>>,
     ) -> Result<Self, StorageError> {
         Ok(Self {
             plan: ReplayInputPlan::declare(plan, subscriber)?,
@@ -169,11 +169,13 @@ impl<M: Send + Sync + 'static, S: task::ForwardedSources> BundleReplayInputPlan<
     }
     pub fn bind_with_decoder<'a>(
         self,
-        bindings: &ChannelBindings<'a, task::Forwarded<M, S::Bound<'a>>>,
-        decode: impl FnMut(&[u8]) -> Result<task::Forwarded<M, S::Bound<'a>>, BoxedLogError> + Send + 'a,
-    ) -> Result<ReplaySource<'a>, task::EndpointError> {
+        bindings: &ChannelBindings<'a, callback::Forwarded<M, S::Bound<'a>>>,
+        decode: impl FnMut(&[u8]) -> Result<callback::Forwarded<M, S::Bound<'a>>, BoxedLogError>
+        + Send
+        + 'a,
+    ) -> Result<ReplaySource<'a>, callback::EndpointError> {
         ReplayInputPlan {
-            publisher: task_graph::bundle::publisher_key::<M, S>(self.plan.publisher),
+            publisher: callback_graph::bundle::publisher_key::<M, S>(self.plan.publisher),
         }
         .bind_with_decoder(bindings, decode)
     }
@@ -185,7 +187,7 @@ pub(crate) type CacheLoader<'a> =
 pub struct ReplayBindings<'a> {
     pub(crate) inputs: BTreeMap<Endpoint, ReplaySource<'a>>,
     pub(crate) outputs: BTreeMap<Endpoint, OutputCapture>,
-    pub(crate) caches: BTreeMap<task::ChannelName, CacheLoader<'a>>,
+    pub(crate) caches: BTreeMap<callback::ChannelName, CacheLoader<'a>>,
 }
 impl<'a> ReplayBindings<'a> {
     pub fn new() -> Self {
@@ -193,7 +195,7 @@ impl<'a> ReplayBindings<'a> {
     }
     pub fn add_input(
         &mut self,
-        callback: impl Into<task::CallbackName>,
+        callback: impl Into<callback::CallbackName>,
         ordinal: usize,
         source: ReplaySource<'a>,
     ) -> Result<(), ExactReplayStepError> {
@@ -208,7 +210,7 @@ impl<'a> ReplayBindings<'a> {
     }
     pub fn add_output(
         &mut self,
-        callback: impl Into<task::CallbackName>,
+        callback: impl Into<callback::CallbackName>,
         ordinal: usize,
         capture: OutputCapture,
     ) -> Result<(), ExactReplayStepError> {
@@ -226,7 +228,7 @@ impl<'a> ReplayBindings<'a> {
     /// after their producer executes. Cache storage must be planned by the caller.
     pub fn add_cache(
         &mut self,
-        channel: impl Into<task::ChannelName>,
+        channel: impl Into<callback::ChannelName>,
         load: impl FnMut(MessageHeader, &[u8]) -> Result<(), BoxedLogError> + Send + 'a,
     ) -> Result<(), ExactReplayStepError> {
         let channel = channel.into();

@@ -15,8 +15,8 @@
 //! [`ReplayReport::is_exact`] is true when the whole recorded computation was
 //! reproduced exactly.
 
+use callback::ChannelName;
 use std::collections::HashMap;
-use task::ChannelName;
 
 /// Default cap on the number of mismatch details retained in a report. Pass a
 /// different value to [`ReplayReport::new`] to override.
@@ -31,11 +31,11 @@ pub enum ReplayDetailKind {
 #[derive(Clone, Debug)]
 pub struct ReplayDetail {
     pub kind: ReplayDetailKind,
-    pub callback: task::string_interner::CallbackId,
-    pub channel: Option<task::string_interner::ChannelId>,
-    pub time: task::time::FrameworkTime,
-    pub endpoint: Option<(task::execution_log_schema::Direction, usize)>,
-    pub publication: Option<task::message::MessageHeader>,
+    pub callback: callback::string_interner::CallbackId,
+    pub channel: Option<callback::string_interner::ChannelId>,
+    pub time: callback::time::FrameworkTime,
+    pub endpoint: Option<(callback::execution_log_schema::Direction, usize)>,
+    pub publication: Option<callback::message::MessageHeader>,
     pub reason: String,
     pub reason_truncated: bool,
 }
@@ -82,7 +82,7 @@ impl ChannelStats {
 /// [`replay_report`]: crate::ExactReplayExecutor::replay_report
 #[derive(Debug, Clone, Default)]
 pub struct ReplayReport {
-    intern_tables: task::execution_log_schema::InternTables,
+    intern_tables: callback::execution_log_schema::InternTables,
     details: Vec<ReplayDetail>,
     omitted_details: usize,
     total_executions: usize,
@@ -107,10 +107,13 @@ impl ReplayReport {
             errors: 0,
         }
     }
-    pub(crate) fn set_intern_tables(&mut self, tables: task::execution_log_schema::InternTables) {
+    pub(crate) fn set_intern_tables(
+        &mut self,
+        tables: callback::execution_log_schema::InternTables,
+    ) {
         self.intern_tables = tables;
     }
-    pub fn intern_tables(&self) -> &task::execution_log_schema::InternTables {
+    pub fn intern_tables(&self) -> &callback::execution_log_schema::InternTables {
         &self.intern_tables
     }
     pub fn details(&self) -> &[ReplayDetail] {
@@ -246,9 +249,9 @@ mod tests {
             for _ in 0..5 {
                 report.detail(ReplayDetail {
                     kind: ReplayDetailKind::Gap,
-                    callback: task::string_interner::CallbackId::from_index(0).unwrap(),
+                    callback: callback::string_interner::CallbackId::from_index(0).unwrap(),
                     channel: None,
-                    time: task::time::FrameworkTime::from_nanos(0),
+                    time: callback::time::FrameworkTime::from_nanos(0),
                     endpoint: None,
                     publication: None,
                     reason: "界".repeat(1000),

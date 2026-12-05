@@ -5,13 +5,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use arrayvec::ArrayString;
+use callback::input::RequiredInput;
+use callback::output::OutputDefault;
+use callback_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
+use callback_macros::callback;
 use clap::Parser;
 use live_executor::LiveExecutor;
 use signal_hook::consts::{SIGINT, SIGTERM};
-use task::input::RequiredInput;
-use task::output::OutputDefault;
-use task_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
-use task_macros::task_callback;
 
 const FIZZ_BUZZ_STRING_CHANNEL: &str = "fizz_buzz_string";
 
@@ -21,7 +21,7 @@ struct IncrementingIntegerPublisher {
     value: u64,
 }
 
-#[task_callback]
+#[callback]
 impl IncrementingIntegerPublisher {
     fn run(&mut self, mut output: OutputDefault<u64>) {
         *output = self.value;
@@ -32,7 +32,7 @@ impl IncrementingIntegerPublisher {
 
 struct FizzBuzzCalculator;
 
-#[task_callback]
+#[callback]
 impl FizzBuzzCalculator {
     fn run(
         &mut self,
@@ -78,7 +78,7 @@ struct StringCollector {
     counter: Arc<AtomicU64>,
 }
 
-#[task_callback]
+#[callback]
 impl StringCollector {
     fn run(
         &self,
@@ -111,7 +111,7 @@ struct CliArgs {
     #[arg(long, default_value_t = 15)]
     duration_secs: u64,
 
-    /// Print the task graph and exit without running.
+    /// Print the callback graph and exit without running.
     #[arg(long)]
     print: bool,
 }
@@ -129,20 +129,20 @@ fn main() {
     let mut app = ApplicationBuilder::new();
     for set in 0..args.sets {
         let integer_channel = format!("integer_{set}");
-        app.add_task(
+        app.add_callback(
             format!("producer_{set}"),
             IncrementingIntegerPublisher { value: 0 },
             CallbackSchedule::periodic(period),
         )
         .output_channel("output", &integer_channel);
-        app.add_task(
+        app.add_callback(
             format!("calculator_{set}"),
             FizzBuzzCalculator,
             CallbackSchedule::input_triggered(),
         )
         .input_channel("integer", integer_channel);
     }
-    app.add_task(
+    app.add_callback(
         "collector",
         StringCollector {
             counter: counter.clone(),

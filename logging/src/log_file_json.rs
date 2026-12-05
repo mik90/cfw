@@ -1,14 +1,14 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 
-use task::message::MessageHeader;
+use callback::message::MessageHeader;
 
 use crate::log_file::{LogEntry, LogFileReader, LogFileWriter};
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct JsonLogEntry {
     header: MessageHeader,
-    channel_name: task::ChannelName,
+    channel_name: callback::ChannelName,
     body: Vec<u8>,
 }
 
@@ -139,7 +139,7 @@ impl LogFileReader for JsonLogFileReader {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use task::time::FrameworkTime;
+    use callback::time::FrameworkTime;
 
     fn make_header(ns: i64) -> MessageHeader {
         MessageHeader::new(FrameworkTime::from_nanos(ns))

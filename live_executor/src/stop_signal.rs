@@ -1,12 +1,12 @@
 use crate::pool_state::Scheduler;
+#[cfg(feature = "iceoryx2")]
+use callback::CallbackName;
 use crossbeam::channel::Receiver;
 #[cfg(feature = "iceoryx2")]
 use std::collections::BTreeMap;
 use std::sync::Arc;
 #[cfg(feature = "iceoryx2")]
 use std::sync::OnceLock;
-#[cfg(feature = "iceoryx2")]
-use task::CallbackName;
 
 /// Event targets borrow callback publishers; the router lives only while the
 /// executor graph storage is alive.
@@ -14,7 +14,7 @@ use task::CallbackName;
 #[derive(Debug)]
 pub(crate) struct EventRouter<'graph_storage> {
     pub targets:
-        BTreeMap<CallbackName, BTreeMap<usize, task::iox2::Iox2EventTarget<'graph_storage>>>,
+        BTreeMap<CallbackName, BTreeMap<usize, callback::iox2::Iox2EventTarget<'graph_storage>>>,
 }
 
 /// Stop and drain controls. `'graph_storage` is the graph lifetime used by event
@@ -47,7 +47,7 @@ impl<'graph_storage> StopSignal<'graph_storage> {
     /// wait for queued/running work and pending IPC readiness to drain. Gated
     /// callbacks awaiting absent inputs are idle. Future external input is outside
     /// this boundary; the caller should stop its producers first.
-    pub fn drain(&self, now: task::time::FrameworkTime, timeout: std::time::Duration) -> bool {
+    pub fn drain(&self, now: callback::time::FrameworkTime, timeout: std::time::Duration) -> bool {
         self.scheduler.quiesce_timers(now);
         let started = std::time::Instant::now();
         loop {
@@ -85,7 +85,7 @@ impl<'graph_storage> StopSignal<'graph_storage> {
         callback: &str,
         ordinal: usize,
         channel: &str,
-        at: task::time::FrameworkTime,
+        at: callback::time::FrameworkTime,
         id: usize,
         count: u64,
     ) -> Result<(), String> {
@@ -128,7 +128,7 @@ impl<'graph_storage> StopSignal<'graph_storage> {
     }
 }
 
-impl task::executor::ExecutorStopSignal for StopSignal<'_> {
+impl callback::executor::ExecutorStopSignal for StopSignal<'_> {
     fn request_stop(&self) {
         StopSignal::request_stop(self);
     }

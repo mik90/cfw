@@ -99,8 +99,8 @@ impl<'a, 'arena, T> ReadBufferGuard<'a, 'arena, T> {
 #[derive(Debug)]
 pub struct DoubleBuffer<'arena, T> {
     write_queue: Arc<MpscQueue<ArenaPtr<'arena, T>>>,
-    // No lock needed: read_buffer is only accessed during drain (before task runs)
-    // or by the task itself — never concurrently.
+    // No lock needed: read_buffer is only accessed during drain (before callback runs)
+    // or by the callback itself — never concurrently.
     read_buffer: RefCell<Buffer<'arena, T>>,
 }
 

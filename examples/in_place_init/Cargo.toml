@@ -5,9 +5,9 @@ edition = "2024"
 
 [dependencies]
 #pin-init = "0.2.0"
-task = { path = "../../task", default-features = false }
-task_graph = { path = "../../task_graph", default-features = false }
-task_macros = { path = "../../task_macros" }
+callback = { path = "../../callback", default-features = false }
+callback_graph = { path = "../../callback_graph", default-features = false }
+callback_macros = { path = "../../callback_macros" }
 
 [dev-dependencies]
 testing = { path = "../../testing" }

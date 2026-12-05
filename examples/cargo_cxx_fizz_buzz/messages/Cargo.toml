@@ -3,11 +3,11 @@ name = "cxx_fizz_buzz_messages"
 version = "0.1.0"
 edition = "2024"
 publish = false
-# Exposes the cxx-generated header to task bridges that alias these payloads.
+# Exposes the cxx-generated header to callback bridges that alias these payloads.
 links = "cxx_fizz_buzz_messages"
 
 [dependencies]
-task = { path = "../../../task", default-features = false, optional = true }
+callback = { path = "../../../callback", default-features = false, optional = true }
 serde_json = { workspace = true, optional = true }
 cxx = { workspace = true, optional = true }
 
@@ -17,7 +17,7 @@ cxx-build = { workspace = true, optional = true }
 [features]
 # Off by default so workspace builds need no C++ toolchain.
 default = []
-cxx = ["dep:cxx", "dep:cxx-build", "dep:task", "dep:serde_json"]
+cxx = ["dep:cxx", "dep:cxx-build", "dep:callback", "dep:serde_json"]
 
 [lints]
 workspace = true

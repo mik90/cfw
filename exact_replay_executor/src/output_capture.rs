@@ -1,14 +1,14 @@
 //! Exact-replay output capture implementing publisher observation.
-use logging::BoxedLogError;
-use std::sync::{Arc, Mutex};
-use task::{
+use callback::{
     Publisher,
     loggable::{Loggable, SerializeError},
     message::MessageHeader,
 };
 #[cfg(feature = "iceoryx2")]
-use task_graph::capture::output::observe_ipc;
-use task_graph::capture::{OutputSink, output::observe_native};
+use callback_graph::capture::output::observe_ipc;
+use callback_graph::capture::{OutputSink, output::observe_native};
+use logging::BoxedLogError;
+use std::sync::{Arc, Mutex};
 
 struct State {
     messages: Vec<(MessageHeader, Vec<u8>)>,
@@ -18,14 +18,14 @@ struct State {
 
 /// Buffers serialized outputs observed at one publisher endpoint.
 pub struct OutputCapture {
-    channel: task::ChannelName,
+    channel: callback::ChannelName,
     payload_type: String,
     state: Arc<Mutex<State>>,
 }
 
 impl OutputCapture {
     pub(crate) fn new(
-        channel: impl Into<task::ChannelName>,
+        channel: impl Into<callback::ChannelName>,
         payload_type: String,
         capacity: usize,
     ) -> Self {
@@ -55,7 +55,7 @@ impl OutputCapture {
     }
 
     #[cfg(feature = "iceoryx2")]
-    pub fn ipc<T>(publisher: &mut task::iox2::Iox2Publisher<T>, capacity: usize) -> Self
+    pub fn ipc<T>(publisher: &mut callback::iox2::Iox2Publisher<T>, capacity: usize) -> Self
     where
         T: Loggable + std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
     {

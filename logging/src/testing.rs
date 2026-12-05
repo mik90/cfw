@@ -1,7 +1,7 @@
 use crate::{BoxedLogError, LogFileWriter};
+use callback::ChannelName;
+use callback::message::MessageHeader;
 use std::sync::{Arc, Mutex};
-use task::ChannelName;
-use task::message::MessageHeader;
 
 #[derive(Debug, Clone)]
 pub struct InMemoryMessage {

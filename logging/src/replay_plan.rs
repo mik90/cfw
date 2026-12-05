@@ -1,11 +1,11 @@
 //! Channel-wide replay source planning.
+use callback_graph::{BuildError, GraphBindings, GraphPlan};
 use std::collections::BTreeSet;
-use task_graph::{BuildError, GraphBindings, GraphPlan};
 
 #[derive(Clone, Debug)]
 pub struct ReplayOptions {
     pub capacity: usize,
-    pub excluded_channels: BTreeSet<task::ChannelName>,
+    pub excluded_channels: BTreeSet<callback::ChannelName>,
 }
 impl ReplayOptions {
     pub fn new(capacity: usize) -> Self {
@@ -14,7 +14,7 @@ impl ReplayOptions {
             excluded_channels: BTreeSet::new(),
         }
     }
-    pub fn exclude(mut self, channel: impl Into<task::ChannelName>) -> Self {
+    pub fn exclude(mut self, channel: impl Into<callback::ChannelName>) -> Self {
         self.excluded_channels.insert(channel.into());
         self
     }
@@ -26,10 +26,10 @@ impl ReplayOptions {
 ///
 /// ```
 /// use logging::{GraphReplayPlan, ReplayOptions};
-/// use task::SubscriberPolicy;
-/// use task_graph::GraphPlan;
+/// use callback::SubscriberPolicy;
+/// use callback_graph::GraphPlan;
 /// let mut plan = GraphPlan::default();
-/// // Task macros discover codecs automatically. Manual declarations opt in:
+/// // Callback macros discover codecs automatically. Manual declarations opt in:
 /// let input = plan.subscriber::<u64>("input", 4, SubscriberPolicy::default())?;
 /// # #[cfg(feature = "serde")]
 /// plan.register_replay_native::<u64>("input")?;
@@ -41,11 +41,11 @@ impl ReplayOptions {
 /// let sources = replay.bind(&bindings)?;
 /// // Pass sources to the ordinary replay executor. For log-driven selection,
 /// // use from_log before allocation; bind_feed also carries exclusions forward.
-/// # Ok::<(), task_graph::BuildError>(())
+/// # Ok::<(), callback_graph::BuildError>(())
 /// ```
 pub struct GraphReplayPlan {
-    plan: task_graph::replay::ReplayPlan,
-    excluded: BTreeSet<task::ChannelName>,
+    plan: callback_graph::replay::ReplayPlan,
+    excluded: BTreeSet<callback::ChannelName>,
 }
 impl GraphReplayPlan {
     pub fn declare(
@@ -55,12 +55,12 @@ impl GraphReplayPlan {
     ) -> Result<Self, BuildError> {
         let channels: BTreeSet<_> = channels
             .into_iter()
-            .map(|c| task::ChannelName::new(c.as_ref()))
+            .map(|c| callback::ChannelName::new(c.as_ref()))
             .filter(|c| !options.excluded_channels.contains(c))
             .collect();
         for channel in &channels {
-            if channel.as_str() == task::execution_log_schema::EXECUTION_LOG_CHANNEL
-                || channel.as_str() == task::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
+            if channel.as_str() == callback::execution_log_schema::EXECUTION_LOG_CHANNEL
+                || channel.as_str() == callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
             {
                 return Err(BuildError(format!(
                     "reserved replay source channel '{channel}'"
@@ -86,16 +86,16 @@ impl GraphReplayPlan {
         Ok(Self::declare(
             plan,
             reader.channel_names().iter().filter(|channel| {
-                channel.as_str() != task::execution_log_schema::EXECUTION_LOG_CHANNEL
-                    && channel.as_str() != task::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
+                channel.as_str() != callback::execution_log_schema::EXECUTION_LOG_CHANNEL
+                    && channel.as_str() != callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
             }),
             options,
         )?)
     }
-    pub fn channels(&self) -> &[task::ChannelName] {
+    pub fn channels(&self) -> &[callback::ChannelName] {
         self.plan.channels()
     }
-    pub fn excluded_channels(&self) -> &BTreeSet<task::ChannelName> {
+    pub fn excluded_channels(&self) -> &BTreeSet<callback::ChannelName> {
         &self.excluded
     }
     pub fn bind<'a>(

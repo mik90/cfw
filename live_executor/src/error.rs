@@ -1,4 +1,4 @@
-use task::{CallbackName, LoanError};
+use callback::{CallbackName, LoanError};
 
 #[derive(Debug)]
 pub struct LiveExecutorStartError {
@@ -9,7 +9,7 @@ pub struct LiveExecutorStartError {
 pub enum ThreadFailure {
     Timing {
         callback: CallbackName,
-        source: task_graph::TimingError,
+        source: callback_graph::TimingError,
     },
     Readiness {
         reason: String,

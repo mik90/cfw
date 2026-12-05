@@ -1,10 +1,10 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel:rust.bzl", "rust_library", "rust_test")
 load(
-    "//bazel_task_graph:defs.bzl",
+    "//bazel_callback_graph:defs.bzl",
     "cfw_channel",
+    "cfw_cxx_callback",
     "cfw_cxx_payload",
-    "cfw_cxx_task",
     "cfw_publisher",
     "cfw_subscriber",
 )
@@ -23,8 +23,8 @@ cc_library(
     deps = [
         ":fizz_buzz_calculator_include",
         ":fizz_buzz_headers",
-        "//task_cxx:bridge/include",
-        "//task_cxx:output_headers",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
         "@cxx.rs//:core",
     ],
 )
@@ -35,8 +35,8 @@ cc_library(
     deps = [
         ":fizz_buzz_headers",
         ":optional_probe_include",
-        "//task_cxx:bridge/include",
-        "//task_cxx:output_headers",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
         "@cxx.rs//:core",
     ],
 )
@@ -47,9 +47,9 @@ cc_library(
     deps = [
         ":fizz_buzz_headers",
         ":norm_calculator_include",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
         "//examples/bazel_cxx/messages:bridge/include",
-        "//task_cxx:bridge/include",
-        "//task_cxx:output_headers",
         "@cxx.rs//:core",
     ],
 )
@@ -60,8 +60,8 @@ cc_library(
     deps = [
         ":fizz_buzz_headers",
         ":span_probe_include",
-        "//task_cxx:bridge/include",
-        "//task_cxx:output_headers",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
         "@cxx.rs//:core",
     ],
 )
@@ -193,10 +193,10 @@ cfw_cxx_payload(
     rust_path = "::cxx_fizz_buzz_messages::Vec3",
 )
 
-cfw_cxx_task(
+cfw_cxx_callback(
     name = "fizz_buzz_calculator",
-    cxx_type = "FizzBuzzTask",
-    factory = "make_fizz_buzz_task",
+    cxx_type = "FizzBuzzCallback",
+    factory = "make_fizz_buzz_callback",
     headers = ["cxx_fizz_buzz/src/fizz_buzz.hpp"],
     include_prefix = "cxx_fizz_buzz",
     namespace = "cfw::fizz_buzz",
@@ -205,10 +205,10 @@ cfw_cxx_task(
     implementation = ":fizz_buzz_calculator_impl",
 )
 
-cfw_cxx_task(
+cfw_cxx_callback(
     name = "optional_probe",
-    cxx_type = "OptionalProbeTask",
-    factory = "make_optional_probe_task",
+    cxx_type = "OptionalProbeCallback",
+    factory = "make_optional_probe_callback",
     headers = ["cxx_fizz_buzz/src/fizz_buzz.hpp"],
     include_prefix = "cxx_fizz_buzz",
     namespace = "cfw::fizz_buzz",
@@ -217,10 +217,10 @@ cfw_cxx_task(
     implementation = ":optional_probe_impl",
 )
 
-cfw_cxx_task(
+cfw_cxx_callback(
     name = "norm_calculator",
-    cxx_type = "NormTask",
-    factory = "make_norm_task",
+    cxx_type = "NormCallback",
+    factory = "make_norm_callback",
     headers = ["cxx_fizz_buzz/src/fizz_buzz.hpp"],
     include_prefix = "cxx_fizz_buzz",
     namespace = "cfw::fizz_buzz",
@@ -232,10 +232,10 @@ cfw_cxx_task(
     implementation = ":norm_calculator_impl",
 )
 
-cfw_cxx_task(
+cfw_cxx_callback(
     name = "span_probe",
-    cxx_type = "SpanProbeTask",
-    factory = "make_span_probe_task",
+    cxx_type = "SpanProbeCallback",
+    factory = "make_span_probe_callback",
     headers = ["cxx_fizz_buzz/src/fizz_buzz.hpp"],
     include_prefix = "cxx_fizz_buzz",
     namespace = "cfw::fizz_buzz",
@@ -250,7 +250,7 @@ cfw_cxx_task(
 rust_library(
     name = "cxx_fizz_buzz",
     srcs = ["src/lib.rs"],
-    compile_data = ["src/tasks_tests.rs"],
+    compile_data = ["src/callbacks_tests.rs"],
     deps = [
         ":fizz_buzz_calculator_rust",
         ":norm_calculator_rust",
@@ -261,14 +261,14 @@ rust_library(
 
 rust_test(
     name = "cxx_fizz_buzz_test",
-    compile_data = ["src/tasks_tests.rs"],
+    compile_data = ["src/callbacks_tests.rs"],
     crate = ":cxx_fizz_buzz",
     deps = [
+        "//callback",
+        "//callback_graph",
         "//examples/bazel_cxx/messages:cxx_fizz_buzz_messages",
         "//live_executor",
-        "//task",
-        "//task_graph",
-        "//test_tasks",
+        "//test_callbacks",
         "//testing",
     ],
 )

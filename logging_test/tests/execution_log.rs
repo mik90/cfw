@@ -1,7 +1,4 @@
-use logging::{ExecutionLogOptions, ExecutionLogPlan, InMemoryWriter, LogSession};
-use simulation_executor::{SimulationConfig, SimulationState};
-use std::time::Duration;
-use task::{
+use callback::{
     Callback, ChannelPlan, Context, LoanError, OutputDefault, Publisher,
     execution_log_schema::{
         Direction, EXECUTION_LOG_CHANNEL, EndpointDescriptor, ExecutionDescriptor,
@@ -10,13 +7,16 @@ use task::{
     testing::FakeCallback,
     time::FrameworkTime,
 };
-use task_graph::{
-    CallbackSchedule, GraphBuilder, GraphPlan, TaskRegistration, ThreadPoolConfigList,
+use callback_graph::{
+    CallbackRegistration, CallbackSchedule, GraphBuilder, GraphPlan, ThreadPoolConfigList,
 };
-use task_macros::task_callback;
+use callback_macros::callback;
+use logging::{ExecutionLogOptions, ExecutionLogPlan, InMemoryWriter, LogSession};
+use simulation_executor::{SimulationConfig, SimulationState};
+use std::time::Duration;
 
 struct Counter;
-#[task_callback]
+#[callback]
 impl Counter {
     fn run(&mut self, mut output: OutputDefault<u64>) {
         *output = 1;
@@ -32,7 +32,7 @@ struct Run {
 fn start_plan(names: &[&str]) -> GraphPlan {
     let mut plan = GraphPlan::default();
     for name in names {
-        TaskRegistration::new(
+        CallbackRegistration::new(
             *name,
             Counter,
             CallbackSchedule::on_start().with_execution_duration(Duration::from_nanos(1)),

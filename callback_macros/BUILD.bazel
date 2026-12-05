@@ -1,0 +1,58 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:rust.bzl", "miri_test", "rust_proc_macro", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_proc_macro(
+    name = "callback_macros",
+    srcs = glob(["src/**/*.rs"]),
+    deps = all_crate_deps(normal = True),
+)
+
+rust_test(
+    name = "callback_macros_test",
+    srcs = ["tests/test.rs"],
+    proc_macro_deps = [":callback_macros"],
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+miri_test(
+    name = "callback_macros_test_miri",
+    srcs = ["tests/test.rs"],
+    slow = True,
+    deps = [
+        ":callback_macros",
+        "//callback",
+        "//callback_graph",
+        "//testing",
+    ] + all_crate_deps(
+        cargo_only = True,
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test(
+    name = "forwarding_test",
+    srcs = ["tests/forwarding.rs"],
+    proc_macro_deps = [":callback_macros"],
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+miri_test(
+    name = "forwarding_miri",
+    srcs = ["tests/forwarding.rs"],
+    slow = True,
+    deps = [
+        ":callback_macros",
+        "//callback",
+        "//callback_graph",
+        "//testing",
+    ],
+)

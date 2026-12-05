@@ -11,7 +11,7 @@ serde = ["std", "dep:serde"]
 [dependencies]
 # `alloc` is enough for ArrayQueue; avoids pulling std into no_std builds.
 crossbeam-queue = { version = "0.3", default-features = false, features = ["alloc"] }
-serde = { workspace = true, optional = true } # Allows serde loggability for task types
+serde = { workspace = true, optional = true } # Allows serde loggability for callback types
 
 [dev-dependencies]
 criterion = "0.5"

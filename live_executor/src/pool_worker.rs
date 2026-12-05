@@ -1,7 +1,7 @@
+use callback::execute_callback;
+use callback::executor::TimeSource;
+use callback_graph::{GraphMetadata, ScheduledCallback};
 use std::sync::Mutex;
-use task::execute_callback;
-use task::executor::TimeSource;
-use task_graph::{GraphMetadata, ScheduledCallback};
 
 use crate::ThreadFailure;
 use crate::pool_state::{PoolState, Scheduler};

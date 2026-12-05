@@ -1,4 +1,5 @@
 //! Strict, stable external sorting of the current JSON-lines log format.
+use callback::{message::MessageHeader, time::FrameworkTime};
 use std::{
     collections::{HashMap, HashSet},
     fs::{File, OpenOptions},
@@ -6,7 +7,6 @@ use std::{
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
-use task::{message::MessageHeader, time::FrameworkTime};
 
 #[derive(Debug)]
 pub enum LogReadError {
@@ -49,7 +49,7 @@ impl From<std::io::Error> for LogReadError {
 #[serde(deny_unknown_fields)]
 pub struct OwnedLogEntry {
     pub header: MessageHeader,
-    pub channel_name: task::ChannelName,
+    pub channel_name: callback::ChannelName,
     #[serde(rename = "body")]
     pub serialized_body: Vec<u8>,
 }
@@ -201,7 +201,7 @@ enum Source {
 /// Metadata/channel dictionaries are retained. Equal times preserve file order.
 pub struct SortedLogStreamReader {
     source: Source,
-    channels: HashSet<task::ChannelName>,
+    channels: HashSet<callback::ChannelName>,
     artifacts: HashMap<String, Vec<u8>>,
     entry_count: usize,
     first_time: Option<FrameworkTime>,
@@ -324,7 +324,7 @@ impl SortedLogStreamReader {
     }
     fn initialize(
         source: Source,
-        channels: HashSet<task::ChannelName>,
+        channels: HashSet<callback::ChannelName>,
         artifacts: HashMap<String, Vec<u8>>,
         entry_count: usize,
     ) -> Result<Self, LogReadError> {
@@ -360,7 +360,7 @@ impl SortedLogStreamReader {
             }
         }
     }
-    pub fn channel_names(&self) -> &HashSet<task::ChannelName> {
+    pub fn channel_names(&self) -> &HashSet<callback::ChannelName> {
         &self.channels
     }
     pub fn intern_tables(&self) -> Result<crate::InternTables, crate::BoxedLogError> {

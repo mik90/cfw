@@ -1,3 +1,7 @@
+use callback::loggable::Loggable;
+use callback::{InputSpan, Output, OutputSpan, time::FrameworkTime};
+use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
+use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, OutputCapture, ReplayLog};
 use logging::{
     CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LogSession,
@@ -6,11 +10,7 @@ use std::{
     io::Write,
     sync::{Arc, Mutex},
 };
-use task::loggable::Loggable;
-use task::{InputSpan, Output, OutputSpan, time::FrameworkTime};
-use task_graph::{CallbackSchedule, GraphPlan, TaskRegistration};
-use task_macros::task_callback;
-type SourcePtr<'a, T> = task::ArenaReaderPtr<'a, task::message::Message<T>>;
+type SourcePtr<'a, T> = callback::ArenaReaderPtr<'a, callback::message::Message<T>>;
 
 #[derive(Clone, Default)]
 struct Bytes(Arc<Mutex<Vec<u8>>>);
@@ -26,7 +26,7 @@ impl Write for Bytes {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Value(u64);
 struct Source(u64);
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&mut self, #[capacity(2)] output: OutputSpan<Value>) {
         let a = output.take_entry(Value(self.0)).unwrap();
@@ -37,7 +37,7 @@ impl Source {
     }
 }
 struct Sum;
-#[task_callback]
+#[callback]
 impl Sum {
     fn run(
         &self,
@@ -59,12 +59,13 @@ impl Sum {
 }
 fn source(plan: &mut GraphPlan, name: &str, value: u64) {
     let mut registration =
-        TaskRegistration::new(name, Source(value), CallbackSchedule::input_triggered());
+        CallbackRegistration::new(name, Source(value), CallbackSchedule::input_triggered());
     registration.output_channel("output", "shared");
     registration.register(plan).unwrap()
 }
 fn sum(plan: &mut GraphPlan) {
-    let mut registration = TaskRegistration::new("sum", Sum, CallbackSchedule::input_triggered());
+    let mut registration =
+        CallbackRegistration::new("sum", Sum, CallbackSchedule::input_triggered());
     registration
         .input_channel("first", "shared")
         .input_channel("second", "shared");
@@ -136,7 +137,7 @@ fn automatic_exact_bindings_restore_distinct_windows_and_reordered_publishers() 
             .unwrap();
         assert!(report.is_exact(), "{report:?}");
         assert_eq!(report.consumed_executions(), 6);
-        let forwarded = task::Forwarded::<bool,SourcePtr<'_,Value>>::deserialize_with_ctx(&serde_json::to_vec(&serde_json::json!([
+        let forwarded = callback::Forwarded::<bool,SourcePtr<'_,Value>>::deserialize_with_ctx(&serde_json::to_vec(&serde_json::json!([
             true, [["source", { "published_at": { "nanoseconds": 0 }, "publisher_index": 0, "batch_index": 0 }]]
         ])).unwrap(), &cache).unwrap();
         assert_eq!(forwarded.forwarded_messages.message.0, 11);
@@ -149,7 +150,8 @@ fn mismatched_layout_is_rejected_before_hydration_publishers_are_declared() {
     let mut plan = GraphPlan::default();
     source(&mut plan, "a", 10);
     source(&mut plan, "b", 20);
-    let mut registration = TaskRegistration::new("sum", Sum, CallbackSchedule::input_triggered());
+    let mut registration =
+        CallbackRegistration::new("sum", Sum, CallbackSchedule::input_triggered());
     registration
         .input_channel("first", "shared")
         .input_channel("second", "wrong");
@@ -231,13 +233,13 @@ fn explicit_custom_endpoints_can_be_combined_with_automatic_bindings() {
 
 struct Contextual(u64);
 
-#[derive(task_macros::ForwardedSources)]
+#[derive(callback_macros::ForwardedSources)]
 struct PairSources<'s> {
-    left: task::ArenaReaderPtr<'s, task::message::Message<u64>>,
-    right: task::ArenaReaderPtr<'s, task::message::Message<u32>>,
+    left: callback::ArenaReaderPtr<'s, callback::message::Message<u64>>,
+    right: callback::ArenaReaderPtr<'s, callback::message::Message<u32>>,
 }
 struct PairProducer;
-#[task_callback]
+#[callback]
 impl PairProducer {
     fn run(&self, left: Output<u64>, right: Output<u32>) {
         left.write(7).send();
@@ -245,19 +247,19 @@ impl PairProducer {
     }
 }
 struct PairForward;
-#[task_callback]
+#[callback]
 impl PairForward {
     fn run<'s>(
         &self,
-        #[trigger(true)] mut left: task::RequiredInput<'_, 's, u64, task::Forwardable>,
-        #[trigger(true)] mut right: task::RequiredInput<'_, 's, u32, task::Forwardable>,
-        #[forwards(left = left, right = right)] pair: task::Output<
+        #[trigger(true)] mut left: callback::RequiredInput<'_, 's, u64, callback::Forwardable>,
+        #[trigger(true)] mut right: callback::RequiredInput<'_, 's, u32, callback::Forwardable>,
+        #[forwards(left = left, right = right)] pair: callback::Output<
             '_,
             's,
-            task::Forwarded<bool, PairSources<'s>>,
+            callback::Forwarded<bool, PairSources<'s>>,
         >,
     ) {
-        pair.write(task::Forwarded::new(
+        pair.write(callback::Forwarded::new(
             true,
             PairSources {
                 left: left.forward().unwrap(),
@@ -268,11 +270,15 @@ impl PairForward {
     }
 }
 struct PairSink;
-#[task_callback]
+#[callback]
 impl PairSink {
     fn run<'s>(
         &self,
-        #[trigger(true)] pair: task::RequiredInput<'_, 's, task::Forwarded<bool, PairSources<'s>>>,
+        #[trigger(true)] pair: callback::RequiredInput<
+            '_,
+            's,
+            callback::Forwarded<bool, PairSources<'s>>,
+        >,
         result: Output<u64>,
     ) {
         result
@@ -283,32 +289,32 @@ impl PairSink {
             .send();
     }
 }
-fn pair_tasks(plan: &mut GraphPlan, reverse: bool) {
-    let mut tasks = vec![
-        TaskRegistration::new(
+fn pair_callbacks(plan: &mut GraphPlan, reverse: bool) {
+    let mut callbacks = vec![
+        CallbackRegistration::new(
             "producer",
             PairProducer,
             CallbackSchedule::input_triggered(),
         ),
-        TaskRegistration::new("forward", PairForward, CallbackSchedule::input_triggered()),
-        TaskRegistration::new("sink", PairSink, CallbackSchedule::input_triggered()),
+        CallbackRegistration::new("forward", PairForward, CallbackSchedule::input_triggered()),
+        CallbackRegistration::new("sink", PairSink, CallbackSchedule::input_triggered()),
     ];
     if reverse {
-        tasks.reverse();
+        callbacks.reverse();
     }
-    for task in tasks {
-        task.register(plan).unwrap();
+    for callback in callbacks {
+        callback.register(plan).unwrap();
     }
 }
 #[test]
 fn heterogeneous_bundles_replay_logged_and_reproduced_sources() {
+    use callback::loggable::Loggable;
     use exact_replay_executor::{BundleReplayInputPlan, ExplicitReplayEndpoint};
-    use task::loggable::Loggable;
     for logged in [false, true] {
         let bytes = Bytes::default();
         {
             let mut plan = GraphPlan::default();
-            pair_tasks(&mut plan, false);
+            pair_callbacks(&mut plan, false);
             let options = if logged {
                 CaptureOptions::new(16)
             } else {
@@ -349,7 +355,7 @@ fn heterogeneous_bundles_replay_logged_and_reproduced_sources() {
         )
         .unwrap();
         let mut plan = GraphPlan::default();
-        pair_tasks(&mut plan, true);
+        pair_callbacks(&mut plan, true);
         let left = ExactReplayPlan::source_cache::<u64>(&mut plan, &log, "left").unwrap();
         let right = ExactReplayPlan::source_cache::<u32>(&mut plan, &log, "right").unwrap();
         let key = plan
@@ -381,7 +387,7 @@ fn heterogeneous_bundles_replay_logged_and_reproduced_sources() {
                             .bundle::<bool, PairSources<'static>>("pair")
                             .unwrap(),
                         move |bytes| {
-                            task::Forwarded::<bool, PairSources<'_>>::deserialize_with_ctx(
+                            callback::Forwarded::<bool, PairSources<'_>>::deserialize_with_ctx(
                                 bytes,
                                 (&left, &right),
                             )
@@ -400,44 +406,44 @@ fn heterogeneous_bundles_replay_logged_and_reproduced_sources() {
     }
 }
 struct ForwardSource(u64);
-#[task_callback]
+#[callback]
 impl ForwardSource {
     fn run(&mut self, output: Output<u64>) {
         output.write(self.0).send();
         self.0 += 1;
     }
 }
-struct ForwardTask;
-#[task_callback]
-impl ForwardTask {
+struct ForwardCallback;
+#[callback]
+impl ForwardCallback {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: task::Input<'_, 'graph_storage, u64, task::Forwardable>,
+        #[trigger(true)] mut input: callback::Input<'_, 'graph_storage, u64, callback::Forwardable>,
         #[forwards(source = input)]
         #[capacity(1)]
         output: OutputSpan<
             '_,
             'graph_storage,
-            task::Forwarded<bool, SourcePtr<'graph_storage, u64>>,
+            callback::Forwarded<bool, SourcePtr<'graph_storage, u64>>,
         >,
     ) {
         for source in input.drain() {
             output
-                .take_entry(task::Forwarded::new(true, source))
+                .take_entry(callback::Forwarded::new(true, source))
                 .unwrap()
                 .send();
         }
     }
 }
 struct ForwardSink;
-#[task_callback]
+#[callback]
 impl ForwardSink {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: task::Input<
+        #[trigger(true)] mut input: callback::Input<
             '_,
             'graph_storage,
-            task::Forwarded<bool, SourcePtr<'graph_storage, u64>>,
+            callback::Forwarded<bool, SourcePtr<'graph_storage, u64>>,
         >,
         #[capacity(1)] output: OutputSpan<u64>,
     ) {
@@ -449,28 +455,32 @@ impl ForwardSink {
         }
     }
 }
-fn forwarding_tasks(plan: &mut GraphPlan, reverse: bool) {
-    let mut source = TaskRegistration::new(
+fn forwarding_callbacks(plan: &mut GraphPlan, reverse: bool) {
+    let mut source = CallbackRegistration::new(
         "source",
         ForwardSource(10),
         CallbackSchedule::input_triggered(),
     );
     source.output_channel("output", "source-values");
-    let mut forward =
-        TaskRegistration::new("forward", ForwardTask, CallbackSchedule::input_triggered());
+    let mut forward = CallbackRegistration::new(
+        "forward",
+        ForwardCallback,
+        CallbackSchedule::input_triggered(),
+    );
     forward
         .input_channel("input", "source-values")
         .output_channel("output", "forwarded");
-    let mut sink = TaskRegistration::new("sink", ForwardSink, CallbackSchedule::input_triggered());
+    let mut sink =
+        CallbackRegistration::new("sink", ForwardSink, CallbackSchedule::input_triggered());
     sink.input_channel("input", "forwarded")
         .output_channel("output", "result");
-    let tasks = if reverse {
+    let callbacks = if reverse {
         vec![sink, forward, source]
     } else {
         vec![source, forward, sink]
     };
-    for task in tasks {
-        task.register(plan).unwrap();
+    for callback in callbacks {
+        callback.register(plan).unwrap();
     }
 }
 #[test]
@@ -480,7 +490,7 @@ fn borrowed_forwarding_replays_logged_and_reproduced_source_caches() {
         let bytes = Bytes::default();
         {
             let mut plan = GraphPlan::default();
-            forwarding_tasks(&mut plan, false);
+            forwarding_callbacks(&mut plan, false);
             let options = if logged {
                 CaptureOptions::new(8)
             } else {
@@ -521,7 +531,7 @@ fn borrowed_forwarding_replays_logged_and_reproduced_source_caches() {
         )
         .unwrap();
         let mut plan = GraphPlan::default();
-        forwarding_tasks(&mut plan, true);
+        forwarding_callbacks(&mut plan, true);
         let cache = ExactReplayPlan::source_cache::<u64>(&mut plan, &log, "source-values").unwrap();
         let input = plan
             .bundle_input_key::<bool, SourcePtr<'static, u64>>("sink", 0)
@@ -552,7 +562,7 @@ fn borrowed_forwarding_replays_logged_and_reproduced_source_caches() {
                             .bundle::<bool, SourcePtr<'static, u64>>("forwarded")
                             .unwrap(),
                         move |bytes| {
-                            task::Forwarded::<bool, SourcePtr<'_, u64>>::deserialize_with_ctx(
+                            callback::Forwarded::<bool, SourcePtr<'_, u64>>::deserialize_with_ctx(
                                 bytes, &cache,
                             )
                         },
@@ -569,16 +579,16 @@ fn borrowed_forwarding_replays_logged_and_reproduced_source_caches() {
         );
     }
 }
-impl task::loggable::Loggable for Contextual {
+impl callback::loggable::Loggable for Contextual {
     type Context<'a> = &'a u64;
-    fn serialize(&self, writer: &mut dyn Write) -> Result<(), task::loggable::SerializeError> {
+    fn serialize(&self, writer: &mut dyn Write) -> Result<(), callback::loggable::SerializeError> {
         write!(writer, "{}", self.0)?;
         Ok(())
     }
     fn deserialize_with_ctx<'a>(
         _: &[u8],
         value: &'a u64,
-    ) -> Result<Self, task::loggable::DeserializeError>
+    ) -> Result<Self, callback::loggable::DeserializeError>
     where
         Self: 'a,
     {
@@ -586,7 +596,7 @@ impl task::loggable::Loggable for Contextual {
     }
 }
 struct ContextualSource;
-#[task_callback]
+#[callback]
 impl ContextualSource {
     fn run(&self, output: Output<Contextual>) {
         output.write(Contextual(42)).send();
@@ -597,7 +607,7 @@ fn contextual_output_capture_does_not_require_a_context_free_decoder() {
     let bytes = Bytes::default();
     {
         let mut plan = GraphPlan::default();
-        TaskRegistration::new(
+        CallbackRegistration::new(
             "source",
             ContextualSource,
             CallbackSchedule::input_triggered(),
@@ -634,7 +644,7 @@ fn contextual_output_capture_does_not_require_a_context_free_decoder() {
     )
     .unwrap();
     let mut plan = GraphPlan::default();
-    TaskRegistration::new(
+    CallbackRegistration::new(
         "source",
         ContextualSource,
         CallbackSchedule::input_triggered(),

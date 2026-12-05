@@ -1,8 +1,8 @@
+use callback::wake::{Wake, WakeHandle};
+use callback_graph::{CallbackSchedule, PoolIndex, ThreadPoolConfig, ThreadPoolConfigList};
 use crossbeam::channel::{self, Receiver, Sender};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use task::wake::{Wake, WakeHandle};
-use task_graph::{CallbackSchedule, PoolIndex, ThreadPoolConfig, ThreadPoolConfigList};
 
 const IDLE: u8 = 0;
 const QUEUED: u8 = 1;
@@ -77,7 +77,9 @@ impl Scheduler {
                 .map(|s| NodeState {
                     state: AtomicU8::new(IDLE),
                     pool: s.pool,
-                    deadline: AtomicI64::new(task::time::FrameworkTime::INVALID.to_nanoseconds()),
+                    deadline: AtomicI64::new(
+                        callback::time::FrameworkTime::INVALID.to_nanoseconds(),
+                    ),
                 })
                 .collect(),
             stopped: AtomicBool::new(false),
@@ -103,7 +105,7 @@ impl Scheduler {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
     }
-    pub fn dispatch_due(&self, node: usize, now: task::time::FrameworkTime) {
+    pub fn dispatch_due(&self, node: usize, now: callback::time::FrameworkTime) {
         let enabled = self
             .timers_enabled
             .lock()
@@ -112,7 +114,7 @@ impl Scheduler {
             self.trigger(node);
         }
     }
-    pub fn quiesce_timers(&self, now: task::time::FrameworkTime) {
+    pub fn quiesce_timers(&self, now: callback::time::FrameworkTime) {
         let mut enabled = self
             .timers_enabled
             .lock()
@@ -150,21 +152,21 @@ impl Scheduler {
         self.poll_completed.load(Ordering::Acquire) >= ticket
     }
 
-    pub fn set_deadline(&self, node: usize, time: Option<task::time::FrameworkTime>) {
+    pub fn set_deadline(&self, node: usize, time: Option<callback::time::FrameworkTime>) {
         self.nodes[node].deadline.store(
-            time.unwrap_or(task::time::FrameworkTime::INVALID)
+            time.unwrap_or(callback::time::FrameworkTime::INVALID)
                 .to_nanoseconds(),
             Ordering::Release,
         );
         let _ = self.timer_tx.try_send(());
     }
-    pub fn deadline(&self, node: usize) -> Option<task::time::FrameworkTime> {
-        let time = task::time::FrameworkTime::from_nanos(
+    pub fn deadline(&self, node: usize) -> Option<callback::time::FrameworkTime> {
+        let time = callback::time::FrameworkTime::from_nanos(
             self.nodes[node].deadline.load(Ordering::Acquire),
         );
-        (time != task::time::FrameworkTime::INVALID).then_some(time)
+        (time != callback::time::FrameworkTime::INVALID).then_some(time)
     }
-    pub fn claim_due(&self, node: usize, now: task::time::FrameworkTime) -> bool {
+    pub fn claim_due(&self, node: usize, now: callback::time::FrameworkTime) -> bool {
         let Some(time) = self.deadline(node) else {
             return false;
         };
@@ -173,7 +175,7 @@ impl Scheduler {
                 .deadline
                 .compare_exchange(
                     time.to_nanoseconds(),
-                    task::time::FrameworkTime::INVALID.to_nanoseconds(),
+                    callback::time::FrameworkTime::INVALID.to_nanoseconds(),
                     Ordering::AcqRel,
                     Ordering::Acquire,
                 )

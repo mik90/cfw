@@ -1,6 +1,6 @@
+use callback::{Callback, Context, LoanError};
+use callback::{CompletedCallback, PreparedCallback, prepare_callback};
 use std::num::NonZeroUsize;
-use task::callback::{CompletedCallback, PreparedCallback, prepare_callback};
-use task::{Callback, Context, LoanError};
 
 #[derive(Debug)]
 pub enum BatchFailure {

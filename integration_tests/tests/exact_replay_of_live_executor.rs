@@ -1,3 +1,8 @@
+use callback::{OutputDefault, RequiredInput};
+use callback_graph::{
+    ApplicationBuilder, CallbackSchedule, GraphPlan, PoolIndex, ThreadPoolConfigList,
+};
+use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use live_executor::{LiveExecutor, clock::WallClock};
 use logging::{
@@ -11,11 +16,6 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use task::{OutputDefault, RequiredInput};
-use task_graph::{
-    ApplicationBuilder, CallbackSchedule, GraphPlan, PoolIndex, ThreadPoolConfigList,
-};
-use task_macros::task_callback;
 
 mod common;
 
@@ -30,27 +30,27 @@ const EXECUTION_LOG_CAPACITY: usize = 512;
 type CalculationResults = Arc<Mutex<Vec<u64>>>;
 
 #[derive(Clone, Copy)]
-struct SourceTaskConfig {
+struct SourceCallbackConfig {
     base: u64,
     step: u64,
 }
-const SOURCE_CONFIGS: [SourceTaskConfig; SOURCE_COUNT] = [
-    SourceTaskConfig { base: 1, step: 1 },
-    SourceTaskConfig { base: 100, step: 2 },
-    SourceTaskConfig {
+const SOURCE_CONFIGS: [SourceCallbackConfig; SOURCE_COUNT] = [
+    SourceCallbackConfig { base: 1, step: 1 },
+    SourceCallbackConfig { base: 100, step: 2 },
+    SourceCallbackConfig {
         base: 1000,
         step: 3,
     },
-    SourceTaskConfig { base: 1, step: 1 },
+    SourceCallbackConfig { base: 1, step: 1 },
 ];
 
-struct SourceTask {
+struct SourceCallback {
     value: u64,
     step: u64,
     remaining: u64,
 }
-#[task_callback]
-impl SourceTask {
+#[callback]
+impl SourceCallback {
     fn run(&mut self, mut output: OutputDefault<u64>) {
         if self.remaining == 0 {
             return;
@@ -62,9 +62,9 @@ impl SourceTask {
     }
 }
 
-struct AddTask;
-#[task_callback]
-impl AddTask {
+struct AddCallback;
+#[callback]
+impl AddCallback {
     fn run(
         &self,
         #[trigger(true)]
@@ -80,9 +80,9 @@ impl AddTask {
     }
 }
 
-struct SubtractTask;
-#[task_callback]
-impl SubtractTask {
+struct SubtractCallback;
+#[callback]
+impl SubtractCallback {
     fn run(
         &self,
         #[trigger(true)]
@@ -98,12 +98,12 @@ impl SubtractTask {
     }
 }
 
-struct AddSubtractMergerTask {
+struct AddSubtractMergerCallback {
     values: CalculationResults,
     stop: Option<mpsc::Sender<()>>,
 }
-#[task_callback]
-impl AddSubtractMergerTask {
+#[callback]
+impl AddSubtractMergerCallback {
     fn run(
         &self,
         #[trigger(true)]
@@ -131,9 +131,9 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, values: CalculationResults) -> Gra
     let mut app = ApplicationBuilder::new();
     for (index, spec) in SOURCE_CONFIGS.iter().enumerate() {
         let raw = format!("raw_{index}");
-        app.add_task(
+        app.add_callback(
             format!("source_{index}"),
-            SourceTask {
+            SourceCallback {
                 value: spec.base,
                 step: spec.step,
                 remaining: MESSAGES_PER_SOURCE,
@@ -144,9 +144,9 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, values: CalculationResults) -> Gra
         )
         .output_channel("output", raw);
     }
-    app.add_task(
+    app.add_callback(
         "add",
-        AddTask,
+        AddCallback,
         CallbackSchedule::input_triggered()
             .in_pool(PoolIndex::new(0))
             .with_execution_duration(Duration::from_micros(10)),
@@ -154,9 +154,9 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, values: CalculationResults) -> Gra
     .input_channel("a", "raw_0")
     .input_channel("b", "raw_1")
     .output_channel("output", "add");
-    app.add_task(
+    app.add_callback(
         "sub",
-        SubtractTask,
+        SubtractCallback,
         CallbackSchedule::input_triggered()
             .in_pool(PoolIndex::new(0))
             .with_execution_duration(Duration::from_micros(12)),
@@ -164,9 +164,9 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, values: CalculationResults) -> Gra
     .input_channel("a", "raw_2")
     .input_channel("b", "raw_3")
     .output_channel("output", "sub");
-    app.add_task(
+    app.add_callback(
         "sink",
-        AddSubtractMergerTask { values, stop },
+        AddSubtractMergerCallback { values, stop },
         CallbackSchedule::input_triggered()
             .in_pool(PoolIndex::new(1))
             .with_execution_duration(Duration::from_micros(50)),

@@ -1,7 +1,7 @@
 //! Shared streaming input selection for simulated and wall-clock-paced replay.
 use crate::{BoxedLogError, OwnedLogEntry, ReplaySource, SortedLogStreamReader};
+use callback::{CallbackName, ChannelName, execution_log_schema::*, time::FrameworkTime};
 use std::collections::{BTreeMap, HashSet};
-use task::{CallbackName, ChannelName, execution_log_schema::*, time::FrameworkTime};
 enum Pending {
     Data(OwnedLogEntry),
     Iox2Event {

@@ -1,3 +1,7 @@
+use callback::loggable::Loggable;
+use callback::{ChannelPlan, Forwarded, Input, InputSpan, Output, OutputSpan, time::FrameworkTime};
+use callback_graph::GraphBuilder;
+use callback_macros::callback;
 use exact_replay_executor::{
     ExactReplayExecutor, OutputCapture, ReplayBindings, ReplayInputPlan, ReplayLog, SourceCachePlan,
 };
@@ -6,11 +10,7 @@ use std::{
     io::Write,
     sync::{Arc, Mutex},
 };
-use task::loggable::Loggable;
-use task::{ChannelPlan, Forwarded, Input, InputSpan, Output, OutputSpan, time::FrameworkTime};
-use task_graph::GraphBuilder;
-use task_macros::task_callback;
-type SourcePtr<'a> = task::ArenaReaderPtr<'a, task::message::Message<Value>>;
+type SourcePtr<'a> = callback::ArenaReaderPtr<'a, callback::message::Message<Value>>;
 
 #[derive(Clone, Default)]
 struct Bytes(Arc<Mutex<Vec<u8>>>);
@@ -27,7 +27,7 @@ impl Write for Bytes {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Value(u64);
 struct Source(u64);
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&mut self, #[capacity(2)] output: OutputSpan<Value>) {
         let first = output.take_entry(Value(self.0)).unwrap();
@@ -38,13 +38,13 @@ impl Source {
     }
 }
 struct Forward;
-#[task_callback]
+#[callback]
 impl Forward {
     fn run<'graph_storage>(
         &self,
         #[trigger(true)]
         #[capacity(8)]
-        mut input: Input<'_, 'graph_storage, Value, task::Forwardable>,
+        mut input: Input<'_, 'graph_storage, Value, callback::Forwardable>,
         #[forwards(source = input)]
         #[capacity(4)]
         output: OutputSpan<'_, 'graph_storage, Forwarded<bool, SourcePtr<'graph_storage>>>,
@@ -58,7 +58,7 @@ impl Forward {
     }
 }
 struct Observe;
-#[task_callback]
+#[callback]
 impl Observe {
     fn run(
         &self,
@@ -73,7 +73,7 @@ impl Observe {
     }
 }
 struct Consume;
-#[task_callback]
+#[callback]
 impl Consume {
     fn run(
         &self,
@@ -141,13 +141,13 @@ fn replay_batches(logged_source: bool, logged_forward: bool) {
         let descriptor = metadata.descriptor.clone();
         graph.configure_schedules(|name, schedule| {
             *schedule = if matches!(name, "a" | "b") {
-                task_graph::CallbackSchedule {
+                callback_graph::CallbackSchedule {
                     run_on_start: true,
-                    ..task_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(9))
+                    ..callback_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(9))
                 }
             } else {
-                task_graph::CallbackSchedule::input_triggered()
-                    .in_pool(task_graph::PoolIndex::new(1))
+                callback_graph::CallbackSchedule::input_triggered()
+                    .in_pool(callback_graph::PoolIndex::new(1))
             }
             .with_execution_duration(std::time::Duration::from_nanos(1));
         });
@@ -156,7 +156,8 @@ fn replay_batches(logged_source: bool, logged_forward: bool) {
         let mut graph = testing::UnitTestExecutor::new_with_graph(
             graph,
             testing::UnitTestExecutorConfig {
-                virtual_pool_threads: task_graph::ThreadPoolConfigList::try_from([2, 3]).unwrap(),
+                virtual_pool_threads: callback_graph::ThreadPoolConfigList::try_from([2, 3])
+                    .unwrap(),
                 ..Default::default()
             },
         );

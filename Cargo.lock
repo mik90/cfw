@@ -167,6 +167,92 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
+name = "callback"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "criterion",
+ "googletest",
+ "iceoryx2",
+ "libc",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "callback_cxx"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "cxx",
+ "cxx-build",
+]
+
+[[package]]
+name = "callback_cxx_codegen"
+version = "0.1.0"
+dependencies = [
+ "callback_macro_common",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "callback_cxx_macros"
+version = "0.1.0"
+dependencies = [
+ "callback_cxx_codegen",
+ "callback_macro_common",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "callback_cxx_tests"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "callback_cxx",
+ "callback_cxx_codegen",
+ "callback_cxx_macros",
+ "callback_graph",
+ "cxx",
+ "cxx-build",
+ "testing",
+]
+
+[[package]]
+name = "callback_graph"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "iceoryx2",
+ "testing",
+]
+
+[[package]]
+name = "callback_macro_common"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "callback_macros"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macro_common",
+ "syn 2.0.119",
+ "testing",
+]
+
+[[package]]
 name = "cast"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -439,16 +525,16 @@ dependencies = [
 name = "cxx_fizz_buzz"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_cxx",
+ "callback_cxx_codegen",
+ "callback_cxx_macros",
+ "callback_graph",
  "cxx",
  "cxx-build",
  "cxx_fizz_buzz_messages",
  "live_executor",
- "task",
- "task_cxx",
- "task_cxx_codegen",
- "task_cxx_macros",
- "task_graph",
- "test_tasks",
+ "test_callbacks",
  "testing",
 ]
 
@@ -456,10 +542,10 @@ dependencies = [
 name = "cxx_fizz_buzz_messages"
 version = "0.1.0"
 dependencies = [
+ "callback",
  "cxx",
  "cxx-build",
  "serde_json",
- "task",
 ]
 
 [[package]]
@@ -553,13 +639,13 @@ name = "exact_replay_executor"
 version = "0.1.0"
 dependencies = [
  "base",
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "iceoryx2",
  "logging",
  "serde",
  "serde_json",
- "task",
- "task_graph",
- "task_macros",
  "testing",
 ]
 
@@ -702,15 +788,15 @@ dependencies = [
 name = "facet_serialization"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "clap",
  "facet",
  "facet-json",
  "live_executor",
  "logging",
  "signal-hook",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
@@ -723,6 +809,8 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 name = "fizz_buzz_application"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
  "clap",
  "exact_replay_executor",
  "live_executor",
@@ -730,9 +818,7 @@ dependencies = [
  "logging",
  "signal-hook",
  "simulation_executor",
- "task",
- "task_graph",
- "test_tasks",
+ "test_callbacks",
 ]
 
 [[package]]
@@ -1134,11 +1220,11 @@ dependencies = [
 name = "iceoryx2_application"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "clap",
  "live_executor",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
@@ -1163,9 +1249,9 @@ checksum = "7a46645bbd70538861a90d0f26c31537cdf1e44aae99a794fb75a664b70951bc"
 name = "in_place_init"
 version = "0.1.0"
 dependencies = [
- "task",
- "task_graph",
- "task_macros",
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "testing",
 ]
 
@@ -1183,12 +1269,12 @@ dependencies = [
 name = "integration_tests"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "exact_replay_executor",
  "live_executor",
  "logging",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
@@ -1273,23 +1359,23 @@ name = "live_executor"
 version = "0.1.0"
 dependencies = [
  "assert_no_alloc",
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "crossbeam",
  "iceoryx2",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
 name = "live_replay_executor"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "live_executor",
  "logging",
  "serde_json",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
@@ -1302,14 +1388,14 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 name = "logging"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "iceoryx2",
  "live_executor",
  "serde",
  "serde_json",
  "simulation_executor",
- "task",
- "task_graph",
- "task_macros",
  "testing",
 ]
 
@@ -1317,12 +1403,12 @@ dependencies = [
 name = "logging_test"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "logging",
  "serde_json",
  "simulation_executor",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
@@ -1468,12 +1554,12 @@ name = "profiling"
 version = "0.1.0"
 dependencies = [
  "arrayvec",
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "clap",
  "live_executor",
  "signal-hook",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
@@ -1676,12 +1762,12 @@ dependencies = [
 name = "simulation_executor"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "iceoryx2",
  "logging",
  "serde_json",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]
@@ -1725,92 +1811,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "task"
-version = "0.1.0"
-dependencies = [
- "base",
- "criterion",
- "googletest",
- "iceoryx2",
- "libc",
- "serde",
- "serde_json",
-]
-
-[[package]]
-name = "task_cxx"
-version = "0.1.0"
-dependencies = [
- "cxx",
- "cxx-build",
- "task",
-]
-
-[[package]]
-name = "task_cxx_codegen"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "task_macro_common",
-]
-
-[[package]]
-name = "task_cxx_macros"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "task_cxx_codegen",
- "task_macro_common",
-]
-
-[[package]]
-name = "task_cxx_tests"
-version = "0.1.0"
-dependencies = [
- "cxx",
- "cxx-build",
- "task",
- "task_cxx",
- "task_cxx_codegen",
- "task_cxx_macros",
- "task_graph",
- "testing",
-]
-
-[[package]]
-name = "task_graph"
-version = "0.1.0"
-dependencies = [
- "iceoryx2",
- "task",
- "testing",
-]
-
-[[package]]
-name = "task_macro_common"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "task_macros"
-version = "0.1.0"
-dependencies = [
- "syn 2.0.119",
- "task",
- "task_graph",
- "task_macro_common",
- "testing",
-]
-
-[[package]]
 name = "termcolor"
 version = "1.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1820,12 +1820,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "test_tasks"
+name = "test_callbacks"
 version = "0.1.0"
 dependencies = [
- "task",
- "task_graph",
- "task_macros",
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "testing",
 ]
 
@@ -1833,14 +1833,14 @@ dependencies = [
 name = "testing"
 version = "0.1.0"
 dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
  "googletest",
  "iceoryx2",
  "logging",
  "serde_json",
  "simulation_executor",
- "task",
- "task_graph",
- "task_macros",
 ]
 
 [[package]]

@@ -1,4 +1,5 @@
 #![cfg(feature = "serde")]
+use callback::{ChannelPlan, message::MessageHeader, time::FrameworkTime};
 use logging::{CapturePlan, OwnedLogEntry, ReplayFeed, ReplaySourcePlan, SortedLogStreamReader};
 use std::{
     collections::{HashMap, HashSet},
@@ -7,7 +8,6 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use task::{ChannelPlan, message::MessageHeader, time::FrameworkTime};
 
 #[test]
 fn incomplete_recordings_fail_before_any_replay_injection() {

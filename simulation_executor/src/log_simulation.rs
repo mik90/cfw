@@ -1,5 +1,7 @@
 //! Log-driven input injection over the ordinary discrete-event simulator.
 use crate::{SimulationConfig, SimulationState, StepError, StepResult};
+use callback::time::FrameworkTime;
+use callback_graph::BuiltGraph;
 use logging::{BoxedLogError, ReplayFeed, ReplaySource, SortedLogStreamReader};
 use std::{
     collections::HashSet,
@@ -7,8 +9,6 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use task::time::FrameworkTime;
-use task_graph::BuiltGraph;
 
 #[derive(Default)]
 pub struct LogSimulationOptions {
@@ -17,7 +17,7 @@ pub struct LogSimulationOptions {
     /// polling disabled. An explicit configuration is used verbatim.
     pub simulation: Option<SimulationConfig>,
     /// Exclude computed channels; event filtering uses descriptor channel names.
-    pub denylist: HashSet<task::ChannelName>,
+    pub denylist: HashSet<callback::ChannelName>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EofPolicy {

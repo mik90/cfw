@@ -1,17 +1,17 @@
 //! Declares and binds the execution-log channels before allocation.
 use crate::Capture;
-use std::collections::BTreeMap;
-use task::{
+use callback::{
     ChannelPlan, ChannelStorage, PublisherKey, SubscriberKey,
     execution_log_schema::{
         EXECUTION_LOG_CHANNEL, ExecutionLogMode, ExecutionLogModes, ExecutionRecord,
         IOX2_EVENT_RECORD_CHANNEL, Iox2EventRecord,
     },
 };
-use task_graph::{
+use callback_graph::{
     BuildError, BuiltGraph,
     execution_log::{ExecutionLogMetadata, ExecutionLogPublishers},
 };
+use std::collections::BTreeMap;
 
 /// Configuration for execution logging.
 ///
@@ -93,7 +93,7 @@ impl ExecutionLogPlan {
             record_publishers.insert(name.to_owned(), record_plan.publisher(1));
             event_publishers.insert(name.to_owned(), event_plan.publisher(1));
         }
-        let policy = task::SubscriberPolicy {
+        let policy = callback::SubscriberPolicy {
             trigger: false,
             keep_across_runs: true,
         };

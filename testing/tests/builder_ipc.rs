@@ -1,14 +1,14 @@
 #![cfg(feature = "iceoryx2")]
+use callback::{
+    RequiredInput,
+    iox2::{Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime},
+};
+use callback_macros::callback;
 use iceoryx2::prelude::{EventId, ZeroCopySend};
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
-use task::{
-    RequiredInput,
-    iox2::{Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime},
-};
-use task_macros::task_callback;
 use testing::UnitTestExecutorBuilder;
 
 fn channel() -> String {
@@ -26,7 +26,7 @@ struct Observe {
 struct NonClonePayload {
     value: u64,
 }
-#[task_callback]
+#[callback]
 impl Observe {
     fn run(
         &self,
@@ -53,7 +53,7 @@ impl Observe {
 fn ipc_fixtures_event_first_binding_gating_and_send_timestamps() {
     let mut builder = UnitTestExecutorBuilder::new().with_iox2_runtime(Iox2Runtime::new().unwrap());
     let observations = Arc::new(Mutex::new(Vec::new()));
-    builder.add_task(
+    builder.add_callback(
         "observe",
         Observe {
             observations: observations.clone(),
@@ -100,7 +100,7 @@ fn ipc_fixtures_event_first_binding_gating_and_send_timestamps() {
             executor.step().executed.is_empty(),
             "silent publication must not duplicate event notifications"
         );
-        let deadline = task::time::FrameworkTime::from_nanos(20);
+        let deadline = callback::time::FrameworkTime::from_nanos(20);
         input.send_at(deadline, 78);
         events.notify_at(deadline, EventId::new(4), 2);
         executor.run_until(deadline, 8).unwrap();
@@ -139,7 +139,7 @@ fn ipc_fixtures_event_first_binding_gating_and_send_timestamps() {
 fn ipc_fixture_mismatches_fail_during_allocation() {
     for case in 0..4 {
         let mut builder = UnitTestExecutorBuilder::new();
-        let configuration = builder.add_task(
+        let configuration = builder.add_callback(
             "observe",
             Observe {
                 observations: Default::default(),
@@ -164,7 +164,7 @@ fn ipc_fixture_mismatches_fail_during_allocation() {
         let error = builder.try_allocate().err().unwrap().to_string();
         assert!(
             error.contains(if case == 2 {
-                "no task event subscriber"
+                "no callback event subscriber"
             } else {
                 "transport"
             }),
@@ -176,8 +176,8 @@ fn ipc_fixture_mismatches_fail_during_allocation() {
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
 fn ipc_service_limits_cover_large_captures_and_explicit_limits_are_checked() {
-    use task::iox2::{Iox2ChannelConfig, Iox2Notification};
-    use task_graph::GraphPlan;
+    use callback::iox2::{Iox2ChannelConfig, Iox2Notification};
+    use callback_graph::GraphPlan;
     let name = format!("fixture_limits_{}", std::process::id());
     let mut plan = GraphPlan::default();
     let publisher = plan
@@ -196,7 +196,9 @@ fn ipc_service_limits_cover_large_captures_and_explicit_limits_are_checked() {
     for value in 0..1024 {
         publisher
             .publish_with_header(
-                task::message::MessageHeader::new(task::time::FrameworkTime::from_nanos(value)),
+                callback::message::MessageHeader::new(callback::time::FrameworkTime::from_nanos(
+                    value,
+                )),
                 value as u64,
             )
             .unwrap();
@@ -235,7 +237,7 @@ fn ipc_service_limits_cover_large_captures_and_explicit_limits_are_checked() {
 
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task("feedback", Feedback, Duration::from_nanos(1))
+        .add_callback("feedback", Feedback, Duration::from_nanos(1))
         .input_channel("input", "limited")
         .output_channel("output", "limited");
     builder.add_iox2_test_publisher::<u64>("limited");
@@ -253,7 +255,7 @@ fn ipc_service_limits_cover_large_captures_and_explicit_limits_are_checked() {
 }
 
 struct Feedback;
-#[task_callback]
+#[callback]
 impl Feedback {
     fn run(&self, input: Iox2OptionalInput<u64>, mut output: Iox2Output<u64>) {
         if let Some(value) = input.value() {
@@ -268,11 +270,11 @@ fn ipc_fixture_captures_distinguish_injection_from_feedback() {
     let name = format!("fixture_feedback_{}", std::process::id());
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_scheduled_task(
+        .add_scheduled_callback(
             "feedback",
             Feedback,
             Duration::from_nanos(1),
-            task_graph::CallbackSchedule::periodic(Duration::from_nanos(1)),
+            callback_graph::CallbackSchedule::periodic(Duration::from_nanos(1)),
         )
         .input_channel("input", &name)
         .output_channel("output", &name);
@@ -305,9 +307,9 @@ fn ipc_fixture_captures_distinguish_injection_from_feedback() {
 }
 
 struct Signal;
-#[task_callback]
+#[callback]
 impl Signal {
-    fn run(&self, notify: task::iox2::Iox2NotifyOutput) {
+    fn run(&self, notify: callback::iox2::Iox2NotifyOutput) {
         notify.send();
     }
 }
@@ -321,7 +323,7 @@ fn overrides_bind_ipc_data_events_notifiers_and_native_gates() {
     let observations = Arc::new(Mutex::new(Vec::new()));
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task(
+        .add_callback(
             "observe",
             Observe {
                 observations: observations.clone(),
@@ -333,11 +335,11 @@ fn overrides_bind_ipc_data_events_notifiers_and_native_gates() {
         .input_channel("gate", "custom_gate")
         .output_channel("output", &output_channel);
     builder
-        .add_scheduled_task(
+        .add_scheduled_callback(
             "signal",
             Signal,
             Duration::from_nanos(1),
-            task_graph::CallbackSchedule::on_start(),
+            callback_graph::CallbackSchedule::on_start(),
         )
         .output_channel("notify", &event_channel);
     let mut input = builder.add_iox2_test_publisher::<u64>(&data_channel);

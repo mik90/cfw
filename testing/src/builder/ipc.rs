@@ -1,7 +1,7 @@
 use super::*;
+use callback::iox2::{EventRecord, Iox2Publisher, Iox2SpanInput, Iox2Subscriber};
 use iceoryx2::prelude::{EventId, ZeroCopySend};
 use std::fmt::Debug;
-use task::iox2::{EventRecord, Iox2Publisher, Iox2SpanInput, Iox2Subscriber};
 pub const DEFAULT_IPC_TEST_SUBSCRIBER_CAPACITY: usize = 1024;
 
 pub struct TestNotifier {
@@ -77,7 +77,7 @@ fn output_fixture<T: Debug + ZeroCopySend + Send + Sync + 'static>(
         plan.require(&channel, true)?;
         let sources = plan.ipc_workload_publishers::<T>(&channel)?;
         let key = plan.iox2::<T>(&channel)?.subscriber(capacity);
-        if capture_sources == CaptureSources::TaskOutputs {
+        if capture_sources == CaptureSources::CallbackOutputs {
             plan.iox2::<T>(&channel)?
                 .restrict_subscriber_sources(&key, &sources)?;
         }
@@ -132,12 +132,12 @@ impl UnitTestExecutorBuilder {
     pub fn set_ipc_service_limits(
         &mut self,
         channel: impl Into<String>,
-        limits: task::iox2::Iox2ChannelConfig,
+        limits: callback::iox2::Iox2ChannelConfig,
     ) -> &mut Self {
         self.ipc_limits.insert(channel.into(), limits);
         self
     }
-    pub fn with_iox2_runtime(mut self, runtime: Arc<task::iox2::Iox2Runtime>) -> Self {
+    pub fn with_iox2_runtime(mut self, runtime: Arc<callback::iox2::Iox2Runtime>) -> Self {
         self.runtime = Some(runtime);
         self
     }
@@ -166,7 +166,11 @@ impl UnitTestExecutorBuilder {
         channel: &str,
         capacity: usize,
     ) -> TestOutput<T> {
-        self.add_iox2_test_subscriber_with_sources(channel, capacity, CaptureSources::TaskOutputs)
+        self.add_iox2_test_subscriber_with_sources(
+            channel,
+            capacity,
+            CaptureSources::CallbackOutputs,
+        )
     }
     pub fn add_iox2_test_subscriber_with_sources<
         T: Debug + ZeroCopySend + Send + Sync + 'static,

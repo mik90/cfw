@@ -1,3 +1,6 @@
+use callback::{Context, InputSpan, Output, OutputSpan, RequiredInput, time::FrameworkTime};
+use callback_graph::{CallbackSchedule, PoolIndex, ThreadPoolConfigList};
+use callback_macros::callback;
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
@@ -6,9 +9,6 @@ use std::{
     },
     time::Duration,
 };
-use task::{Context, InputSpan, Output, OutputSpan, RequiredInput, time::FrameworkTime};
-use task_graph::{CallbackSchedule, PoolIndex, ThreadPoolConfigList};
-use task_macros::task_callback;
 use testing::{ExecutionDuration, UnitTestExecutorBuilder, UnitTestExecutorConfig};
 
 fn ns(n: u64) -> Duration {
@@ -18,7 +18,7 @@ fn at(n: i64) -> FrameworkTime {
     FrameworkTime::from_nanos(n)
 }
 struct Double;
-#[task_callback]
+#[callback]
 impl Double {
     fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input * 2).send();
@@ -29,7 +29,7 @@ impl Double {
 fn feedback_captures_exclude_fixture_publications_without_breaking_feedback() {
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task("double", Double, ns(1))
+        .add_callback("double", Double, ns(1))
         .input_channel("input", "loop")
         .output_channel("output", "loop");
     let mut input = builder.add_test_publisher::<u64>("loop");
@@ -60,7 +60,7 @@ fn feedback_captures_exclude_fixture_publications_without_breaking_feedback() {
 struct Narrow;
 
 struct ScheduledBatch;
-#[task_callback]
+#[callback]
 impl ScheduledBatch {
     fn run(
         &self,
@@ -84,7 +84,7 @@ fn scheduled_inputs_wait_for_their_deadline_and_respect_virtual_pool_capacity() 
         });
         for name in ["left", "right"] {
             builder
-                .add_task(name, ScheduledBatch, ns(5))
+                .add_callback(name, ScheduledBatch, ns(5))
                 .output_channel("output", name);
         }
         let mut input = builder.add_test_publisher::<u64>("input");
@@ -136,7 +136,7 @@ fn scheduled_inputs_wait_for_their_deadline_and_respect_virtual_pool_capacity() 
     }
 }
 
-#[task_callback]
+#[callback]
 impl Narrow {
     fn run(&self, #[trigger(true)] input: RequiredInput<u32>) {
         let _ = input;
@@ -146,7 +146,7 @@ impl Narrow {
 fn topology_exposes_endpoints_capacities_and_conflicting_declarations() {
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task("double\"quoted", Double, ns(1))
+        .add_callback("double\"quoted", Double, ns(1))
         .input_channel("input", "loop")
         .output_channel("output", "loop");
     builder.add_test_publisher::<u64>("loop");
@@ -160,8 +160,8 @@ fn topology_exposes_endpoints_capacities_and_conflicting_declarations() {
     assert!(topology.to_string().contains("capacity="));
     assert!(topology.dot().contains("double\\\"quoted"));
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("wide", Double, ns(1));
-    builder.add_task("narrow", Narrow, ns(1));
+    builder.add_callback("wide", Double, ns(1));
+    builder.add_callback("narrow", Narrow, ns(1));
     let error = builder.try_allocate().err().unwrap().to_string();
     for word in ["wide", "narrow", "input", "u64", "u32"] {
         assert!(error.contains(word), "{error}");
@@ -177,7 +177,7 @@ fn scoped_and_explicit_forms_share_binding_and_send_time() {
         });
         let mut input = builder.add_test_publisher::<u64>("input");
         let output = builder.add_test_subscriber::<u64>("output");
-        builder.add_task("double", Double, ns(10));
+        builder.add_callback("double", Double, ns(10));
         assert!(
             input
                 .try_send(21)
@@ -231,7 +231,7 @@ fn scoped_and_explicit_forms_share_binding_and_send_time() {
 #[test]
 fn peek_and_message_count_track_the_unconsumed_batch() {
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("double", Double, ns(1));
+    builder.add_callback("double", Double, ns(1));
     let mut input = builder.add_test_publisher::<u64>("input");
     let output = builder.add_test_subscriber::<u64>("output");
     builder.run(|mut executor| {
@@ -275,35 +275,36 @@ impl Drop for BorrowedSource {
     }
 }
 struct BorrowingForward;
-type BorrowedSourcePtr<'a> = task::ArenaReaderPtr<'a, task::message::Message<BorrowedSource>>;
-#[task_callback]
+type BorrowedSourcePtr<'a> =
+    callback::ArenaReaderPtr<'a, callback::message::Message<BorrowedSource>>;
+#[callback]
 impl BorrowingForward {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: task::Input<
+        #[trigger(true)] mut input: callback::Input<
             '_,
             'graph_storage,
             BorrowedSource,
-            task::Forwardable,
+            callback::Forwardable,
         >,
         #[forwards(source = input)]
         #[capacity(1)]
         output: OutputSpan<
             '_,
             'graph_storage,
-            task::Forwarded<bool, BorrowedSourcePtr<'graph_storage>>,
+            callback::Forwarded<bool, BorrowedSourcePtr<'graph_storage>>,
         >,
     ) {
         for source in input.drain() {
             output
-                .take_entry(task::Forwarded::new(true, source))
+                .take_entry(callback::Forwarded::new(true, source))
                 .unwrap()
                 .send();
         }
     }
 }
 struct RetainForwarded(Arc<AtomicUsize>);
-#[task_callback]
+#[callback]
 impl RetainForwarded {
     fn run<'graph_storage>(
         &self,
@@ -313,7 +314,7 @@ impl RetainForwarded {
         input: InputSpan<
             '_,
             'graph_storage,
-            task::Forwarded<bool, BorrowedSourcePtr<'graph_storage>>,
+            callback::Forwarded<bool, BorrowedSourcePtr<'graph_storage>>,
         >,
     ) {
         let sum = input
@@ -324,16 +325,16 @@ impl RetainForwarded {
     }
 }
 #[test]
-fn borrowed_tasks_budget_nonclone_sources_and_destroy_retained_values() {
+fn borrowed_callbacks_budget_nonclone_sources_and_destroy_retained_values() {
     let drops = Arc::new(AtomicUsize::new(0));
     let sum = Arc::new(AtomicUsize::new(0));
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task("forward", BorrowingForward, ns(1))
+        .add_callback("forward", BorrowingForward, ns(1))
         .input_channel("input", "source")
         .output_channel("output", "borrowed");
     builder
-        .add_task("retain", RetainForwarded(sum.clone()), ns(1))
+        .add_callback("retain", RetainForwarded(sum.clone()), ns(1))
         .input_channel("input", "borrowed");
     let mut input = builder.add_test_publisher::<BorrowedSource>("source");
     builder.run(|mut executor| {
@@ -351,7 +352,7 @@ fn borrowed_tasks_budget_nonclone_sources_and_destroy_retained_values() {
     });
     assert_eq!(drops.load(Ordering::SeqCst), 16);
 }
-#[task_callback]
+#[callback]
 impl Batch {
     fn run(
         &self,
@@ -372,8 +373,8 @@ fn arbitrary_input_handle_count_and_fanout_fanin() {
         node_executor_thread_count: std::num::NonZeroUsize::new(2).unwrap(),
         ..Default::default()
     });
-    builder.add_task("first", Batch, ns(3));
-    builder.add_task("second", Batch, ns(5));
+    builder.add_callback("first", Batch, ns(3));
+    builder.add_callback("second", Batch, ns(5));
     let mut inputs: Vec<_> = (0..20)
         .map(|_| builder.add_test_publisher::<u64>("input"))
         .collect();
@@ -394,7 +395,7 @@ fn arbitrary_input_handle_count_and_fanout_fanin() {
 }
 
 struct Bridge;
-#[task_callback]
+#[callback]
 impl Bridge {
     fn run(
         &self,
@@ -407,10 +408,10 @@ impl Bridge {
     }
 }
 #[test]
-fn same_type_channels_are_independent_and_tasks_wire_automatically() {
+fn same_type_channels_are_independent_and_callbacks_wire_automatically() {
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("double", Double, ns(10));
-    builder.add_task("bridge", Bridge, ns(20));
+    builder.add_callback("double", Double, ns(10));
+    builder.add_callback("bridge", Bridge, ns(20));
     let mut input = builder.add_test_publisher::<u64>("input");
     let middle = builder.add_test_subscriber::<u64>("output");
     let result = builder.add_test_subscriber::<u64>("result");
@@ -440,7 +441,7 @@ impl Drop for Counted {
     }
 }
 struct NonClone;
-#[task_callback]
+#[callback]
 impl NonClone {
     fn run(
         &self,
@@ -461,7 +462,7 @@ impl NonClone {
 fn nonclone_inspection_and_assertion_panics_release_queued_and_arena_values() {
     let drops = Arc::new(AtomicUsize::new(0));
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("nonclone", NonClone, ns(1));
+    builder.add_callback("nonclone", NonClone, ns(1));
     let mut input = builder.add_test_publisher::<Counted>("input");
     let output = builder.add_test_subscriber::<Counted>("output");
     let outcome = catch_unwind(AssertUnwindSafe(|| {
@@ -510,7 +511,7 @@ fn nonclone_inspection_and_assertion_panics_release_queued_and_arena_values() {
 #[test]
 fn capture_capacity_and_cumulative_overflow_are_preserved() {
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("double", Double, ns(1));
+    builder.add_callback("double", Double, ns(1));
     let mut input = builder.add_test_publisher::<u64>("input");
     let default_capture = builder.add_test_subscriber::<u64>("output");
     let small = builder.add_test_subscriber_with_capacity::<u64>("output", 1);
@@ -550,7 +551,7 @@ fn setup_errors_close_handles_and_foreign_outputs_are_rejected() {
             .err()
             .unwrap()
             .to_string()
-            .contains("no task subscriber")
+            .contains("no callback subscriber")
     );
     assert!(
         handle
@@ -560,7 +561,7 @@ fn setup_errors_close_handles_and_foreign_outputs_are_rejected() {
             .contains("closed")
     );
     let mut wrong = UnitTestExecutorBuilder::new();
-    wrong.add_task("double", Double, ns(1));
+    wrong.add_callback("double", Double, ns(1));
     wrong.add_test_publisher::<String>("input");
     assert!(
         wrong
@@ -570,21 +571,21 @@ fn setup_errors_close_handles_and_foreign_outputs_are_rejected() {
             .contains("incompatible payload")
     );
     let mut duplicate = UnitTestExecutorBuilder::new();
-    duplicate.add_task("same", Double, ns(1));
-    duplicate.add_task("same", Double, ns(1));
+    duplicate.add_callback("same", Double, ns(1));
+    duplicate.add_callback("same", Double, ns(1));
     assert!(
         duplicate
             .try_allocate()
             .err()
             .unwrap()
             .to_string()
-            .contains("duplicate task")
+            .contains("duplicate callback")
     );
     let mut invalid = UnitTestExecutorBuilder::with_config(UnitTestExecutorConfig {
         virtual_pool_threads: ThreadPoolConfigList::new(),
         ..Default::default()
     });
-    invalid.add_task("double", Double, ns(1));
+    invalid.add_callback("double", Double, ns(1));
     let mut handle = invalid.add_test_publisher::<u64>("input");
     let setup = invalid.allocate();
     assert!(setup.try_build().is_err());
@@ -606,7 +607,7 @@ fn setup_errors_close_handles_and_foreign_outputs_are_rejected() {
 struct Tick {
     calls: Arc<AtomicUsize>,
 }
-#[task_callback]
+#[callback]
 impl Tick {
     fn run(&self, output: Output<u64>, context: &Context) {
         self.calls.fetch_add(1, Ordering::SeqCst);
@@ -624,7 +625,7 @@ fn explicit_fixed_dynamic_durations_pools_and_completion_deadlines() {
     });
     let finished = calls.clone();
     let durations_used = durations.clone();
-    builder.add_scheduled_task(
+    builder.add_scheduled_callback(
         "dynamic",
         Tick {
             calls: calls.clone(),
@@ -639,7 +640,7 @@ fn explicit_fixed_dynamic_durations_pools_and_completion_deadlines() {
                 (finished.load(Ordering::SeqCst) < 2).then(|| now + ns(5))
             }),
     );
-    builder.add_scheduled_task(
+    builder.add_scheduled_callback(
         "fixed",
         Tick {
             calls: Arc::new(AtomicUsize::new(0)),
@@ -647,7 +648,7 @@ fn explicit_fixed_dynamic_durations_pools_and_completion_deadlines() {
         ns(10),
         CallbackSchedule::on_start(),
     );
-    builder.add_scheduled_task(
+    builder.add_scheduled_callback(
         "contender",
         Tick {
             calls: Arc::new(AtomicUsize::new(0)),
@@ -677,7 +678,7 @@ fn explicit_fixed_dynamic_durations_pools_and_completion_deadlines() {
 }
 
 struct Fails;
-#[task_callback]
+#[callback]
 impl Fails {
     fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input).send();
@@ -687,7 +688,7 @@ impl Fails {
 #[test]
 fn failed_step_cancels_outputs_and_closes_injection_handles() {
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("fails", Fails, ns(1));
+    builder.add_callback("fails", Fails, ns(1));
     let mut input = builder.add_test_publisher::<u64>("input");
     let output = builder.add_test_subscriber::<u64>("output");
     builder.run(|mut executor| {
@@ -703,12 +704,12 @@ fn failed_step_cancels_outputs_and_closes_injection_handles() {
 }
 
 struct BadFactory(Arc<AtomicUsize>);
-impl task_graph::Task for BadFactory {
+impl callback_graph::CallbackDefinition for BadFactory {
     fn register(
         self: Box<Self>,
-        plan: &mut task_graph::GraphPlan,
-        overrides: &task_graph::ChannelOverrides,
-    ) -> Result<task_graph::TaskBinding, testing::TestBuildError> {
+        plan: &mut callback_graph::GraphPlan,
+        overrides: &callback_graph::ChannelOverrides,
+    ) -> Result<callback_graph::CallbackBinding, testing::TestBuildError> {
         overrides.validate(&[])?;
         let key = plan.publisher("failed_output", 1)?;
         Ok(Box::new(move |bindings| {
@@ -721,7 +722,9 @@ impl task_graph::Task for BadFactory {
                     drops: self.0,
                 })
                 .unwrap();
-            Err(task_graph::BuildError("deliberate binding failure".into()))
+            Err(callback_graph::BuildError(
+                "deliberate binding failure".into(),
+            ))
         }))
     }
 }
@@ -729,8 +732,8 @@ impl task_graph::Task for BadFactory {
 fn partial_construction_failure_drops_pending_loans_and_closes_handles() {
     let drops = Arc::new(AtomicUsize::new(0));
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("double", Double, ns(1));
-    builder.add_task("broken", BadFactory(drops.clone()), ns(1));
+    builder.add_callback("double", Double, ns(1));
+    builder.add_callback("broken", BadFactory(drops.clone()), ns(1));
     let mut input = builder.add_test_publisher::<u64>("input");
     let setup = builder.allocate();
     let error = setup.try_build().err().unwrap().to_string();

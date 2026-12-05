@@ -1,4 +1,4 @@
-//! Scoped periodic and explicitly event-triggered logging, independent of task macros.
+//! Scoped periodic and explicitly event-triggered logging, independent of callback macros.
 //!
 //! Declare captures and flush-event subscribers before allocating storage. Build
 //! the workload graph, attach execution-log publishers if needed, then create a
@@ -9,6 +9,13 @@
 //! Logger callbacks run in an ordinary pool with zero simulated occupancy.
 //! Periodic mode keeps a timer active until execution stops; it does not imply EOF.
 use crate::{BoxedLogError, Capture, LogFileWriter, LogSession, LogStatus, SharedLogFileWriter};
+use callback::{
+    Callback, ChannelBindings, ChannelPlan, Context, LoanError, Subscriber, SubscriberKey,
+    SubscriberPolicy,
+};
+#[cfg(feature = "serde")]
+use callback_graph::execution_log::ExecutionLogMetadata;
+use callback_graph::{BuiltGraph, CallbackSchedule, PoolIndex, ScheduledCallback};
 use std::{
     sync::{
         Mutex,
@@ -16,13 +23,6 @@ use std::{
     },
     time::Duration,
 };
-use task::{
-    Callback, ChannelBindings, ChannelPlan, Context, LoanError, Subscriber, SubscriberKey,
-    SubscriberPolicy,
-};
-#[cfg(feature = "serde")]
-use task_graph::execution_log::ExecutionLogMetadata;
-use task_graph::{BuiltGraph, CallbackSchedule, PoolIndex, ScheduledCallback};
 
 #[derive(Clone)]
 pub struct LoggingStatus {
@@ -82,7 +82,7 @@ impl FlushEventPlan {
     pub fn bind<'a>(
         self,
         bindings: &ChannelBindings<'a, ()>,
-    ) -> Result<Vec<FlushTrigger<'a>>, task::EndpointError> {
+    ) -> Result<Vec<FlushTrigger<'a>>, callback::EndpointError> {
         self.keys
             .into_iter()
             .map(|key| Ok(FlushTrigger::Native(bindings.take_subscriber(&key)?)))
@@ -93,14 +93,14 @@ impl FlushEventPlan {
 pub enum FlushTrigger<'a> {
     Native(Subscriber<'a, ()>),
     #[cfg(feature = "iceoryx2")]
-    Ipc(Box<task::iox2::Iox2EventSubscriber>),
+    Ipc(Box<callback::iox2::Iox2EventSubscriber>),
 }
 impl<'a> FlushTrigger<'a> {
     pub fn native(subscriber: Subscriber<'a, ()>) -> Self {
         Self::Native(subscriber)
     }
     #[cfg(feature = "iceoryx2")]
-    pub fn ipc(subscriber: task::iox2::Iox2EventSubscriber) -> Self {
+    pub fn ipc(subscriber: callback::iox2::Iox2EventSubscriber) -> Self {
         Self::Ipc(Box::new(subscriber))
     }
     fn channel(&self) -> &str {
@@ -142,7 +142,7 @@ impl<'a> FlushTrigger<'a> {
             Self::Ipc(subscriber) => subscriber.clear(),
         }
     }
-    fn set_waker(&mut self, wake: task::wake::WakeHandle) {
+    fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
         match self {
             Self::Native(subscriber) => subscriber.set_waker(wake),
             #[cfg(feature = "iceoryx2")]
@@ -150,7 +150,7 @@ impl<'a> FlushTrigger<'a> {
         }
     }
     #[cfg(feature = "iceoryx2")]
-    fn take_registration(&mut self) -> Option<task::iox2::Iox2EventRegistration<'static>> {
+    fn take_registration(&mut self) -> Option<callback::iox2::Iox2EventRegistration<'static>> {
         match self {
             Self::Native(_) => None,
             Self::Ipc(subscriber) => subscriber.take_registration(),
@@ -163,7 +163,7 @@ impl<'a> FlushTrigger<'a> {
 ///
 /// ```compile_fail
 /// use logging::{LogFileWriter, LoggingScope};
-/// use task_graph::GraphBuilder;
+/// use callback_graph::GraphBuilder;
 /// use std::time::Duration;
 /// fn finish_too_early(writer: impl LogFileWriter + 'static) {
 ///     let logger = LoggingScope::new(writer, vec![], 1);
@@ -178,7 +178,7 @@ pub struct LoggingScope<'graph_storage> {
     registry: crate::intern_tables::Registry,
     sessions: Vec<Mutex<Option<LogSession<'graph_storage>>>>,
     status: LoggingStatus,
-    channels: Vec<task::ChannelName>,
+    channels: Vec<callback::ChannelName>,
     pool: PoolIndex,
     attached: AtomicBool,
 }
@@ -195,9 +195,9 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         shards: usize,
     ) -> Self {
         let count = Self::planned_shard_count(captures.len(), shards);
-        let channels: Vec<task::ChannelName> = captures
+        let channels: Vec<callback::ChannelName> = captures
             .iter()
-            .map(|capture| task::ChannelName::new(capture.channel()))
+            .map(|capture| callback::ChannelName::new(capture.channel()))
             .collect();
         let mut groups: Vec<Vec<_>> = (0..count).map(|_| Vec::new()).collect();
         for (index, capture) in captures.into_iter().enumerate() {
@@ -227,7 +227,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
     pub fn shard_count(&self) -> usize {
         self.sessions.len()
     }
-    pub fn channels(&self) -> &[task::ChannelName] {
+    pub fn channels(&self) -> &[callback::ChannelName] {
         &self.channels
     }
     pub fn status(&self) -> LoggingStatus {
@@ -320,12 +320,12 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
                 .zip(triggers)
                 .enumerate()
                 .map(|(index, (session, trigger))| ScheduledCallback {
-                    name: format!("LogTask[{index}]").into(),
+                    name: format!("LogCallback[{index}]").into(),
                     schedule: schedule
                         .clone()
                         .with_execution_duration(Duration::ZERO)
                         .in_pool(self.pool),
-                    callback: Box::new(LogTask { session, trigger }),
+                    callback: Box::new(LogCallback { session, trigger }),
                 });
         let result = graph
             .append_callbacks(callbacks)
@@ -360,25 +360,27 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
     }
 }
 
-struct LogTask<'scope, 'graph_storage> {
+struct LogCallback<'scope, 'graph_storage> {
     session: &'scope Mutex<Option<LogSession<'graph_storage>>>,
     trigger: Option<FlushTrigger<'graph_storage>>,
 }
-impl Callback for LogTask<'_, '_> {
+impl Callback for LogCallback<'_, '_> {
     fn outputs_are_local(&self) -> bool {
         true
     }
     fn has_triggering_inputs(&self) -> bool {
         self.trigger.is_some()
     }
-    fn set_waker(&mut self, wake: task::wake::WakeHandle) {
+    fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
         if let Some(trigger) = &mut self.trigger {
             trigger.set_waker(wake);
         }
     }
     #[cfg(feature = "iceoryx2")]
-    fn take_iox2_events<'a>(&mut self, visit: &mut dyn FnMut(task::iox2::Iox2EventRegistration<'a>))
-    where
+    fn take_iox2_events<'a>(
+        &mut self,
+        visit: &mut dyn FnMut(callback::iox2::Iox2EventRegistration<'a>),
+    ) where
         Self: 'a,
     {
         if let Some(trigger) = &mut self.trigger

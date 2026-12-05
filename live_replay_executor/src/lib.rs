@@ -1,5 +1,7 @@
 //! Wall-clock-paced log input replay with scoped workers and explicit EOF draining.
 mod clock;
+use callback::{executor::TimeSource, time::FrameworkTime};
+use callback_graph::{BuiltGraph, ThreadPoolConfig, ThreadPoolConfigList};
 pub use clock::{MonotonicClock, ReplayTimeSource};
 use live_executor::{LiveExecutor, StopSignal};
 use logging::{ReplayFeed, ReplaySource, SortedLogStreamReader};
@@ -11,8 +13,6 @@ use std::{
     },
     time::Duration,
 };
-use task::{executor::TimeSource, time::FrameworkTime};
-use task_graph::{BuiltGraph, ThreadPoolConfig, ThreadPoolConfigList};
 
 pub struct LiveReplayConfig {
     pub speed: f64,
@@ -23,7 +23,7 @@ pub struct LiveReplayConfig {
     /// Continue the replay clock beyond the final recorded timestamp, allowing
     /// delayed periodic consumers to run before timer generation is stopped.
     pub tail_duration: Duration,
-    pub denylist: HashSet<task::ChannelName>,
+    pub denylist: HashSet<callback::ChannelName>,
 }
 impl Default for LiveReplayConfig {
     fn default() -> Self {

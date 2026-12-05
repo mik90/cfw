@@ -2,7 +2,7 @@
 
 **C**allback **f**rame**w**ork
 
-A testbed for some of my ideas about task frameworks in robotics.
+A testbed for some of my ideas about callback frameworks in robotics.
 
 This is very much a work in progress, and I'm not sure what 'done' looks like.
 
@@ -10,9 +10,9 @@ The goal is to make an integration-agnostic framework that can plug into a bunch
 - a featureful user-facing API for pub/sub that allows the framework to manage when a callback should run
 - deterministic multi-threaded simulation (same inputs == same outputs)
 - exact replay: given a commit that produced a log, you can reproduce the exact messages that were seen in the log (but with more debugging info)
-- convenient unit-testing API for tasks
+- convenient unit-testing API for callbacks
 
-If you want a Rust task framework with actual integrations and meaningful support, you should use https://github.com/copper-project/copper-rs.
+If you want a Rust callback framework with actual integrations and meaningful support, you should use https://github.com/copper-project/copper-rs.
 
 This is a mix of human code and LLM-generated code depending on how much I wanted to build something out myself.
 However, this README is still human-maintained so enjoy my typos.
@@ -23,7 +23,10 @@ cfw provides a pub/sub messaging framework that is combined with callback execut
 It's useful to delegate concurrency to a framework in some domains (robotics, automotive, etc) so that it can be modelled consistently between onboard execution and simulation. 
 There are other benefits to structured concurrency of course, (less likely to hit data races) but there's a difference between avoiding a race at runtime and trying to reproduce exactly what happened in concurrent execution. The former we consider a feature we get for free, but the latter encompasses more and should be the main goal of a concurrent robotics framework.
 
-I use "task" and "callback" interchangeably and don't feel like consolidating the two yet. I suppose that a "task" can be a "callback" based on how the code has played out. But we could consider a task as a group of callbacks. A task is definitely not a process though, as many task frameworks tend to define it.
+A callback is one unit of execution, and is unsurprisingly the same as a callback.
+A task is a group of one or more callbacks.
+cfw currently registers callbacks individually, and task-level grouping is not yet modeled in code. 
+Tasks are not processes, we can have multiple tasks in a given process.
 
 Related to that, users are meant to keep callbacks in a single process as much as is reasonable for their use-case.
 Processes tend to have some level of base cost when it comes to either OS scheduling or whatever accoutrements are added to the infrastructure. 
@@ -34,16 +37,16 @@ A heavily multi-process system's benefit is mainly in the realm of
 For the former, I'm hoping that Rust's memory safety can minimize the impact of crashing. It is up to users to avoid panics, though.
 For the latter, I can't really do anything about this.
 
-### Task API
+### Callback API
 
-The task API is best supported (for better or worse) through a proc macro in [task_macros](./task_macros). This allows for the most concise declaration at the expense of proc macros being hard to reason about.
+The callback API is best supported (for better or worse) through a proc macro in [callback_macros](./callback_macros). This allows for the most concise declaration at the expense of proc macros being hard to reason about.
 
 Being a WIP, this is certainly liable to change at any point, and I'm omitting some annoying details but this is the core API:
 
 ```rust
 pub struct FizzBuzzCalculator {}
 
-#[task_callback] // Marked on impl block, as the macro inserts some `fn`s
+#[callback] // Marked on impl block, as the macro inserts some `fn`s
 impl FizzBuzzCalculator {
     // User declares a `run`, and the inputs/outputs are described by the function signature
     fn run(
@@ -78,7 +81,7 @@ impl FizzBuzzCalculator {
 }
 ```
 
-Underneath the macro API, there is a non-macro [Callback trait](task/src/callback.rs) that the macro implements.
+Underneath the macro API, there is a non-macro [Callback trait](callback/src/callback.rs) that the macro implements.
 This _can_ be implemented manually although it's tedious to do so. The lack of variadic generic support in Rust makes you need to lean on macros, so I don't really know a way around this.
 
 The `Callback` trait exposes an interface for callbacks to
@@ -87,18 +90,18 @@ The `Callback` trait exposes an interface for callbacks to
 - actually trigger the user-defined callback
 - flush all publisher loans into the pub/sub system
 
-### Task building API
+### Callback building API
 
-`task_graph::ApplicationBuilder` discovers channels from task declarations.
-Register each task instance with its schedule; matching channel names wire its
+`callback_graph::ApplicationBuilder` discovers channels from callback declarations.
+Register each callback instance with its schedule; matching channel names wire its
 typed endpoints together. Incompatible payload types are rejected during planning.
 
 ```rust,ignore
-let mut app = task_graph::ApplicationBuilder::new();
-app.add_task("producer", IncrementingIntegerPublisher::default(),
+let mut app = callback_graph::ApplicationBuilder::new();
+app.add_callback("producer", IncrementingIntegerPublisher::default(),
              IncrementingIntegerPublisher::schedule());
-app.add_task("calculator", FizzBuzzCalculator, FizzBuzzCalculator::schedule());
-app.add_task("collector", collected.clone(), StringCollector::schedule());
+app.add_callback("calculator", FizzBuzzCalculator, FizzBuzzCalculator::schedule());
+app.add_callback("collector", collected.clone(), StringCollector::schedule());
 let storage = app.allocate()?;
 let graph = storage.build()?;
 // Hand graph to a live, simulation, or replay executor.
@@ -117,11 +120,11 @@ cfw has a single idea of an executor and then models it in vaguely the same way 
 
 This executor runs off the wall-clock and is what you'd run onboard a robot.
 It schedules callbacks greedily and the execution order is non-deterministic.
-Running this in tests is going to be flaky behavior-wise, although it's entirely possible to build tasks agnostic towards execution order and is generally useful to do so for the purpose of testing the framework.
+Running this in tests is going to be flaky behavior-wise, although it's entirely possible to build callbacks agnostic towards execution order and is generally useful to do so for the purpose of testing the framework.
 
 #### [live_replay_executor](./live_replay_executor)
 
-This executor is dependant on `live_executor` with a mild twist. It can run at a time-multiplier (generally you'd want it _slower_ than 1x) and is useful for local workflows where you want to either run a task slowly or play back logged data slowly and get a loose idea of how it works.
+This executor is dependant on `live_executor` with a mild twist. It can run at a time-multiplier (generally you'd want it _slower_ than 1x) and is useful for local workflows where you want to either run a callback slowly or play back logged data slowly and get a loose idea of how it works.
 
 This is best for testing visualization tools or quick debugging, but not much else.
 
@@ -131,7 +134,7 @@ This executor is meant for triaging/reproducing an issue seen on the robot.
 Exact replay requires a log that contains execution logs which are produced by the frame during execution (surprisingly).
 Generally we can assume this executor is replaying execution from the live_executor, but it can theoretically reproduce executions from any executor.
 
-An executor can be configured to emit [execution logs](./task/src/execution_log_schema.rs) which track
+An executor can be configured to emit [execution logs](./callback/src/execution_log_schema.rs) which track
 - the time the callback executed
 - what inputs the callback executed with
 - what outputs the callback emitted
@@ -160,7 +163,7 @@ This may make more sense as I describe the log based simulation support. The sim
 
 #### [unit_test_executor](./testing/src/unit_test_executor.rs)
 
-Unit testing at the task API is useful for bringing up a task and making sure it behaves as you'd expect it to behave. 
+Unit testing at the callback API is useful for bringing up a callback and making sure it behaves as you'd expect it to behave. 
 This executor is specific to unit tests and is built on the simulation executor since it allows for fixed execution order and avoids the native flakiness of the live executor.
 
 Users are able to create test publishers to inject messages and test subscribers to listen to messages.
@@ -187,9 +190,9 @@ Contiuous logging assumes that all messages will be written to disk, so lookup o
 Event logging assumes that only a subset of messages will be logged to disk whenever a user-determined "event" has occured. This is a  common workflow in various robotics/automotive/avionics/rail systems since these systems may be running for a very long time and there is only so much disk space/lifespan.
 This makes shallow execution logging much harder, since the logger must have a notion of what messages callbacks are actually using so that it can log them. If a callback logs an execution that says "I ran with inputs A, B, and C", then the event logger must ensure that it has logged "A, B, and C" regardless of when those messages were seen in the system. So it'll likely need a lookup table of all execution logs to whether those headers were already logged.
 
-This excution log lookup is something I haven't built yet in the logging task, but it's something I'd like to build.
+This excution log lookup is something I haven't built yet in the logging callback, but it's something I'd like to build.
 
-In both "event logging" and "continuous logging", we also have to handle the case where messages are dropped. Arenas are fixed size at task graph build, and the logger can only run so frequently to consume messages. There is not infinite CPU, memory, or time so we have to either drop or block the entire graph until the CPU can catch up. Blocking the whole graph is not possible, as logging is treated like any other callback, so it is up to the user to tune the logging queue sizes accordingly to avoid drops and to handle drops as they find fit.
+In both "event logging" and "continuous logging", we also have to handle the case where messages are dropped. Arenas are fixed size at callback graph build, and the logger can only run so frequently to consume messages. There is not infinite CPU, memory, or time so we have to either drop or block the entire graph until the CPU can catch up. Blocking the whole graph is not possible, as logging is treated like any other callback, so it is up to the user to tune the logging queue sizes accordingly to avoid drops and to handle drops as they find fit.
 
 ## TODO 
 
@@ -203,7 +206,7 @@ In order of priority
 - [x] simulation executor
   - [x] Start w/ single thread, but consider multi-thread
   - [x] quick test for determinism
-  - [x] honor thread pool constraints when it comes to whether a task is able to be executed in a group
+  - [x] honor thread pool constraints when it comes to whether a callback is able to be executed in a group
   - [x] multi-thread execution, flush loans at end of step
 - [x] create custom time type, SystemTime doesn't make sense (we'd want monotonic), Instant doesn't have enough flexibility (no default init, no max value), third party crates are probably not worth it
 - [x] forwarded messages, publish a message alongside a handle to a message it was produced with
@@ -231,22 +234,22 @@ In order of priority
 - [x] live replay executor
   - similar to live executor, except it works by publishing messages from a log at some given speed multiplier
   - useful for development of viz tools
-- [x] add log replay task to simulation executor to run over logged data
+- [x] add log replay callback to simulation executor to run over logged data
 - [x] allow for foreign subscribers/publishers such as iceoryx2
-  - we should be able to swap out foreign/native impls per task at build/configuration time
+  - we should be able to swap out foreign/native impls per callback at build/configuration time
   - arena configuration may be different per backing pub/sub system
   - the reason we'd do this instead of introducing another callback that publishes on a given channel is that another callback means we have another queue whose capacity we have to manage
   - blocking pub/sub is fine here since people can opt into it, if they want async pub/sub they can have a separate callback to do the work
   - triggering/required inputs may be difficult. I imagine that we'll need a separate readiness thread
     - if a required trigger comes in but we're waiting on a required non-trigger, we need the required non-trigger to allow for callback scheduling. So a readiness thread would either need to wake on that non-trigger or poll (probably former).
     - optional non-trigger inputs won't affect readiness at all
-- [x] provide task storage abstraction
+- [x] provide callback storage abstraction
   - cleanup subscriber buffers before publishers
   - allow for indexing with some strong types
   - shared-vec indexing over `Arc<RefCell<CallbackNode>>`: the storage is owned
     by one coordinating thread and hands worker threads their own clones
 - [x] unit test executor (in `testing`)
-  - allows for testing whole tasks in unit test, based on sim executor
+  - allows for testing whole callbacks in unit test, based on sim executor
 - [x] dump connections in graphviz or some other diagram tool
   - just dumped via Display
 - [x] flesh out callback construction and how we want to handle configuration

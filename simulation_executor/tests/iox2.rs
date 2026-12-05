@@ -1,17 +1,17 @@
 #![cfg(feature = "iceoryx2")]
+use callback::Context;
+use callback::iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Runtime};
+use callback::time::FrameworkTime;
+use callback_graph::GraphBuilder;
+use callback_macros::callback;
 use simulation_executor::SimulationState;
 use std::sync::{Arc, Mutex};
-use task::Context;
-use task::iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Runtime};
-use task::time::FrameworkTime;
-use task_graph::GraphBuilder;
-use task_macros::task_callback;
 
 type Observation = (i64, u64, i64, u64);
 struct Observe {
     samples: Arc<Mutex<Vec<Observation>>>,
 }
-#[task_callback]
+#[callback]
 impl Observe {
     fn run(&self, input: Iox2OptionalInput<u64>, event: Iox2Event, context: &Context) {
         self.samples.lock().unwrap().push((
@@ -38,7 +38,7 @@ fn timestamped_data_and_counted_events_are_injected_without_duplicate_notificati
     let mut builder = GraphBuilder::with_channel_names([storage.name()]);
     builder.add_scheduled_callback(
         "observe",
-        task_graph::CallbackSchedule::input_triggered()
+        callback_graph::CallbackSchedule::input_triggered()
             .with_execution_duration(std::time::Duration::ZERO),
         || {
             Ok(Observe {

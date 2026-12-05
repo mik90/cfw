@@ -1,15 +1,15 @@
+use callback::{Output, RequiredInput, time::FrameworkTime};
+use callback_macros::callback;
 use googletest::prelude::*;
 use std::time::Duration;
-use task::{Output, RequiredInput, time::FrameworkTime};
-use task_macros::task_callback;
 use testing::UnitTestExecutorBuilder;
 
 struct ZstMessageA {}
 struct ZstMessageB {}
 
-struct ZstTask;
-#[task_callback]
-impl ZstTask {
+struct ZstCallback;
+#[callback]
+impl ZstCallback {
     fn run(
         &self,
         #[trigger(true)]
@@ -27,7 +27,7 @@ fn send_recv_zst() {
     assert_eq!(std::mem::size_of::<ZstMessageB>(), 0);
 
     let mut builder = UnitTestExecutorBuilder::new();
-    builder.add_task("ZstTask", ZstTask, Duration::from_millis(1));
+    builder.add_callback("ZstCallback", ZstCallback, Duration::from_millis(1));
     let mut test_publisher = builder.add_test_publisher::<ZstMessageA>("input");
     let test_subscriber = builder.add_test_subscriber::<ZstMessageB>("output");
 

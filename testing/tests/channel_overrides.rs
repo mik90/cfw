@@ -1,12 +1,12 @@
+use callback::{Output, RequiredInput, execution_log_schema::Direction};
+use callback_graph::{CallbackDefinition, CallbackSchedule, GraphPlan};
+use callback_macros::callback;
 use logging::{ExecutionLogOptions, ExecutionLogPlan};
 use std::time::Duration;
-use task::{Output, RequiredInput, execution_log_schema::Direction};
-use task_graph::{CallbackSchedule, GraphPlan, Task};
-use task_macros::task_callback;
 use testing::UnitTestExecutorBuilder;
 
 struct Scale;
-#[task_callback]
+#[callback]
 impl Scale {
     fn run(
         &self,
@@ -23,11 +23,11 @@ impl Scale {
 fn overrides_are_per_instance_and_preserve_annotation_and_argument_defaults() {
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task("left", Scale, Duration::from_nanos(1))
+        .add_callback("left", Scale, Duration::from_nanos(1))
         .input_channel("input", String::from("left_sensor"))
         .input_channel("gain", "left_gain")
         .output_channel("output", "left_results");
-    builder.add_task("default", Scale, Duration::from_nanos(1));
+    builder.add_callback("default", Scale, Duration::from_nanos(1));
     let mut left = builder.add_test_publisher::<u64>("left_sensor");
     let mut left_gain = builder.add_test_publisher::<u64>("left_gain");
     let left_result = builder.add_test_subscriber::<u64>("left_results");
@@ -43,7 +43,7 @@ fn overrides_are_per_instance_and_preserve_annotation_and_argument_defaults() {
             1
         );
         assert_eq!(
-            default_result.consume(&executor, |_, _| panic!("wrong task instance")),
+            default_result.consume(&executor, |_, _| panic!("wrong callback instance")),
             0
         );
         default.send(7);
@@ -64,7 +64,7 @@ fn unused_default() -> &'static str {
     panic!("overridden default evaluated")
 }
 struct Lazy;
-#[task_callback]
+#[callback]
 impl Lazy {
     fn run(
         &self,
@@ -80,13 +80,14 @@ impl Lazy {
 fn shared_registration_resolves_once_and_keeps_callback_ordinals_independent() {
     let mut plan = GraphPlan::default();
     let extra_sub = plan.native::<u64>("chosen").unwrap().subscriber(1);
-    let mut app = task_graph::ApplicationBuilder::new();
-    let task = app.add_task(
+    let mut app = callback_graph::ApplicationBuilder::new();
+    let callback = app.add_callback(
         "lazy",
         Lazy,
         CallbackSchedule::input_triggered().with_execution_duration(Duration::from_nanos(1)),
     );
-    task.input_channel("input", "unused")
+    callback
+        .input_channel("input", "unused")
         .input_channel("input", "chosen")
         .output_channel("output", "answer");
     let mut plan = app.plan_with(plan).unwrap();
@@ -135,14 +136,14 @@ fn shared_registration_resolves_once_and_keeps_callback_ordinals_independent() {
         .take_subscriber(&capture)
         .unwrap();
     sender.publish(42).unwrap();
-    sender.flush(task::time::FrameworkTime::from_nanos(0));
+    sender.flush(callback::time::FrameworkTime::from_nanos(0));
     graph.run_until_idle(8).unwrap();
     capture.update();
     assert_eq!(capture.input_forwardable().value(), Some(&42));
     extra.update();
     assert_eq!(extra.input_forwardable().value(), Some(&42));
     let rows = log_captures[0].drain_to_vec().unwrap();
-    let record: task::execution_log_schema::ExecutionRecord =
+    let record: callback::execution_log_schema::ExecutionRecord =
         serde_json::from_slice(&rows[0].1).unwrap();
     assert_eq!(record.inputs[0].ordinal, 0);
 }
@@ -150,7 +151,7 @@ fn shared_registration_resolves_once_and_keeps_callback_ordinals_independent() {
 #[test]
 fn invalid_endpoint_overrides_fail_before_defaults_or_registration() {
     for (endpoint, output) in [("typo", false), ("input", true), ("output", false)] {
-        let mut overrides = task_graph::ChannelOverrides::default();
+        let mut overrides = callback_graph::ChannelOverrides::default();
         if output {
             overrides.output_channel(endpoint, "chosen");
         } else {
@@ -167,7 +168,7 @@ fn invalid_endpoint_overrides_fail_before_defaults_or_registration() {
     }
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task("named", Scale, Duration::from_nanos(1))
+        .add_callback("named", Scale, Duration::from_nanos(1))
         .output_channel("input", "wrong");
     let error = builder.try_allocate().err().unwrap().to_string();
     assert!(
@@ -179,7 +180,7 @@ fn invalid_endpoint_overrides_fail_before_defaults_or_registration() {
 #[test]
 fn incompatible_channel_types_are_rejected_before_allocation() {
     struct Text;
-    #[task_callback]
+    #[callback]
     impl Text {
         fn run(&self, #[trigger(true)] input: RequiredInput<String>) {
             let _ = input;
@@ -187,10 +188,10 @@ fn incompatible_channel_types_are_rejected_before_allocation() {
     }
     let mut builder = UnitTestExecutorBuilder::new();
     builder
-        .add_task("numbers", Scale, Duration::from_nanos(1))
+        .add_callback("numbers", Scale, Duration::from_nanos(1))
         .input_channel("input", "shared");
     builder
-        .add_task("text", Text, Duration::from_nanos(1))
+        .add_callback("text", Text, Duration::from_nanos(1))
         .input_channel("input", "shared");
     let error = builder.try_allocate().err().unwrap().to_string();
     assert!(

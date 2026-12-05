@@ -1,5 +1,5 @@
 use crate::BoxedLogError;
-use task::{
+use callback::{
     ChannelBindings, ChannelPlan, Subscriber, SubscriberKey, SubscriberPolicy, loggable::Loggable,
     message::MessageHeader,
 };
@@ -23,7 +23,7 @@ impl<T> CapturePlan<T> {
     pub fn bind<'a>(
         self,
         bindings: &ChannelBindings<'a, T>,
-    ) -> Result<Capture<'a>, task::EndpointError>
+    ) -> Result<Capture<'a>, callback::EndpointError>
     where
         T: Loggable + Send + Sync + 'a,
     {
@@ -32,16 +32,16 @@ impl<T> CapturePlan<T> {
 }
 /// Type-erased capture retaining the storage lifetime, never requiring Clone or Any.
 pub struct Capture<'a> {
-    drain: Box<dyn task_graph::capture::SerializedCapture + 'a>,
+    drain: Box<dyn callback_graph::capture::SerializedCapture + 'a>,
 }
 impl<'a> Capture<'a> {
     pub fn native<T: Loggable + Send + Sync + 'a>(subscriber: Subscriber<'a, T>) -> Self {
-        Self::from_serialized(Box::new(task_graph::capture::NativeCapture::new(
+        Self::from_serialized(Box::new(callback_graph::capture::NativeCapture::new(
             subscriber,
         )))
     }
     pub(crate) fn from_serialized(
-        drain: Box<dyn task_graph::capture::SerializedCapture + 'a>,
+        drain: Box<dyn callback_graph::capture::SerializedCapture + 'a>,
     ) -> Self {
         Self { drain }
     }
@@ -77,15 +77,15 @@ impl<'a> Capture<'a> {
 #[cfg(feature = "iceoryx2")]
 mod ipc {
     use super::*;
-    use task::iox2::Iox2Subscriber;
+    use callback::iox2::Iox2Subscriber;
     // These bounds are expressed via the subscriber's concrete type; transport
-    // payload requirements match task's public middleware endpoint API.
+    // payload requirements match callback's public middleware endpoint API.
     impl<'a> Capture<'a> {
         pub fn ipc<T>(subscriber: Iox2Subscriber<T>) -> Self
         where
             T: Loggable + std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
         {
-            Self::from_serialized(Box::new(task_graph::capture::IpcCapture(subscriber)))
+            Self::from_serialized(Box::new(callback_graph::capture::IpcCapture(subscriber)))
         }
     }
 }

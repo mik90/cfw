@@ -1,0 +1,37 @@
+[package]
+name = "callback_cxx_tests"
+version = "0.1.0"
+edition = "2024"
+# End-to-end tests for the generated C++ views.
+publish = false
+
+[dependencies]
+callback = { path = "../callback", optional = true }
+callback_graph = { path = "../callback_graph", optional = true }
+callback_cxx = { path = "../callback_cxx", optional = true }
+cxx = { workspace = true, optional = true }
+callback_cxx_macros = { path = "../callback_cxx_macros", optional = true }
+
+[dev-dependencies]
+testing = { path = "../testing" }
+
+[build-dependencies]
+cxx-build = { workspace = true, optional = true }
+callback_cxx_codegen = { path = "../callback_cxx_codegen", optional = true }
+
+[features]
+# Off by default so default workspace builds need no C++ toolchain.
+default = []
+cxx = [
+    "dep:cxx",
+    "dep:cxx-build",
+    "dep:callback_cxx_codegen",
+    "dep:callback_cxx_macros",
+    "dep:callback",
+    "dep:callback_graph",
+    "dep:callback_cxx",
+    "callback_cxx/cxx",
+]
+
+[lints]
+workspace = true

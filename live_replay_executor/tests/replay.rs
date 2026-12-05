@@ -1,3 +1,8 @@
+use callback::{
+    ChannelPlan, Output, RequiredInput, SubscriberPolicy, executor::TimeSource, time::FrameworkTime,
+};
+use callback_graph::GraphBuilder;
+use callback_macros::callback;
 use live_replay_executor::{
     LiveReplayConfig, LiveReplayError, LiveReplayExecutor, ReplayTimeSource,
 };
@@ -10,11 +15,6 @@ use std::{
     },
     time::Duration,
 };
-use task::{
-    ChannelPlan, Output, RequiredInput, SubscriberPolicy, executor::TimeSource, time::FrameworkTime,
-};
-use task_graph::GraphBuilder;
-use task_macros::task_callback;
 fn at(n: i64) -> FrameworkTime {
     FrameworkTime::from_nanos(n)
 }
@@ -59,7 +59,7 @@ struct Double {
     slow: bool,
     calls: Arc<AtomicUsize>,
 }
-#[task_callback]
+#[callback]
 impl Double {
     fn run(
         &self,
@@ -77,7 +77,7 @@ impl Double {
 }
 fn row(time: i64, bytes: &[u8]) -> OwnedLogEntry {
     OwnedLogEntry {
-        header: task::message::MessageHeader::new(at(time)),
+        header: callback::message::MessageHeader::new(at(time)),
         channel_name: "input".into(),
         serialized_body: bytes.into(),
     }
@@ -212,7 +212,7 @@ fn malformed_payload_reports_input_failure_and_empty_logs_complete() {
 }
 
 struct Poll;
-#[task_callback]
+#[callback]
 impl Poll {
     fn run(
         &self,
@@ -237,7 +237,7 @@ fn configured_tail_allows_periodic_consumers_before_quiescing_timers() {
     let mut graph = GraphBuilder::new();
     graph.add_scheduled_callback(
         "poll",
-        task_graph::CallbackSchedule::periodic(Duration::from_millis(1)),
+        callback_graph::CallbackSchedule::periodic(Duration::from_millis(1)),
         || Ok(Poll.bind(declaration, &input, &output)?),
     );
     let reader = SortedLogStreamReader::from_entries(vec![row(0, b"7")], HashMap::new()).unwrap();
@@ -260,13 +260,13 @@ fn configured_tail_allows_periodic_consumers_before_quiescing_timers() {
     assert_eq!(messages[0].1, b"7");
 }
 struct Feedback;
-#[task_callback]
+#[callback]
 impl Feedback {
     fn run(
         &self,
         #[trigger(true)]
         #[keep_across_runs(false)]
-        input: task::OptionalInput<u64>,
+        input: callback::OptionalInput<u64>,
         output: Output<u64>,
     ) {
         let _ = input;
@@ -274,7 +274,7 @@ impl Feedback {
     }
 }
 struct Panics;
-#[task_callback]
+#[callback]
 impl Panics {
     fn run(&self, #[trigger(true)] input: RequiredInput<u64>) {
         let _ = input;
@@ -297,9 +297,11 @@ fn drain_timeout_and_worker_failure_are_not_successful_completion() {
     let storage = plan.allocate().unwrap();
     let bindings = storage.bind();
     let mut graph = GraphBuilder::new();
-    graph.add_scheduled_callback("feedback", task_graph::CallbackSchedule::on_start(), || {
-        Ok(Feedback.bind(declaration, &bindings, &bindings)?)
-    });
+    graph.add_scheduled_callback(
+        "feedback",
+        callback_graph::CallbackSchedule::on_start(),
+        || Ok(Feedback.bind(declaration, &bindings, &bindings)?),
+    );
     let reader = SortedLogStreamReader::from_entries(vec![], HashMap::new()).unwrap();
     let replay = LiveReplayExecutor::new(
         graph.build().unwrap(),

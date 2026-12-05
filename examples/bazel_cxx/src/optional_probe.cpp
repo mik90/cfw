@@ -8,7 +8,7 @@
 
 namespace cfw::fizz_buzz {
 
-void OptionalProbeTask::run(OptionalProbeCxxInputs& inputs,
+void OptionalProbeCallback::run(OptionalProbeCxxInputs& inputs,
                             OptionalProbeCxxOutputs& outputs,
                             const Context& /*context*/) {
     const std::uint64_t* head = inputs.value_try_value();
@@ -31,8 +31,8 @@ void OptionalProbeTask::run(OptionalProbeCxxInputs& inputs,
     outputs.report_send();
 }
 
-std::unique_ptr<OptionalProbeTask> make_optional_probe_task() {
-    return std::make_unique<OptionalProbeTask>();
+std::unique_ptr<OptionalProbeCallback> make_optional_probe_callback() {
+    return std::make_unique<OptionalProbeCallback>();
 }
 
 } // namespace cfw::fizz_buzz

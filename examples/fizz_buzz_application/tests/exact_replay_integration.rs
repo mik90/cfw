@@ -12,7 +12,7 @@ fn fixture(unlogged: bool) -> PathBuf {
         })
 }
 fn expected() -> Vec<String> {
-    (0..16).map(test_tasks::fizz_buzz).collect()
+    (0..16).map(test_callbacks::fizz_buzz).collect()
 }
 
 #[test]

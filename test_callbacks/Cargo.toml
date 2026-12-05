@@ -1,0 +1,17 @@
+[package]
+name = "test_callbacks"
+version = "0.1.0"
+edition = "2024"
+# This is just some callbacks for testing
+publish = false
+
+[dependencies]
+callback = { path = "../callback" }
+callback_graph = { path = "../callback_graph" }
+callback_macros = { path = "../callback_macros" }
+
+[dev-dependencies]
+testing = { path = "../testing" }
+
+[lints]
+workspace = true

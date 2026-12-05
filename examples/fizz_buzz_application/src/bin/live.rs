@@ -37,7 +37,7 @@ fn main() -> Result<(), BuildError> {
         !args.no_log_integer,
         |graph, mut session, collected| {
             live_executor::LiveExecutor::new(
-                task_graph::ThreadPoolConfig::try_from(2).unwrap(),
+                callback_graph::ThreadPoolConfig::try_from(2).unwrap(),
                 graph,
             )?
             .run_with(|stop| -> Result<(), BuildError> {

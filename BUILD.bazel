@@ -14,6 +14,9 @@ test_suite(
     ],
     tests = [
         "//base:base_miri",
+        "//callback:callback_miri",
+        "//callback_graph:callback_graph_miri",
+        "//callback_macros:callback_macros_test_miri",
         "//exact_replay_executor:exact_replay_executor_miri",
         "//examples/facet_serialization:facet_serialization_miri",
         "//live_executor:live_executor_miri",
@@ -22,9 +25,6 @@ test_suite(
         "//logging_test:execution_log_test_miri",
         "//logging_test:recording_test_miri",
         "//simulation_executor:simulation_executor_miri",
-        "//task:task_miri",
-        "//task_graph:task_graph_miri",
-        "//task_macros:task_macros_test_miri",
         "//testing:testing_miri",
     ],
 )

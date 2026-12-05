@@ -64,7 +64,7 @@ bazel-miri-full *flags:
     bazel test //:miri "$@"
 
 no-std:
-    cargo check -p base -p task --no-default-features --target thumbv7em-none-eabihf
+    cargo check -p base -p callback --no-default-features --target thumbv7em-none-eabihf
 
 # Little bit of everything
 mini-ci: lint bazel-lint test bazel-miri no-std

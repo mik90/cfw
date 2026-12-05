@@ -5,7 +5,7 @@
 
 # Generated C++ bridge sources
 /examples/cargo_cxx_fizz_buzz/gen/
-/task_cxx_tests/input_span_probe_gen/
+/callback_cxx_tests/input_span_probe_gen/
 
 # Bazel outputs
 /bazel-*

@@ -1,15 +1,15 @@
+use callback::executor::TimeSource;
+use callback::time::FrameworkTime;
+use callback::{ChannelPlan, Context, LoanError, Output, OutputDefault, RequiredInput};
+use callback_graph::{
+    CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfig, ThreadPoolConfigList,
+};
+use callback_macros::callback;
 use crossbeam::channel::{self, Receiver, Sender};
 use live_executor::{LiveExecutor, LiveExecutorError, ThreadFailure};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
-use task::executor::TimeSource;
-use task::time::FrameworkTime;
-use task::{ChannelPlan, Context, LoanError, Output, OutputDefault, RequiredInput};
-use task_graph::{
-    CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfig, ThreadPoolConfigList,
-};
-use task_macros::task_callback;
 
 struct Clock;
 impl TimeSource for Clock {
@@ -26,7 +26,7 @@ fn wait<T>(receiver: &Receiver<T>) -> T {
 struct Increment {
     done: Sender<()>,
 }
-#[task_callback]
+#[callback]
 impl Increment {
     fn run(
         &mut self,
@@ -123,7 +123,7 @@ struct Blocking {
     active: Arc<AtomicUsize>,
     calls: Arc<AtomicUsize>,
 }
-#[task_callback]
+#[callback]
 impl Blocking {
     fn run(&mut self, #[trigger(true)] mut input: RequiredInput<u64>) {
         assert_eq!(self.active.fetch_add(1, Ordering::SeqCst), 0);
@@ -193,7 +193,7 @@ impl Drop for Counted {
 struct Source {
     drops: Arc<AtomicUsize>,
 }
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&mut self, output: Output<Counted>) {
         output.write(Counted(self.drops.clone())).send();
@@ -209,7 +209,7 @@ fn callback_errors_and_panics_wake_control_and_leave_captured_messages_valid() {
         let source_decl = Source::declare(&mut source).unwrap();
         let fail_input = source.subscriber_with_policy(
             1,
-            task::SubscriberPolicy {
+            callback::SubscriberPolicy {
                 trigger: true,
                 keep_across_runs: false,
             },
@@ -228,14 +228,14 @@ fn callback_errors_and_panics_wake_control_and_leave_captured_messages_valid() {
             .bind(source_decl, &source)?)
         });
         builder.add_callback("failure", || {
-            let input = task::Required(source.take_subscriber(&fail_input)?);
+            let input = callback::Required(source.take_subscriber(&fail_input)?);
             let publisher = output.take_publisher(&fail_output)?;
             let drops = drops.clone();
-            Ok(task::CallbackNode::new(
+            Ok(callback::CallbackNode::new(
                 input,
                 publisher,
-                move |_: &task::Required<task::Subscriber<'_, Counted>>,
-                      output: &mut task::Publisher<'_, Counted>,
+                move |_: &callback::Required<callback::Subscriber<'_, Counted>>,
+                      output: &mut callback::Publisher<'_, Counted>,
                       _: &Context| {
                     output.publish(Counted(drops.clone()))?;
                     assert!(!panic, "worker callback panic");

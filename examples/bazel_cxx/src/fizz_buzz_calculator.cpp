@@ -8,7 +8,7 @@
 
 namespace cfw::fizz_buzz {
 
-void FizzBuzzTask::run(FizzBuzzCalculatorCxxInputs& inputs,
+void FizzBuzzCallback::run(FizzBuzzCalculatorCxxInputs& inputs,
                        FizzBuzzCalculatorCxxOutputs& outputs,
                        const Context& /*context*/) {
     const std::uint64_t value = inputs.integer();
@@ -28,8 +28,8 @@ void FizzBuzzTask::run(FizzBuzzCalculatorCxxInputs& inputs,
     outputs.fizz_buzz_string_send();
 }
 
-std::unique_ptr<FizzBuzzTask> make_fizz_buzz_task() {
-    return std::make_unique<FizzBuzzTask>();
+std::unique_ptr<FizzBuzzCallback> make_fizz_buzz_callback() {
+    return std::make_unique<FizzBuzzCallback>();
 }
 
 } // namespace cfw::fizz_buzz

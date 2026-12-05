@@ -1,19 +1,19 @@
 #![cfg(feature = "iceoryx2")]
 
+use callback::iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime};
+use callback::{ChannelPlan, Context, RequiredInput};
+use callback_graph::GraphBuilder;
+use callback_macros::callback;
 use iceoryx2::prelude::EventId;
 use simulation_executor::StepError;
 use std::sync::{Arc, Mutex};
-use task::iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime};
-use task::{ChannelPlan, Context, RequiredInput};
-use task_graph::GraphBuilder;
-use task_macros::task_callback;
 use testing::UnitTestExecutor;
 
 type Observations = Arc<Mutex<Vec<(i64, u64, Vec<(usize, u64)>)>>>;
 struct Observe {
     observations: Observations,
 }
-#[task_callback]
+#[callback]
 impl Observe {
     fn run(
         &self,
@@ -67,7 +67,7 @@ fn counted_events_survive_native_gating_and_capture_outlives_executor() {
         GraphBuilder::with_channel_names([storage.0.name(), storage.1.name(), storage.2.name()]);
     graph.add_scheduled_callback(
         "observe",
-        task_graph::CallbackSchedule::input_triggered()
+        callback_graph::CallbackSchedule::input_triggered()
             .with_execution_duration(std::time::Duration::ZERO),
         || {
             Ok(Observe {

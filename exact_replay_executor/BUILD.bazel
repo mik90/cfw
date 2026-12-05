@@ -51,10 +51,10 @@ miri_test(
     slow = True,
     deps = [
         "//base",
+        "//callback",
+        "//callback_graph",
+        "//callback_macros",
         "//logging",
-        "//task",
-        "//task_graph",
-        "//task_macros",
         "//testing",
     ] + all_crate_deps(
         cargo_only = True,

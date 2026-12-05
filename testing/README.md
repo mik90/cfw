@@ -1,17 +1,17 @@
 # Callback unit testing
 
-Register tasks and named fixtures, then run a deterministic simulation. Every task
+Register callbacks and named fixtures, then run a deterministic simulation. Every callback
 requires an explicit execution duration. Fixtures and storage are cleaned up on
 scope exit, including when an assertion panics.
 
 ```rust
 use std::time::Duration;
-use task::{RequiredInput, Output};
-use task_macros::task_callback;
+use callback::{RequiredInput, Output};
+use callback_macros::callback;
 use testing::UnitTestExecutorBuilder;
 
 struct Double;
-#[task_callback]
+#[callback]
 impl Double {
     fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input * 2).send();
@@ -19,7 +19,7 @@ impl Double {
 }
 
 let mut builder = UnitTestExecutorBuilder::new();
-builder.add_task("double", Double, Duration::from_micros(100));
+builder.add_callback("double", Double, Duration::from_micros(100));
 let mut input = builder.add_test_publisher::<u64>("input");
 let output = builder.add_test_subscriber::<u64>("output");
 
@@ -43,14 +43,14 @@ Use the `try_` variants (`try_consume`, `try_peek`) when overflow is expected si
  they return `DroppedMessages` instead of asserting on a lack of drops.
 
 For ordinary control flow outside a closure, keep the allocated `UnitTestStorage` in scope.
-It owns channel storage and the single-use task/fixture construction state; its
+It owns channel storage and the single-use callback/fixture construction state; its
 executor borrows that storage:
 
 ```text
 let storage = builder.allocate();
 let mut executor = storage.build();
 
-input.send_at(task::time::FrameworkTime::from_nanoseconds(1_000_000), 21);
+input.send_at(callback::time::FrameworkTime::from_nanoseconds(1_000_000), 21);
 executor.run_until_idle(16).unwrap();
 output.consume(&executor, |_, message| {
     assert_eq!(message.message, 42);
@@ -75,7 +75,7 @@ fixture clock and failure handling.
 
 Multiple ready callbacks start at the same timestamp when their virtual pools have
 capacity. Configure `UnitTestExecutorConfig::virtual_pool_threads` to model that
-capacity, and give each task its intended duration and pool. Input arrival does not
+capacity, and give each callback its intended duration and pool. Input arrival does not
 guarantee immediate execution when a pool is occupied. Downstream callbacks awakened
 by a batch can run in another batch at the same timestamp if capacity remains.
 
@@ -93,18 +93,18 @@ executor.run_until_idle(100).unwrap();
 ```
 
 Fixture handles borrow channel storage rather than the executor. Start time and
-virtual pools belong in `UnitTestExecutorConfig`; callback schedules belong in task
+virtual pools belong in `UnitTestExecutorConfig`; callback schedules belong in callback
 declarations or `BuiltGraph::configure_schedules`. Portless sources need startup or
 timed schedules. All execution uses the simulation scheduler.
 
 ```rust
 use std::time::Duration;
-use task::{RequiredInput, Output};
-use task_macros::task_callback;
+use callback::{RequiredInput, Output};
+use callback_macros::callback;
 use testing::UnitTestExecutorBuilder;
 
 struct Double;
-#[task_callback]
+#[callback]
 impl Double {
     fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input * 2).send();
@@ -112,7 +112,7 @@ impl Double {
 }
 
 let mut builder = UnitTestExecutorBuilder::new();
-builder.add_task("double", Double, Duration::from_micros(100));
+builder.add_callback("double", Double, Duration::from_micros(100));
 let mut input = builder.add_test_publisher::<u64>("input");
 let output = builder.add_test_subscriber::<u64>("output");
 
@@ -120,7 +120,7 @@ let storage: testing::UnitTestStorage = builder.allocate();
 let mut executor = storage.build();
 
 input.send(21);
-input.send_at(task::time::FrameworkTime::from_nanos(1_000_000), 22);
+input.send_at(callback::time::FrameworkTime::from_nanos(1_000_000), 22);
 executor.run_until_idle(16).unwrap();
 assert_eq!(output.consume(&executor, |index, message| {
     assert_eq!(message.message, if index == 0 { 42 } else { 44 });

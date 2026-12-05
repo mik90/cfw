@@ -9,9 +9,9 @@ publish = false
 exact_replay_executor = { path = "../exact_replay_executor" }
 live_executor = { path = "../live_executor" }
 logging = { path = "../logging", features = ["testing"] }
-task = { path = "../task", features = ["serde"] }
-task_graph = { path = "../task_graph" }
-task_macros = { path = "../task_macros" }
+callback = { path = "../callback", features = ["serde"] }
+callback_graph = { path = "../callback_graph" }
+callback_macros = { path = "../callback_macros" }
 
 [lints]
 workspace = true

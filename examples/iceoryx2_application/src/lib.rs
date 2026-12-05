@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use task::input::{InputSpan, OptionalInput, RequiredInput};
-use task::iox2::{Iox2Event, Iox2OptionalInput, Iox2Output};
-use task::output::OutputDefault;
-use task_graph::{ApplicationBuilder, BuiltGraph, CallbackSchedule};
-use task_macros::task_callback;
+use callback::input::{InputSpan, OptionalInput, RequiredInput};
+use callback::iox2::{Iox2Event, Iox2OptionalInput, Iox2Output};
+use callback::output::OutputDefault;
+use callback_graph::{ApplicationBuilder, BuiltGraph, CallbackSchedule};
+use callback_macros::callback;
 
 const RESULT_CHANNEL: &str = "fizz_buzz_result";
 const METRICS_CHANNEL: &str = "fizz_buzz_metrics";
@@ -22,7 +22,7 @@ pub struct Fizzer {
     last_sent_at: Option<Instant>,
 }
 
-#[task_callback]
+#[callback]
 impl Fizzer {
     fn run(
         &mut self,
@@ -56,7 +56,7 @@ pub struct Calculator {
     last_value: u64,
 }
 
-#[task_callback]
+#[callback]
 impl Calculator {
     fn run(
         &mut self,
@@ -115,7 +115,7 @@ pub struct MetricsRecorder {
     metrics: Metrics,
 }
 
-#[task_callback]
+#[callback]
 impl MetricsRecorder {
     fn run(
         &mut self,
@@ -142,7 +142,7 @@ pub struct MetricsSummary {
     complete: Arc<AtomicBool>,
 }
 
-#[task_callback]
+#[callback]
 impl MetricsSummary {
     fn run(
         &self,
@@ -168,7 +168,7 @@ pub struct Printer {
     printed: Arc<AtomicUsize>,
 }
 
-#[task_callback]
+#[callback]
 impl Printer {
     fn run(
         &mut self,
@@ -200,7 +200,7 @@ pub fn with_fizzer_graph<R>(
 ) -> Result<R, Box<dyn std::error::Error>> {
     let acknowledgment = format!("{channel}_ack");
     let mut app = ApplicationBuilder::new();
-    app.add_task(
+    app.add_callback(
         "fizzer",
         Fizzer {
             next: 1,
@@ -227,7 +227,7 @@ pub fn with_buzzer_graph<R>(
     let acknowledgment = format!("{channel}_ack");
     let mut app = ApplicationBuilder::new();
     // Calculator has no periodic fallback: IPC notifications drive execution.
-    app.add_task(
+    app.add_callback(
         "calculator",
         Calculator { last_value: 0 },
         CallbackSchedule::input_triggered(),
@@ -235,19 +235,19 @@ pub fn with_buzzer_graph<R>(
     .input_channel("integer", channel)
     .input_channel("_event", channel)
     .output_channel("acknowledgment", acknowledgment);
-    app.add_task(
+    app.add_callback(
         "metrics",
         MetricsRecorder {
             metrics: Metrics::default(),
         },
         CallbackSchedule::input_triggered(),
     );
-    app.add_task(
+    app.add_callback(
         "summary",
         MetricsSummary { count, complete },
         CallbackSchedule::input_triggered(),
     );
-    app.add_task(
+    app.add_callback(
         "printer",
         Printer { printed },
         CallbackSchedule::input_triggered(),

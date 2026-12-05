@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-task = { path = "../../task" }
-task_graph = { path = "../../task_graph" }
-task_macros = { path = "../../task_macros" }
+callback = { path = "../../callback" }
+callback_graph = { path = "../../callback_graph" }
+callback_macros = { path = "../../callback_macros" }
 live_executor = { path = "../../live_executor" }
 clap = { version = "4.6.3", features = ["derive"] }
 

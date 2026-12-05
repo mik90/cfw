@@ -1,4 +1,4 @@
-use task::{Context, Forwarded};
+use callback::{Context, Forwarded};
 use types::{Sources, Value};
 
 #[derive(Default)]
@@ -19,7 +19,7 @@ impl produce_api::Run for Produce {
     }
 }
 
-produce_api::impl_task!(Produce);
+produce_api::impl_callback!(Produce);
 
 #[derive(Default)]
 pub struct Forward;
@@ -40,7 +40,7 @@ impl forward_api::Run for Forward {
     }
 }
 
-forward_api::impl_task!(Forward);
+forward_api::impl_callback!(Forward);
 
 #[derive(Default)]
 pub struct Consume;
@@ -61,4 +61,4 @@ impl consume_api::Run for Consume {
     }
 }
 
-consume_api::impl_task!(Consume);
+consume_api::impl_callback!(Consume);

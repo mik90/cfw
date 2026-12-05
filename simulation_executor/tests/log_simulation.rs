@@ -1,13 +1,13 @@
 #![cfg(feature = "log_simulation")]
+use callback::{ChannelPlan, InputSpan, OutputSpan, message::MessageHeader, time::FrameworkTime};
+use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
+use callback_macros::callback;
 use logging::{CapturePlan, OwnedLogEntry, ReplaySourcePlan, SortedLogStreamReader};
 use simulation_executor::{LogSimulation, LogSimulationOptions, SimulationConfig, StepError};
 use std::{
     collections::{HashMap, HashSet},
     time::Duration,
 };
-use task::{ChannelPlan, InputSpan, OutputSpan, message::MessageHeader, time::FrameworkTime};
-use task_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
-use task_macros::task_callback;
 
 fn at(n: i64) -> FrameworkTime {
     FrameworkTime::from_nanos(n)
@@ -23,7 +23,7 @@ fn reader(entries: Vec<OwnedLogEntry>) -> SortedLogStreamReader {
     SortedLogStreamReader::from_entries(entries, HashMap::new()).unwrap()
 }
 struct Double;
-#[task_callback]
+#[callback]
 impl Double {
     fn run(
         &self,
@@ -254,15 +254,16 @@ fn eof_drain_finishes_inflight_work_and_bounds_feedback_cycles() {
     assert_eq!(completion.reason, CompletionReason::TailDrained);
     assert_eq!(completion.at, at(20));
 
-    let mut plan = task_graph::GraphPlan::default();
-    let mut task = task_graph::TaskRegistration::new(
+    let mut plan = callback_graph::GraphPlan::default();
+    let mut callback = callback_graph::CallbackRegistration::new(
         "feedback",
         Double,
         CallbackSchedule::input_triggered().with_execution_duration(Duration::from_nanos(1)),
     );
-    task.input_channel("input", "loop")
+    callback
+        .input_channel("input", "loop")
         .output_channel("output", "loop");
-    task.register(&mut plan).unwrap();
+    callback.register(&mut plan).unwrap();
     let source = ReplaySourcePlan::declare(plan.native::<u64>("loop").unwrap(), 1);
     let storage = plan.allocate().unwrap();
     let bindings = storage.bind().unwrap();
@@ -292,7 +293,7 @@ fn stream_action_errors_and_nonadvancing_deadlines_poison_the_session() {
 
 fn with_graph<R>(
     run: impl for<'a> FnOnce(
-        task_graph::BuiltGraph<'a>,
+        callback_graph::BuiltGraph<'a>,
         logging::ReplaySource<'a>,
         logging::Capture<'a>,
         logging::Capture<'a>,
@@ -404,7 +405,7 @@ fn record_sort_and_simulate_current_format_end_to_end() {
 }
 
 fn event_reader(channel: &str, ordinal: usize) -> SortedLogStreamReader {
-    use task::execution_log_schema::*;
+    use callback::execution_log_schema::*;
     let descriptor = ExecutionDescriptor {
         callbacks: vec![CallbackDescriptor {
             mode: ExecutionLogMode::Full,
@@ -421,7 +422,7 @@ fn event_reader(channel: &str, ordinal: usize) -> SortedLogStreamReader {
         logged_channels: vec![],
     };
     let event = Iox2EventRecord {
-        callback_id: task::string_interner::CallbackId::from_index(0).unwrap(),
+        callback_id: callback::string_interner::CallbackId::from_index(0).unwrap(),
         observed_at: at(10),
         iox2_event: LoggedIox2Event {
             ordinal,
@@ -440,7 +441,7 @@ fn event_reader(channel: &str, ordinal: usize) -> SortedLogStreamReader {
     .unwrap()
 }
 fn descriptor_artifacts(
-    descriptor: &task::execution_log_schema::ExecutionDescriptor,
+    descriptor: &callback::execution_log_schema::ExecutionDescriptor,
 ) -> HashMap<String, Vec<u8>> {
     let mut tables = logging::InternTables::default();
     for callback in &descriptor.callbacks {
@@ -451,7 +452,7 @@ fn descriptor_artifacts(
     }
     HashMap::from([
         (
-            task::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT.into(),
+            callback::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT.into(),
             serde_json::to_vec(descriptor).unwrap(),
         ),
         (
@@ -498,18 +499,18 @@ fn events_validate_descriptors_targets_and_channel_filters() {
 #[cfg(feature = "iceoryx2")]
 mod ipc {
     use super::*;
-    use std::sync::{Arc, Mutex};
-    use task::{
+    use callback::{
         Context, RequiredInput,
         execution_log_schema::*,
         iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Runtime},
     };
+    use std::sync::{Arc, Mutex};
     type Trace = Arc<Mutex<Vec<(&'static str, FrameworkTime, u64, u64)>>>;
     struct Observe {
         name: &'static str,
         trace: Trace,
     }
-    #[task_callback]
+    #[callback]
     impl Observe {
         fn run(
             &self,
@@ -614,7 +615,7 @@ mod ipc {
                 10,
                 IOX2_EVENT_RECORD_CHANNEL,
                 &serde_json::to_vec(&Iox2EventRecord {
-                    callback_id: task::string_interner::CallbackId::from_index(callback_index)
+                    callback_id: callback::string_interner::CallbackId::from_index(callback_index)
                         .unwrap(),
                     observed_at: at(10),
                     iox2_event: LoggedIox2Event {

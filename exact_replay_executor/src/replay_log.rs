@@ -1,16 +1,16 @@
 use crate::ExactReplayStepError;
+use callback::{execution_log_schema::*, message::MessageHeader, time::FrameworkTime};
 use logging::{LogFileReader, SortedLogStreamReader};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
-use task::{execution_log_schema::*, message::MessageHeader, time::FrameworkTime};
 
-pub(crate) type Identity = (task::ChannelName, MessageHeader);
+pub(crate) type Identity = (callback::ChannelName, MessageHeader);
 
 pub struct ReplayLog {
     pub(crate) intern_tables: InternTables,
     pub(crate) descriptor: ExecutionDescriptor,
     pub(crate) executions: Vec<ExecutionRecord>,
     pub(crate) payloads: BTreeMap<Identity, Vec<u8>>,
-    pub(crate) logged: HashSet<task::ChannelName>,
+    pub(crate) logged: HashSet<callback::ChannelName>,
 }
 impl ReplayLog {
     pub fn from_reader(reader: &dyn LogFileReader) -> Result<Self, ExactReplayStepError> {

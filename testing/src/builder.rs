@@ -3,6 +3,11 @@ use crate::{
     DEFAULT_TEST_SUBSCRIBER_CAPACITY, DroppedMessages, TestSubscriber, TimeSource,
     UnitTestExecutor, UnitTestExecutorConfig,
 };
+use callback::{Publisher, SubscriberPolicy, message::Message, time::FrameworkTime};
+use callback_graph::{
+    ApplicationBuilder, BuildError, CallbackDefinition, CallbackSchedule, GraphBindings, GraphPlan,
+    GraphStorage,
+};
 use std::{
     any::Any,
     cell::RefCell,
@@ -13,10 +18,6 @@ use std::{
         atomic::{AtomicU8, Ordering},
     },
     time::Duration,
-};
-use task::{Publisher, SubscriberPolicy, message::Message, time::FrameworkTime};
-use task_graph::{
-    ApplicationBuilder, BuildError, CallbackSchedule, GraphBindings, GraphPlan, GraphStorage, Task,
 };
 
 #[cfg(feature = "iceoryx2")]
@@ -82,7 +83,7 @@ pub(crate) type Queue<T> = Arc<Mutex<VecDeque<(FrameworkTime, T)>>>;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CaptureSources {
     #[default]
-    TaskOutputs,
+    CallbackOutputs,
     AllPublishers,
 }
 
@@ -96,7 +97,7 @@ impl<T> TestInput<T> {
     pub fn try_send(&mut self, value: T) -> Result<(), BuildError> {
         self.try_send_at(self.session.time.get(), value)
     }
-    /// Publish when simulated time reaches `at`, before selecting ready tasks.
+    /// Publish when simulated time reaches `at`, before selecting ready callbacks.
     pub fn try_send_at(&mut self, at: FrameworkTime, value: T) -> Result<(), BuildError> {
         let mut queue = self.queue.lock().unwrap();
         self.session.check()?;
@@ -282,7 +283,7 @@ fn output_fixture<T: Send + Sync + 'static>(
                 keep_across_runs: true,
             },
         );
-        if capture_sources == CaptureSources::TaskOutputs {
+        if capture_sources == CaptureSources::CallbackOutputs {
             plan.native::<T>(&channel)?
                 .restrict_subscriber_sources(&key, &sources)?;
         }
@@ -295,18 +296,18 @@ fn output_fixture<T: Send + Sync + 'static>(
     })
 }
 
-/// Plans task endpoints and fixtures before allocating any native arenas.
-/// Generated tasks supply their declarations through `task_graph::Task`.
+/// Plans callback endpoints and fixtures before allocating any native arenas.
+/// Generated callbacks supply their declarations through `callback_graph::CallbackDefinition`.
 pub struct UnitTestExecutorBuilder {
-    tasks: ApplicationBuilder,
+    callbacks: ApplicationBuilder,
     fixtures: Vec<FixtureDeclaration>,
     captures: usize,
     config: UnitTestExecutorConfig,
     session: SessionGuard,
     #[cfg(feature = "iceoryx2")]
-    runtime: Option<Arc<task::iox2::Iox2Runtime>>,
+    runtime: Option<Arc<callback::iox2::Iox2Runtime>>,
     #[cfg(feature = "iceoryx2")]
-    ipc_limits: std::collections::BTreeMap<String, task::iox2::Iox2ChannelConfig>,
+    ipc_limits: std::collections::BTreeMap<String, callback::iox2::Iox2ChannelConfig>,
 }
 impl Default for UnitTestExecutorBuilder {
     fn default() -> Self {
@@ -319,7 +320,7 @@ impl UnitTestExecutorBuilder {
     }
     pub fn with_config(config: UnitTestExecutorConfig) -> Self {
         Self {
-            tasks: ApplicationBuilder::new(),
+            callbacks: ApplicationBuilder::new(),
             fixtures: Vec::new(),
             captures: 0,
             config,
@@ -330,37 +331,42 @@ impl UnitTestExecutorBuilder {
             ipc_limits: Default::default(),
         }
     }
-    /// Register an input-triggered task with an explicit modeled duration.
-    /// The returned task registration configures per-instance input/output
+    /// Register an input-triggered callback with an explicit modeled duration.
+    /// The returned callback registration configures per-instance input/output
     /// channels by callback argument name, before storage planning.
     /// Omitting the duration is a compile error:
     /// ```compile_fail
     /// use testing::UnitTestExecutorBuilder;
-    /// use task_macros::task_callback;
+    /// use callback_macros::callback;
     /// struct Tick;
-    /// #[task_callback]
+    /// #[callback]
     /// impl Tick { fn run(&self) {} }
-    /// UnitTestExecutorBuilder::new().add_task("tick", Tick);
+    /// UnitTestExecutorBuilder::new().add_callback("tick", Tick);
     /// ```
-    pub fn add_task(
+    pub fn add_callback(
         &mut self,
         name: impl Into<String>,
-        task: impl Task + 'static,
+        callback: impl CallbackDefinition + 'static,
         duration: impl Into<ExecutionDuration>,
-    ) -> &mut task_graph::TaskRegistration {
-        self.add_scheduled_task(name, task, duration, CallbackSchedule::input_triggered())
+    ) -> &mut callback_graph::CallbackRegistration {
+        self.add_scheduled_callback(
+            name,
+            callback,
+            duration,
+            CallbackSchedule::input_triggered(),
+        )
     }
     /// Register timing/pool policies. The required duration argument determines
     /// modeled occupancy, overriding any duration on `schedule`.
-    pub fn add_scheduled_task(
+    pub fn add_scheduled_callback(
         &mut self,
         name: impl Into<String>,
-        task: impl Task + 'static,
+        callback: impl CallbackDefinition + 'static,
         duration: impl Into<ExecutionDuration>,
         schedule: CallbackSchedule,
-    ) -> &mut task_graph::TaskRegistration {
-        self.tasks
-            .add_task(name.into(), task, duration.into().apply(schedule))
+    ) -> &mut callback_graph::CallbackRegistration {
+        self.callbacks
+            .add_callback(name.into(), callback, duration.into().apply(schedule))
     }
     pub fn add_test_publisher<T: Send + Sync + 'static>(&mut self, channel: &str) -> TestInput<T> {
         let queue = Arc::new(Mutex::new(VecDeque::new()));
@@ -382,7 +388,7 @@ impl UnitTestExecutorBuilder {
         channel: &str,
         capacity: usize,
     ) -> TestOutput<T> {
-        self.add_test_subscriber_with_sources(channel, capacity, CaptureSources::TaskOutputs)
+        self.add_test_subscriber_with_sources(channel, capacity, CaptureSources::CallbackOutputs)
     }
     pub fn add_test_subscriber_with_sources<T: Send + Sync + 'static>(
         &mut self,
@@ -400,7 +406,7 @@ impl UnitTestExecutorBuilder {
             payload: PhantomData,
         }
     }
-    /// Allocate storage after validating all task/fixture connections.
+    /// Allocate storage after validating all callback/fixture connections.
     pub fn allocate(self) -> UnitTestStorage {
         self.try_allocate().expect("could not allocate unit test")
     }
@@ -417,7 +423,7 @@ impl UnitTestExecutorBuilder {
             }
             plan
         };
-        let mut plan = self.tasks.plan_with(plan)?;
+        let mut plan = self.callbacks.plan_with(plan)?;
         let fixtures = self
             .fixtures
             .into_iter()
@@ -455,7 +461,7 @@ struct Definition {
     fixtures: Vec<FixtureBinding>,
     config: UnitTestExecutorConfig,
 }
-/// Owns test storage and the single-use task/fixture construction state.
+/// Owns test storage and the single-use callback/fixture construction state.
 /// Builds an executor that borrows the storage owner.
 /// Ordinary scope cleanup suffices; retained low-level messages must not outlive
 /// the storage owner.
@@ -465,7 +471,7 @@ pub struct UnitTestStorage {
     session: SessionGuard,
 }
 impl UnitTestStorage {
-    pub fn topology(&self) -> &task_graph::Topology {
+    pub fn topology(&self) -> &callback_graph::Topology {
         self.storage.topology()
     }
     pub fn build(&self) -> UnitTestExecutor<'_> {

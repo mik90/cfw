@@ -16,7 +16,7 @@ rust_library(
     include_default_features = False,
     deps = [
         ":bridge",
-        "//task",
+        "//callback",
         "@crates//:cxx-1.0.205",
         "@crates//:serde_json-1.0.154",
     ],

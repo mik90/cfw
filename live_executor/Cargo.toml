@@ -8,17 +8,17 @@ rust-version = "1.100"
 
 [features]
 default = ["iceoryx2"]
-iceoryx2 = ["task/iceoryx2", "task_graph/iceoryx2", "dep:iceoryx2"]
+iceoryx2 = ["callback/iceoryx2", "callback_graph/iceoryx2", "dep:iceoryx2"]
 
 [dependencies]
-task = { path = "../task", default-features = false }
-task_graph = { path = "../task_graph", default-features = false }
+callback = { path = "../callback", default-features = false }
+callback_graph = { path = "../callback_graph", default-features = false }
 crossbeam = "0.8"
 iceoryx2 = { workspace = true, optional = true }
 
 [dev-dependencies]
-task_macros = { path = "../task_macros" }
-task = { path = "../task", features = ["testing"] }
+callback_macros = { path = "../callback_macros" }
+callback = { path = "../callback", features = ["testing"] }
 
 [dev-dependencies.assert_no_alloc]
 # Only the git release has backtrace support

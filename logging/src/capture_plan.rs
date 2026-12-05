@@ -2,10 +2,10 @@
 //!
 //! ```
 //! use logging::{GraphCapturePlan, CaptureOptions};
-//! use task_graph::GraphPlan;
+//! use callback_graph::GraphPlan;
 //!
 //! let mut plan = GraphPlan::default();
-//! // Register tasks and their channel overrides here.
+//! // Register callbacks and their channel overrides here.
 //! let captures = GraphCapturePlan::declare(
 //!     &mut plan, &CaptureOptions::new(16).exclude("diagnostics"),
 //! )?;
@@ -13,16 +13,16 @@
 //! let bindings = storage.bind()?;
 //! let captures = captures.bind(&bindings)?;
 //! // Pass captures to LogSession; retain storage until execution and logging end.
-//! # Ok::<(), task_graph::BuildError>(())
+//! # Ok::<(), callback_graph::BuildError>(())
 //! ```
 use crate::Capture;
+use callback_graph::{BuildError, GraphBindings, GraphPlan, capture::CapturePlan};
 use std::collections::BTreeSet;
-use task_graph::{BuildError, GraphBindings, GraphPlan, capture::CapturePlan};
 
 #[derive(Clone, Debug)]
 pub struct CaptureOptions {
     pub capacity: usize,
-    pub excluded_channels: BTreeSet<task::ChannelName>,
+    pub excluded_channels: BTreeSet<callback::ChannelName>,
 }
 impl CaptureOptions {
     pub fn new(capacity: usize) -> Self {
@@ -31,8 +31,8 @@ impl CaptureOptions {
             excluded_channels: BTreeSet::new(),
         }
     }
-    /// Exclude a resolved channel name, including any task-instance override.
-    pub fn exclude(mut self, channel: impl Into<task::ChannelName>) -> Self {
+    /// Exclude a resolved channel name, including any callback-instance override.
+    pub fn exclude(mut self, channel: impl Into<callback::ChannelName>) -> Self {
         self.excluded_channels.insert(channel.into());
         self
     }
@@ -40,14 +40,14 @@ impl CaptureOptions {
 
 pub struct GraphCapturePlan(CapturePlan);
 impl GraphCapturePlan {
-    /// Register all tasks first. Each discovered data channel gets one capture.
+    /// Register all callbacks first. Each discovered data channel gets one capture.
     pub fn declare(plan: &mut GraphPlan, options: &CaptureOptions) -> Result<Self, BuildError> {
         Ok(Self(plan.declare_captures(
             options.capacity,
             &options.excluded_channels,
         )?))
     }
-    pub fn channels(&self) -> &[task::ChannelName] {
+    pub fn channels(&self) -> &[callback::ChannelName] {
         self.0.channels()
     }
     pub fn bind<'a>(self, bindings: &GraphBindings<'a>) -> Result<Vec<Capture<'a>>, BuildError> {

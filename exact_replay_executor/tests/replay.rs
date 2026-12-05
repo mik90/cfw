@@ -1,3 +1,6 @@
+use callback::{ChannelPlan, Output, RequiredInput, time::FrameworkTime};
+use callback_graph::GraphBuilder;
+use callback_macros::callback;
 use exact_replay_executor::{
     DivergencePolicy, ExactReplayConfig, ExactReplayExecutor, ExactReplayStepError, OutputCapture,
     ReplayBindings, ReplayInputPlan, ReplayLog,
@@ -8,9 +11,6 @@ use std::{
     io::Write,
     sync::{Arc, Mutex},
 };
-use task::{ChannelPlan, Output, RequiredInput, time::FrameworkTime};
-use task_graph::GraphBuilder;
-use task_macros::task_callback;
 
 fn at(n: i64) -> FrameworkTime {
     FrameworkTime::from_nanos(n)
@@ -18,8 +18,8 @@ fn at(n: i64) -> FrameworkTime {
 
 fn bounded<T: Copy + Default, const N: usize>(
     items: impl IntoIterator<Item = T>,
-) -> task::StaticVec<T, N> {
-    let mut values = task::StaticVec::new();
+) -> callback::StaticVec<T, N> {
+    let mut values = callback::StaticVec::new();
     for item in items {
         assert!(values.push(item));
     }
@@ -37,9 +37,9 @@ impl Write for Bytes {
     }
 }
 struct Value(u64);
-impl task::loggable::Loggable for Value {
+impl callback::loggable::Loggable for Value {
     type Context<'a> = ();
-    fn serialize(&self, writer: &mut dyn Write) -> Result<(), task::loggable::SerializeError> {
+    fn serialize(&self, writer: &mut dyn Write) -> Result<(), callback::loggable::SerializeError> {
         if self.0 == u64::MAX {
             return Err("deliberate codec error".into());
         }
@@ -48,17 +48,17 @@ impl task::loggable::Loggable for Value {
     fn deserialize_with_ctx<'a>(
         bytes: &[u8],
         _: (),
-    ) -> Result<Self, task::loggable::DeserializeError>
+    ) -> Result<Self, callback::loggable::DeserializeError>
     where
         Self: 'a,
     {
         serde_json::from_slice(bytes).map(Self).map_err(Into::into)
     }
 }
-fn source_body<'a>(mode: u8) -> task::testing::FakePublisherBody<'a, Value> {
+fn source_body<'a>(mode: u8) -> callback::testing::FakePublisherBody<'a, Value> {
     let mut next = 1;
     Box::new(move |publisher, context| {
-        let mut names = task::string_interner::CallbackNameInterner::new();
+        let mut names = callback::string_interner::CallbackNameInterner::new();
         assert_eq!(
             context.callback_names.lookup_by_value("source"),
             Some(names.intern("source"))
@@ -70,7 +70,7 @@ fn source_body<'a>(mode: u8) -> task::testing::FakePublisherBody<'a, Value> {
             publisher.set_publisher_index(999);
         }
         if matches!(mode, 6 | 7) {
-            let header = task::message::MessageHeader {
+            let header = callback::message::MessageHeader {
                 published_at: if mode == 6 {
                     at(context.now().to_nanoseconds() + 1)
                 } else {
@@ -95,11 +95,11 @@ fn source_body<'a>(mode: u8) -> task::testing::FakePublisherBody<'a, Value> {
 }
 
 fn source_callback<'a>(
-    bindings: &task::ChannelBindings<'a, Value>,
-    key: &task::PublisherKey<Value>,
+    bindings: &callback::ChannelBindings<'a, Value>,
+    key: &callback::PublisherKey<Value>,
     mode: u8,
-) -> Result<task::testing::FakePublisherCallback<'a, Value>, task::EndpointError> {
-    Ok(task::testing::FakePublisherCallback {
+) -> Result<callback::testing::FakePublisherCallback<'a, Value>, callback::EndpointError> {
+    Ok(callback::testing::FakePublisherCallback {
         publisher: bindings.take_publisher(key)?,
         body: source_body(mode),
         ordinal: 0,
@@ -110,7 +110,7 @@ fn source_callback<'a>(
 struct Transform {
     factor: u64,
 }
-#[task_callback]
+#[callback]
 impl Transform {
     fn run(&self, #[trigger(true)] input: RequiredInput<Value>, output: Output<Value>) {
         output.write(Value(input.0 * self.factor)).send();
@@ -138,9 +138,9 @@ fn recorded(log_source: bool) -> ReplayLog {
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
-            *schedule = task_graph::CallbackSchedule {
+            *schedule = callback_graph::CallbackSchedule {
                 run_on_start: true,
-                ..task_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(10))
+                ..callback_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(10))
                     .with_execution_duration(std::time::Duration::ZERO)
             };
         });
@@ -370,11 +370,11 @@ fn panic_is_terminal_even_in_best_effort_and_stop_is_scope_local_metadata() {
 }
 
 fn log_from(
-    descriptor: task::execution_log_schema::ExecutionDescriptor,
-    records: Vec<task::execution_log_schema::ExecutionRecord>,
+    descriptor: callback::execution_log_schema::ExecutionDescriptor,
+    records: Vec<callback::execution_log_schema::ExecutionRecord>,
     payloads: Vec<(&str, i64, Vec<u8>)>,
 ) -> Result<ReplayLog, ExactReplayStepError> {
-    use task::{execution_log_schema::*, message::MessageHeader};
+    use callback::{execution_log_schema::*, message::MessageHeader};
     let mut tables = InternTables::default();
     for callback in &descriptor.callbacks {
         tables.callbacks.intern(&callback.name);
@@ -414,7 +414,7 @@ fn log_from(
 }
 #[test]
 fn missing_and_ambiguous_payloads_and_failed_records_cannot_claim_exactness() {
-    use task::execution_log_schema::*;
+    use callback::execution_log_schema::*;
     let original = recorded(true);
     let descriptor = original.descriptor_ref().clone();
     assert!(
@@ -426,12 +426,12 @@ fn missing_and_ambiguous_payloads_and_failed_records_cannot_claim_exactness() {
         .is_err()
     );
     let mut record = ExecutionRecord {
-        callback_id: task::string_interner::CallbackId::from_index(1).unwrap(),
+        callback_id: callback::string_interner::CallbackId::from_index(1).unwrap(),
         execution_time: at(0),
         body_duration_ns: 1,
         inputs: bounded([LoggedMessage {
             ordinal: 0,
-            header: task::message::MessageHeader::new(at(0)),
+            header: callback::message::MessageHeader::new(at(0)),
         }]),
         outputs: bounded([]),
         iox2_events: bounded([]),
@@ -474,7 +474,7 @@ fn missing_and_ambiguous_payloads_and_failed_records_cannot_claim_exactness() {
 
 #[test]
 fn invalid_descriptors_bindings_and_ambiguous_publications_fail_construction() {
-    use task::execution_log_schema::*;
+    use callback::execution_log_schema::*;
     let empty = logging::log_file_json::JsonLogFileReader::from_reader(b"".as_slice()).unwrap();
     assert!(matches!(
         ReplayLog::from_reader(&empty),
@@ -514,7 +514,7 @@ fn invalid_descriptors_bindings_and_ambiguous_publications_fail_construction() {
 
     let descriptor = recorded(true).descriptor_ref().clone();
     let record = ExecutionRecord {
-        callback_id: task::string_interner::CallbackId::from_index(0).unwrap(),
+        callback_id: callback::string_interner::CallbackId::from_index(0).unwrap(),
         execution_time: at(0),
         body_duration_ns: 1,
         inputs: bounded([]),
@@ -522,7 +522,7 @@ fn invalid_descriptors_bindings_and_ambiguous_publications_fail_construction() {
         output_iox2_events: bounded([]),
         outputs: bounded([LoggedMessage {
             ordinal: 0,
-            header: task::message::MessageHeader::new(at(0)),
+            header: callback::message::MessageHeader::new(at(0)),
         }]),
         outcome: Outcome::Committed,
         truncated: 0,
@@ -534,7 +534,7 @@ fn invalid_descriptors_bindings_and_ambiguous_publications_fail_construction() {
 
 #[test]
 fn publisher_lookup_and_batch_headers_are_validated_before_execution() {
-    use task::{execution_log_schema::*, message::MessageHeader};
+    use callback::{execution_log_schema::*, message::MessageHeader};
     let descriptor = recorded(true).descriptor_ref().clone();
     for header in [
         MessageHeader {
@@ -550,7 +550,7 @@ fn publisher_lookup_and_batch_headers_are_validated_before_execution() {
         MessageHeader::new(at(1)),
     ] {
         let record = ExecutionRecord {
-            callback_id: task::string_interner::CallbackId::from_index(0).unwrap(),
+            callback_id: callback::string_interner::CallbackId::from_index(0).unwrap(),
             execution_time: at(0),
             body_duration_ns: 0,
             inputs: bounded([]),
@@ -592,7 +592,7 @@ fn incomplete_logs_are_rejected_even_when_the_surviving_trace_is_valid() {
         let mut writer = logging::log_file_json::JsonLogFileWriter::new(bytes.clone());
         writer
             .write_artifact(
-                task::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT,
+                callback::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT,
                 &serde_json::to_vec(recorded(true).descriptor_ref()).unwrap(),
             )
             .unwrap();
@@ -624,7 +624,7 @@ fn incomplete_logs_are_rejected_even_when_the_surviving_trace_is_valid() {
 }
 
 struct TwoInputs;
-#[task_callback]
+#[callback]
 impl TwoInputs {
     fn run(
         &self,
@@ -668,7 +668,7 @@ fn subscribers_on_one_channel_restore_distinct_recorded_snapshots() {
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
-            *schedule = task_graph::CallbackSchedule::on_start()
+            *schedule = callback_graph::CallbackSchedule::on_start()
                 .with_execution_duration(std::time::Duration::ZERO);
         });
         let mut graph = testing::UnitTestExecutor::new_with_graph(
@@ -687,10 +687,10 @@ fn subscribers_on_one_channel_restore_distinct_recorded_snapshots() {
         .with_execution_log(metadata)
         .unwrap();
         logging::ReplaySource::native(shared.take_publisher(&first).unwrap())
-            .inject(task::message::MessageHeader::new(at(0)), b"1")
+            .inject(callback::message::MessageHeader::new(at(0)), b"1")
             .unwrap();
         logging::ReplaySource::native(shared.take_publisher(&second).unwrap())
-            .inject(task::message::MessageHeader::new(at(10)), b"2")
+            .inject(callback::message::MessageHeader::new(at(10)), b"2")
             .unwrap();
         graph.run_until_idle(8).unwrap();
         log.finish().unwrap();
@@ -744,7 +744,7 @@ fn subscribers_on_one_channel_restore_distinct_recorded_snapshots() {
 struct TwoOutputs {
     swapped: bool,
 }
-#[task_callback]
+#[callback]
 impl TwoOutputs {
     fn run(&self, first: Output<u64>, second: Output<u64>) {
         if self.swapped {
@@ -774,7 +774,7 @@ fn outputs_on_one_channel_are_attributed_to_the_actual_publisher() {
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
-            *schedule = task_graph::CallbackSchedule::on_start()
+            *schedule = callback_graph::CallbackSchedule::on_start()
                 .with_execution_duration(std::time::Duration::ZERO);
         });
         let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
@@ -840,29 +840,34 @@ fn outputs_on_one_channel_are_attributed_to_the_actual_publisher() {
 }
 
 struct Forward;
-type SourcePtr<'a> = task::ArenaReaderPtr<'a, task::message::Message<Value>>;
-#[task_callback]
+type SourcePtr<'a> = callback::ArenaReaderPtr<'a, callback::message::Message<Value>>;
+#[callback]
 impl Forward {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: task::Input<'_, 'graph_storage, Value, task::Forwardable>,
+        #[trigger(true)] mut input: callback::Input<
+            '_,
+            'graph_storage,
+            Value,
+            callback::Forwardable,
+        >,
         #[forwards(source = input)] output: Output<
             '_,
             'graph_storage,
-            task::Forwarded<bool, SourcePtr<'graph_storage>>,
+            callback::Forwarded<bool, SourcePtr<'graph_storage>>,
         >,
     ) {
         if let Some(value) = input.pop() {
-            output.write(task::Forwarded::new(true, value)).send();
+            output.write(callback::Forwarded::new(true, value)).send();
         }
     }
 }
 struct Consume;
-#[task_callback]
+#[callback]
 impl Consume {
     fn run(
         &self,
-        #[trigger(true)] input: RequiredInput<task::Forwarded<bool, SourcePtr<'_>>>,
+        #[trigger(true)] input: RequiredInput<callback::Forwarded<bool, SourcePtr<'_>>>,
         output: Output<Value>,
     ) {
         output
@@ -906,11 +911,11 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
                 let log_storage = log_plan.allocate().unwrap();
                 let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
                 graph.configure_schedules(|_, schedule| {
-                    *schedule = task_graph::CallbackSchedule {
+                    *schedule = callback_graph::CallbackSchedule {
                         run_on_start: true,
-                        ..task_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(
-                            10,
-                        ))
+                        ..callback_graph::CallbackSchedule::periodic(
+                            std::time::Duration::from_nanos(10),
+                        )
                         .with_execution_duration(std::time::Duration::ZERO)
                     };
                 });
@@ -976,7 +981,7 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
                     0,
                     hydrate_c
                         .bind_with_decoder(&forward, move |bytes| {
-                            <task::Forwarded<bool,SourcePtr<'_>> as task::loggable::Loggable>::deserialize_with_ctx(bytes,&cache)
+                            <callback::Forwarded<bool,SourcePtr<'_>> as callback::loggable::Loggable>::deserialize_with_ctx(bytes,&cache)
                         })
                         .unwrap(),
                 )

@@ -31,16 +31,16 @@ pub use sorted_log_stream::{LogReadError, OwnedLogEntry, SortedLogStreamReader};
 #[cfg(feature = "testing")]
 pub mod testing;
 
+pub use callback::execution_log_schema::{
+    ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes, ExecutionRecord, Iox2EventRecord,
+};
+#[cfg(feature = "serde")]
+pub use callback_graph::execution_log::ExecutionLogMetadata;
 pub use capture::{Capture, CapturePlan};
 #[cfg(feature = "serde")]
 pub use execution_log::{ExecutionLogOptions, ExecutionLogPlan, ExecutionLogStorage};
 pub use replay_source::{ReplaySource, ReplaySourcePlan};
 pub use session::{LogSession, LogStatus};
-pub use task::execution_log_schema::{
-    ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes, ExecutionRecord, Iox2EventRecord,
-};
-#[cfg(feature = "serde")]
-pub use task_graph::execution_log::ExecutionLogMetadata;
 #[cfg(feature = "testing")]
 pub use testing::InMemoryWriter;
 

@@ -11,7 +11,7 @@
 
 namespace cfw::fizz_buzz {
 
-void SpanProbeTask::run(SpanProbeCxxInputs& inputs,
+void SpanProbeCallback::run(SpanProbeCxxInputs& inputs,
                         SpanProbeCxxOutputs& outputs,
                         const Context& /*context*/) {
     const std::uint64_t count = inputs.count();
@@ -57,8 +57,8 @@ void SpanProbeTask::run(SpanProbeCxxInputs& inputs,
     }
 }
 
-std::unique_ptr<SpanProbeTask> make_span_probe_task() {
-    return std::make_unique<SpanProbeTask>();
+std::unique_ptr<SpanProbeCallback> make_span_probe_callback() {
+    return std::make_unique<SpanProbeCallback>();
 }
 
 } // namespace cfw::fizz_buzz

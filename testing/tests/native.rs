@@ -1,8 +1,8 @@
+use callback::{ChannelPlan, LoanError, Output, RequiredInput, time::FrameworkTime};
+use callback_graph::{CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfigList};
+use callback_macros::callback;
 use simulation_executor::StepError;
 use std::time::Duration;
-use task::{ChannelPlan, LoanError, Output, RequiredInput, time::FrameworkTime};
-use task_graph::{CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfigList};
-use task_macros::task_callback;
 use testing::{UnitTestExecutor, UnitTestExecutorConfig};
 
 fn at(n: i64) -> FrameworkTime {
@@ -10,7 +10,7 @@ fn at(n: i64) -> FrameworkTime {
 }
 
 struct Double;
-#[task_callback]
+#[callback]
 impl Double {
     fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input * 2).send();
@@ -72,7 +72,7 @@ fn fixture_round_trip_timestamps_idle_restart_and_executor_first_drop() {
 }
 
 struct Tick;
-#[task_callback]
+#[callback]
 impl Tick {
     fn run(&self) {}
 }
@@ -161,7 +161,7 @@ fn failed_step_cancels_capture_and_poisons_executor() {
         .with_execution_duration(Duration::ZERO);
     schedule.run_on_start = false;
     graph.add_scheduled_callback("fails", schedule, || {
-        Ok(task::testing::FakePublisherCallback {
+        Ok(callback::testing::FakePublisherCallback {
             publisher: bindings.take_publisher(&callback_key)?,
             body: Box::new(|publisher, _| {
                 publisher.publish(7)?;

@@ -1,29 +1,29 @@
 #![cfg(feature = "iceoryx2")]
-use iceoryx2::prelude::ZeroCopySend;
-use logging::{CaptureOptions, GraphCapturePlan};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use task::{
+use callback::{
     iox2::{Iox2NotifyOutput, Iox2Output},
     loggable::{DeserializeError, Loggable, SerializeError},
     time::FrameworkTime,
 };
-use task_graph::{CallbackSchedule, GraphPlan, TaskRegistration};
-use task_macros::task_callback;
+use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
+use callback_macros::callback;
+use iceoryx2::prelude::ZeroCopySend;
+use logging::{CaptureOptions, GraphCapturePlan};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
 fn automatic_ipc_replay_injects_full_headers_without_notifications() {
+    use callback::iox2::Iox2EventBindings;
     use logging::{GraphReplayPlan, ReplayOptions};
-    use task::iox2::Iox2EventBindings;
     struct NoWake;
-    impl task::wake::Wake for NoWake {
+    impl callback::wake::Wake for NoWake {
         fn wake(&self) {}
         fn readiness_changed(&self) {}
     }
     let (data, event) = names();
     let mut plan = GraphPlan::default();
     let mut registration =
-        TaskRegistration::new("ipc", Source, CallbackSchedule::input_triggered());
+        CallbackRegistration::new("ipc", Source, CallbackSchedule::input_triggered());
     registration
         .output_channel("output", &data)
         .output_channel("notify", &event);
@@ -46,7 +46,7 @@ fn automatic_ipc_replay_injects_full_headers_without_notifications() {
     let registration = listener.take_registration().unwrap();
     let mut sources = replay.bind(&bindings).unwrap();
     let mut captures = captures.bind(&bindings).unwrap();
-    let header = task::message::MessageHeader {
+    let header = callback::message::MessageHeader {
         published_at: FrameworkTime::from_nanos(17),
         publisher_index: 8,
         batch_index: 2,
@@ -81,7 +81,7 @@ impl Loggable for Wire {
     }
 }
 struct Source;
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&self, mut output: Iox2Output<Wire>, notify: Iox2NotifyOutput) {
         output.0 = 42;
@@ -105,7 +105,7 @@ fn ipc_data_is_discovered_and_captured_without_capturing_notifier_endpoints() {
     let (data, event) = names();
     let mut plan = GraphPlan::default();
     let mut registration =
-        TaskRegistration::new("ipc", Source, CallbackSchedule::input_triggered());
+        CallbackRegistration::new("ipc", Source, CallbackSchedule::input_triggered());
     registration
         .output_channel("output", &data)
         .output_channel("notify", &event);
@@ -150,7 +150,7 @@ fn ipc_capture_capacity_is_checked_by_storage_planning_and_exclusions_reserve_no
         plan.ipc_publisher::<Wire>(&data, 1).unwrap();
         plan.set_ipc_service_limits(
             &data,
-            task::iox2::Iox2ChannelConfig {
+            callback::iox2::Iox2ChannelConfig {
                 buffer_capacity: 16,
                 max_borrowed_samples: 32,
                 ..Default::default()

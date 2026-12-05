@@ -1,13 +1,13 @@
+use callback::time::FrameworkTime;
+use callback::{ChannelPlan, Context, Input, Output, RequiredInput};
+use callback_graph::{CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfigList};
+use callback_macros::callback;
 use simulation_executor::{SimulationConfig, SimulationState, StepError};
 use std::sync::{
     Arc, Barrier, Mutex,
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
-use task::time::FrameworkTime;
-use task::{ChannelPlan, Context, Input, Output, RequiredInput};
-use task_graph::{CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfigList};
-use task_macros::task_callback;
 
 type Trace<T> = Arc<Mutex<Vec<T>>>;
 
@@ -45,7 +45,7 @@ fn simulation_requires_an_explicit_execution_duration() {
     let mut graph = GraphBuilder::new();
     graph.add_callback("unspecified", || Ok(|_| Ok(())));
     assert!(matches!(SimulationState::new(graph.build().unwrap()),
-        Err(StepError::Timing { callback, source: task_graph::TimingError::MissingDuration }) if callback == "unspecified"));
+        Err(StepError::Timing { callback, source: callback_graph::TimingError::MissingDuration }) if callback == "unspecified"));
 
     let mut graph = GraphBuilder::new();
     graph.add_scheduled_callback(
@@ -63,7 +63,7 @@ struct OrderedSource {
     released: Arc<AtomicUsize>,
     order: Arc<Mutex<Vec<u64>>>,
 }
-#[task_callback]
+#[callback]
 impl OrderedSource {
     fn run(&self, output: Output<u64>) {
         self.barrier.wait();
@@ -142,7 +142,7 @@ fn parallel_bodies_commit_in_scheduling_order_and_retained_messages_outlive_simu
 }
 
 struct Source;
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&self, output: Output<u64>) {
         output.write(42).send();
@@ -151,7 +151,7 @@ impl Source {
 struct Observe {
     observations: Trace<(FrameworkTime, Option<u64>)>,
 }
-#[task_callback]
+#[callback]
 impl Observe {
     fn run(&self, #[trigger(true)] mut input: Input<u64>, context: &Context) {
         self.observations
@@ -327,7 +327,7 @@ fn periodic_startup_defaults_on_but_can_be_overridden() {
 struct Gated {
     trace: Trace<(FrameworkTime, u64, u64)>,
 }
-#[task_callback]
+#[callback]
 impl Gated {
     fn run(
         &self,

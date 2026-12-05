@@ -35,9 +35,9 @@ fn main() -> Result<(), BuildError> {
     with_replay_graph(args.strings_only, |graph, sources, collected| {
         let reader = logging::SortedLogStreamReader::from_path(&args.log_path, 1024)?;
         let selected = if args.strings_only {
-            test_tasks::FIZZ_BUZZ_STRING_CHANNEL
+            test_callbacks::FIZZ_BUZZ_STRING_CHANNEL
         } else {
-            test_tasks::INTEGER_CHANNEL
+            test_callbacks::INTEGER_CHANNEL
         };
         if !reader
             .channel_names()

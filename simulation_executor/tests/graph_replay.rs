@@ -1,10 +1,10 @@
 #![cfg(feature = "log_simulation")]
+use callback::{InputSpan, Output, message::MessageHeader, time::FrameworkTime};
+use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
+use callback_macros::callback;
 use logging::{CaptureOptions, GraphCapturePlan, GraphReplayPlan, ReplayOptions};
-use task::{InputSpan, Output, message::MessageHeader, time::FrameworkTime};
-use task_graph::{CallbackSchedule, GraphPlan, TaskRegistration};
-use task_macros::task_callback;
 struct Sum;
-#[task_callback]
+#[callback]
 impl Sum {
     fn run(
         &self,
@@ -21,7 +21,7 @@ impl Sum {
 #[test]
 fn automatic_sources_drive_log_simulation_through_overridden_input_names() {
     let mut plan = GraphPlan::default();
-    let mut registration = TaskRegistration::new(
+    let mut registration = CallbackRegistration::new(
         "sum",
         Sum,
         CallbackSchedule::input_triggered().with_execution_duration(std::time::Duration::ZERO),

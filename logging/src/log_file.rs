@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use task::message::MessageHeader;
+use callback::message::MessageHeader;
 
 /// Error type used by all `LogFileWriter` implementations. Anything that can
 /// fail during logging ultimately surfaces as one of these so the writer can
@@ -12,7 +12,7 @@ pub type BoxedLogError = Box<dyn std::error::Error + Send + Sync>;
 /// Object-safe trait for writing log entries to a backing store (file,
 /// in-memory buffer, …). `store_message` returns `BoxedLogError` so any
 /// concrete writer can be wrapped as `Box<dyn LogFileWriter>` and stored
-/// uniformly on the `LogTask`.
+/// uniformly on the `LogCallback`.
 pub trait LogFileWriter: Send {
     fn store_message(
         &mut self,
@@ -36,12 +36,12 @@ pub trait LogFileWriter: Send {
 }
 
 /// A `LogFileWriter` that shares one underlying writer (and therefore one log
-/// file) across multiple `LogTask`s running on different executor threads.
+/// file) across multiple `LogCallback`s running on different executor threads.
 /// The lock is taken per call, so each `store_message` writes a complete
-/// entry atomically with respect to the other tasks — entries from different
-/// tasks can interleave in the file but never tear. Message serialization
+/// entry atomically with respect to the other callbacks — entries from different
+/// callbacks can interleave in the file but never tear. Message serialization
 /// happens in the caller's per-channel scratch buffer *before* the sink call,
-/// so only the actual write is serialized across tasks.
+/// so only the actual write is serialized across callbacks.
 #[derive(Clone)]
 pub struct SharedLogFileWriter {
     inner: Arc<Mutex<Box<dyn LogFileWriter>>>,

@@ -2,13 +2,13 @@ use crate::{
     FrameworkTime, SimulationConfig,
     callback_execution::{BatchExecutionError, BatchFailure, execute_callback_batch},
 };
+use callback::Callback;
+use callback::wake::Wake;
+use callback_graph::{BuiltGraph, CallbackSchedule, GraphMetadata, TimingError};
 use std::collections::BTreeMap;
 use std::num::Saturating;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use task::Callback;
-use task::wake::Wake;
-use task_graph::{BuiltGraph, CallbackSchedule, GraphMetadata, TimingError};
 
 const TRIGGER: u8 = 1;
 const READINESS: u8 = 2;
@@ -78,7 +78,7 @@ enum Action<'graph_storage> {
 }
 
 #[cfg(feature = "iceoryx2")]
-pub(crate) use task::iox2::Iox2EventTarget as EventTarget;
+pub(crate) use callback::iox2::Iox2EventTarget as EventTarget;
 
 /// Borrowed, discrete-event simulation with deterministic batch commits.
 /// A failed step poisons the session: callback state and consumed inputs cannot
@@ -98,7 +98,7 @@ pub struct SimulationState<'graph_storage> {
     actions: BTreeMap<(FrameworkTime, usize), Action<'graph_storage>>,
     action_sequence: usize,
     #[cfg(feature = "iceoryx2")]
-    events: Vec<task::iox2::Iox2EventRegistration<'graph_storage>>,
+    events: Vec<callback::iox2::Iox2EventRegistration<'graph_storage>>,
     #[cfg(feature = "iceoryx2")]
     event_targets: BTreeMap<(String, usize), EventTarget<'graph_storage>>,
 }
@@ -155,7 +155,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 .is_ever_runnable(node.callback.has_triggering_inputs())
             {
                 return Err(StepError::InvalidConfig(
-                    task_graph::GraphBuildError::NeverRuns(node.name).to_string(),
+                    callback_graph::GraphBuildError::NeverRuns(node.name).to_string(),
                 ));
             }
             if !state
@@ -175,11 +175,13 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 let mut registrations = Vec::new();
                 node.callback
                     .take_iox2_events(&mut |registration| registrations.push(registration));
-                let targets =
-                    task::iox2::event_targets(&registrations, node.callback.recording_endpoints())
-                        .map_err(|error| {
-                            StepError::InvalidConfig(format!("callback '{}': {error}", node.name))
-                        })?;
+                let targets = callback::iox2::event_targets(
+                    &registrations,
+                    node.callback.recording_endpoints(),
+                )
+                .map_err(|error| {
+                    StepError::InvalidConfig(format!("callback '{}': {error}", node.name))
+                })?;
                 state.event_targets.extend(
                     targets
                         .into_iter()
@@ -316,7 +318,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             .events
             .iter()
             .filter(|event| event.channel == channel)
-            .map(task::iox2::Iox2EventRegistration::target)
+            .map(callback::iox2::Iox2EventRegistration::target)
             .collect();
         if recipients.is_empty() {
             return Err(StepError::UnknownEventChannel(channel.into()));
@@ -337,12 +339,12 @@ impl<'graph_storage> SimulationState<'graph_storage> {
     >(
         &mut self,
         at: FrameworkTime,
-        publisher: Arc<std::sync::Mutex<task::iox2::Iox2Publisher<T>>>,
+        publisher: Arc<std::sync::Mutex<callback::iox2::Iox2Publisher<T>>>,
         value: T,
     ) -> Result<(), StepError> {
         self.schedule_at(at, move |time| {
             let publisher = publisher.lock().map_err(|e| e.to_string())?;
-            let mut header = task::message::MessageHeader::new(time);
+            let mut header = callback::message::MessageHeader::new(time);
             header.publisher_index = publisher.publisher_index();
             publisher
                 .publish_with_header(header, value)
@@ -387,7 +389,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 event
                     .listener
                     .try_wait(|activation| {
-                        let record = task::iox2::EventRecord {
+                        let record = callback::iox2::EventRecord {
                             event_id: activation.id,
                             count: activation.count,
                         };

@@ -1,27 +1,27 @@
 load("//bazel:rust.bzl", "rust_library")
 load(
-    "//bazel_task_graph:defs.bzl",
+    "//bazel_callback_graph:defs.bzl",
+    "cfw_callback",
     "cfw_channel",
     "cfw_fixed_schedule",
     "cfw_live_application",
     "cfw_pool",
     "cfw_publisher",
     "cfw_subscriber",
-    "cfw_task",
 )
 
 package(default_visibility = ["//visibility:public"])
 
 rust_library(
-    name = "task_impls",
+    name = "callback_impls",
     srcs = ["src/lib.rs"],
     deps = [
         ":consume_api",
         ":forward_api",
         ":produce_api",
+        "//callback",
+        "//callback_graph",
         "//examples/bazel_forwarding/types",
-        "//task",
-        "//task_graph",
     ],
 )
 
@@ -96,41 +96,41 @@ cfw_fixed_schedule(
     execution_duration = "1us",
 )
 
-cfw_task(
+cfw_callback(
     name = "produce",
     publishers = [":produce_output"],
-    rust_type = "task_impls::Produce",
+    rust_type = "callback_impls::Produce",
     schedule = ":producer_periodic",
-    implementation = ":task_impls",
+    implementation = ":callback_impls",
 )
 
-cfw_task(
+cfw_callback(
     name = "forward",
     publishers = [":forward_output"],
-    rust_type = "task_impls::Forward",
+    rust_type = "callback_impls::Forward",
     schedule = ":on_input",
     subscribers = [":forward_input"],
-    implementation = ":task_impls",
+    implementation = ":callback_impls",
 )
 
-cfw_task(
+cfw_callback(
     name = "consume",
     publishers = [":consume_output"],
-    rust_type = "task_impls::Consume",
+    rust_type = "callback_impls::Consume",
     schedule = ":on_input",
     subscribers = [":consume_input"],
-    implementation = ":task_impls",
+    implementation = ":callback_impls",
 )
 
 cfw_pool(
     name = "forwarding_pool",
-    tasks = [
+    callbacks = [
         ":produce",
         ":forward",
         ":consume",
     ],
     threads = 1,
-    deps = [":task_impls"],
+    deps = [":callback_impls"],
 )
 
 cfw_live_application(

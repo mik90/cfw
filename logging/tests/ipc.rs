@@ -1,18 +1,18 @@
 #![cfg(all(feature = "serde", feature = "iceoryx2"))]
-use iceoryx2::prelude::{EventId, ZeroCopySend};
-use logging::{Capture, ExecutionLogOptions, ExecutionLogPlan, ReplaySource};
-use std::time::Duration;
-use task::iox2::{
+use callback::iox2::{
     Iox2ChannelPlan, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output, Iox2Runtime,
 };
-use task::{
+use callback::{
     ChannelPlan, RequiredInput,
     execution_log_schema::{Outcome, Transport},
     message::MessageHeader,
     time::FrameworkTime,
 };
-use task_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
-use task_macros::task_callback;
+use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
+use callback_macros::callback;
+use iceoryx2::prelude::{EventId, ZeroCopySend};
+use logging::{Capture, ExecutionLogOptions, ExecutionLogPlan, ReplaySource};
+use std::time::Duration;
 
 #[repr(C)]
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize, ZeroCopySend)]
@@ -20,7 +20,7 @@ struct Payload {
     value: u64,
 }
 struct Observe;
-#[task_callback]
+#[callback]
 impl Observe {
     fn run(
         &self,
@@ -46,7 +46,7 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
         Iox2ChannelPlan::new(format!("recording_output_{}", std::process::id()), &runtime);
     let mut events =
         Iox2ChannelPlan::<()>::new(format!("recording_events_{}", std::process::id()), &runtime)
-            .with_config(task::iox2::Iox2ChannelConfig {
+            .with_config(callback::iox2::Iox2ChannelConfig {
                 event_id_max_value: 17,
                 ..Default::default()
             });
@@ -126,7 +126,7 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
     assert!(simulation.step().unwrap().executed.is_empty());
     assert_eq!(simulation.step().unwrap().executed, [0]);
     let rows = log_captures[0].drain_to_vec().unwrap();
-    let records: Vec<task::execution_log_schema::ExecutionRecord> = rows
+    let records: Vec<callback::execution_log_schema::ExecutionRecord> = rows
         .iter()
         .map(|(_, body)| serde_json::from_slice(body).unwrap())
         .collect();
@@ -177,7 +177,7 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
     let entry = reader.entry(0).unwrap();
     assert_eq!(
         entry.channel_name,
-        task::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
+        callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
     );
     let activation: logging::Iox2EventRecord =
         serde_json::from_slice(entry.serialized_body).unwrap();
@@ -206,9 +206,9 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
 fn live_readiness_records_arrivals_using_the_injected_clock() {
-    use task::iox2::Iox2EventBindings;
+    use callback::iox2::Iox2EventBindings;
     struct Fixed;
-    impl task::executor::TimeSource for Fixed {
+    impl callback::executor::TimeSource for Fixed {
         fn now(&self) -> FrameworkTime {
             FrameworkTime::from_nanos(100)
         }
@@ -218,7 +218,7 @@ fn live_readiness_records_arrivals_using_the_injected_clock() {
         format!("recording_live_input_{}", std::process::id()),
         &runtime,
     )
-    .with_config(task::iox2::Iox2ChannelConfig {
+    .with_config(callback::iox2::Iox2ChannelConfig {
         event_id_max_value: 9,
         ..Default::default()
     });
@@ -230,7 +230,7 @@ fn live_readiness_records_arrivals_using_the_injected_clock() {
         format!("recording_live_events_{}", std::process::id()),
         &runtime,
     )
-    .with_config(task::iox2::Iox2ChannelConfig {
+    .with_config(callback::iox2::Iox2ChannelConfig {
         event_id_max_value: 17,
         ..Default::default()
     });
@@ -300,13 +300,13 @@ fn live_readiness_records_arrivals_using_the_injected_clock() {
             }
         })
         .unwrap();
-    let records: Vec<task::execution_log_schema::ExecutionRecord> = records
+    let records: Vec<callback::execution_log_schema::ExecutionRecord> = records
         .iter()
         .map(|(_, body)| serde_json::from_slice(body).unwrap())
         .collect();
     assert_eq!(records[0].outcome, Outcome::Committed);
     let rows = log_captures[1].drain_to_vec().unwrap();
-    let arrivals: Vec<task::execution_log_schema::Iox2EventRecord> = rows
+    let arrivals: Vec<callback::execution_log_schema::Iox2EventRecord> = rows
         .iter()
         .map(|(_, body)| serde_json::from_slice(body).unwrap())
         .collect();

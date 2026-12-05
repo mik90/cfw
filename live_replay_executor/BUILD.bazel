@@ -20,10 +20,10 @@ miri_test(
     srcs = glob(["src/**/*.rs"]),
     slow = True,
     deps = [
+        "//callback",
+        "//callback_graph",
         "//live_executor",
         "//logging",
-        "//task",
-        "//task_graph",
     ] + all_crate_deps(
         cargo_only = True,
         normal = True,

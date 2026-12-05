@@ -1,4 +1,11 @@
 #![cfg(feature = "iceoryx2")]
+use callback::iox2::{
+    Iox2ChannelConfig, Iox2ChannelPlan, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output,
+    Iox2Runtime, Iox2SpanInput,
+};
+use callback::{Callback, message::MessageHeader, time::FrameworkTime};
+use callback_graph::GraphBuilder;
+use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, OutputCapture, ReplayBindings, ReplayLog};
 use iceoryx2::prelude::ZeroCopySend;
 use logging::{
@@ -8,13 +15,6 @@ use std::{
     io::Write,
     sync::{Arc, Mutex},
 };
-use task::iox2::{
-    Iox2ChannelConfig, Iox2ChannelPlan, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output,
-    Iox2Runtime, Iox2SpanInput,
-};
-use task::{Callback, message::MessageHeader, time::FrameworkTime};
-use task_graph::GraphBuilder;
-use task_macros::task_callback;
 
 #[derive(Clone, Default)]
 struct Bytes(Arc<Mutex<Vec<u8>>>);
@@ -43,7 +43,7 @@ struct Value {
     value: u64,
 }
 struct Observe;
-#[task_callback]
+#[callback]
 impl Observe {
     fn run(
         &self,
@@ -123,7 +123,7 @@ fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
-            *schedule = task_graph::CallbackSchedule::on_start()
+            *schedule = callback_graph::CallbackSchedule::on_start()
                 .with_execution_duration(std::time::Duration::ZERO);
         });
         let mut graph = testing::UnitTestExecutor::new_with_graph(
@@ -140,10 +140,10 @@ fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local
         writer
             .store_message(&input_name, &input_header(4, 1), b"11")
             .unwrap();
-        let observed = task::execution_log_schema::Iox2EventRecord {
-            callback_id: task::string_interner::CallbackId::from_index(0).unwrap(),
+        let observed = callback::execution_log_schema::Iox2EventRecord {
+            callback_id: callback::string_interner::CallbackId::from_index(0).unwrap(),
             observed_at: at(5),
-            iox2_event: task::execution_log_schema::LoggedIox2Event {
+            iox2_event: callback::execution_log_schema::LoggedIox2Event {
                 ordinal: 2,
                 event_id: 9,
                 count: 5,
@@ -151,7 +151,7 @@ fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local
         };
         writer
             .store_message(
-                task::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL,
+                callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL,
                 &MessageHeader::new(at(5)),
                 &serde_json::to_vec(&observed).unwrap(),
             )
@@ -195,11 +195,11 @@ fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local
     let input = storage.0.bind().unwrap();
     let output = storage
         .1
-        .bind_with_delivery(task::iox2::OutputDelivery::Local)
+        .bind_with_delivery(callback::iox2::OutputDelivery::Local)
         .unwrap();
     let notify = storage
         .2
-        .bind_with_delivery(task::iox2::OutputDelivery::Local)
+        .bind_with_delivery(callback::iox2::OutputDelivery::Local)
         .unwrap();
     let probe = output.take_subscriber(&probe).unwrap();
     let mut endpoints = ReplayBindings::new();

@@ -1,4 +1,10 @@
 #![cfg(feature = "iceoryx2")]
+use callback::{
+    iox2::{Iox2Event, Iox2NotifyOutput, Iox2Output, Iox2SpanInput},
+    time::FrameworkTime,
+};
+use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
+use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use logging::{
     CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LogSession,
@@ -7,12 +13,6 @@ use std::{
     io::Write,
     sync::{Arc, Mutex},
 };
-use task::{
-    iox2::{Iox2Event, Iox2NotifyOutput, Iox2Output, Iox2SpanInput},
-    time::FrameworkTime,
-};
-use task_graph::{CallbackSchedule, GraphPlan, TaskRegistration};
-use task_macros::task_callback;
 #[derive(Clone, Default)]
 struct Bytes(Arc<Mutex<Vec<u8>>>);
 impl Write for Bytes {
@@ -25,7 +25,7 @@ impl Write for Bytes {
     }
 }
 struct Source;
-#[task_callback]
+#[callback]
 impl Source {
     fn run(&self, mut output: Iox2Output<u64>, first: Iox2NotifyOutput, second: Iox2NotifyOutput) {
         *output = 42;
@@ -35,7 +35,7 @@ impl Source {
     }
 }
 struct Sink;
-#[task_callback]
+#[callback]
 impl Sink {
     fn run(
         &self,
@@ -49,18 +49,21 @@ impl Sink {
     }
 }
 fn source(plan: &mut GraphPlan, data: &str, event: &str) {
-    let mut task = TaskRegistration::new("source", Source, CallbackSchedule::input_triggered());
-    task.output_channel("output", data);
-    task.output_channel("first", event)
+    let mut callback =
+        CallbackRegistration::new("source", Source, CallbackSchedule::input_triggered());
+    callback.output_channel("output", data);
+    callback
+        .output_channel("first", event)
         .output_channel("second", event);
-    task.register(plan).unwrap()
+    callback.register(plan).unwrap()
 }
 fn sink(plan: &mut GraphPlan, data: &str, output: &str, event: &str) {
-    let mut task = TaskRegistration::new("sink", Sink, CallbackSchedule::input_triggered());
-    task.input_channel("event", event)
+    let mut callback = CallbackRegistration::new("sink", Sink, CallbackSchedule::input_triggered());
+    callback
+        .input_channel("event", event)
         .input_channel("input", data)
         .output_channel("output", output);
-    task.register(plan).unwrap()
+    callback.register(plan).unwrap()
 }
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
@@ -83,9 +86,9 @@ fn automatic_ipc_hydration_is_endpoint_local_and_preserves_event_ordinals() {
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
-            *schedule = task_graph::CallbackSchedule {
+            *schedule = callback_graph::CallbackSchedule {
                 run_on_start: true,
-                ..task_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(10))
+                ..callback_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(10))
                     .with_execution_duration(std::time::Duration::ZERO)
             };
         });

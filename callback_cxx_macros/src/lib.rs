@@ -1,0 +1,920 @@
+//! C++ callback adapter generation.
+//!
+//! `define_cxx_callback!` consumes a declarative endpoint list, reuses the shared
+//! registration/collection generators from [`callback_macro_common`], and emits:
+//!
+//! - the callback struct holding a C++ object behind [`callback_cxx::SendCallback`]
+//! - lifetime-erased input/output view types (declared by the user bridge as
+//!   `extern "Rust"` opaque types)
+//! - the `callback_graph::CallbackDefinition` adapter that loans inputs/outputs and calls the
+//!   C++ `run` method through the cxx bridge
+//!
+//! The literal `#[cxx::bridge]` module is generated from these declarations by
+//! [`callback_cxx_codegen`] in `build.rs` before cxx compiles the crate, so the
+//! bridge methods and the generated views share one endpoint spec.
+
+use proc_macro::TokenStream;
+use proc_macro2::TokenStream as TokenStream2;
+use quote::{format_ident, quote};
+use syn::{Ident, Result};
+
+use callback_cxx_codegen::CxxCallbackSpec;
+use callback_macro_common::{
+    CallbackSpec, Endpoint, EndpointKind, generate, generate_registration,
+};
+
+/// Declare the bridge-level configuration for C++ callbacks.
+///
+/// This block lives in the same source file as the `define_cxx_callback!`
+/// declarations. It is parsed by `callback_cxx_codegen` in `build.rs` (and by the
+/// Bazel generator) and expands to nothing at compile time. The proc macro
+/// still parses it so malformed config blocks fail during compilation.
+///
+/// ```ignore
+/// define_cxx_bridge! {
+///     namespace: "cfw::fizz_buzz",
+///     headers: ["example/src/callbacks.hpp"],
+///     payloads: {
+///         Vec3: {
+///             namespace: "cfw::messages",
+///             header: "messages/src/lib.rs.h",
+///             rust_path: ::messages::Vec3,
+///         },
+///     },
+/// }
+/// ```
+#[proc_macro]
+pub fn define_cxx_bridge(input: TokenStream) -> TokenStream {
+    let _ = syn::parse_macro_input!(input as callback_cxx_codegen::CxxBridgeSpec);
+    TokenStream::new()
+}
+
+/// Declare a C++-backed callback.
+///
+/// ```ignore
+/// define_cxx_callback! {
+///     bridge: ffi,
+///     name: FizzBuzzCalculator,
+///     cxx_type: FizzBuzzCallback,
+///     factory: make_fizz_buzz_callback,
+///     subscribers: {
+///         integer: RequiredInput<u64> { channel: "integer", trigger: true },
+///     },
+///     publishers: {
+///         fizz_buzz_string: Output<String> { channel: "fizz_buzz_string" },
+///     },
+/// }
+/// ```
+///
+/// Bridge method convention for an endpoint named `foo` with payload `T`
+/// (`run` receives `Pin<&mut CxxCallback>`, `&mut Inputs`, `&mut Outputs`, `&Context`;
+/// inputs are mutable so queue operations can drain prepared messages):
+///
+/// - required input: `unsafe fn foo(self: &FooCxxInputs) -> &T;`
+/// - optional input: `foo_has_value(&self) -> bool`, `foo_len(&self) -> usize`,
+///   `unsafe fn foo_value(&self) -> &T`, `unsafe fn foo_at(&self, usize) -> &T`,
+///   `foo_try_value(&self) -> *const T`, `foo_pop(&mut self) -> bool`,
+///   `foo_clear(&mut self)`
+/// - input span (`InputSpan`, requires `capacity`): the same methods as an
+///   optional input
+/// - default-initialized output (`Output`/`OutputDefault`):
+///   `unsafe fn foo_value(&mut self) -> &mut T`, `foo_send(&mut self)`
+/// - in-place output (`OutputUninit`): `fn foo_uninit(&mut self) -> OutputUninit`
+///   (C++ calls `cfw::OutputUninit::init<T>(...)` to construct, send, or drop
+///   the payload through the owning `cfw::Output<T>` handle)
+/// - span output (`OutputSpan`, requires `capacity`):
+///   `fn foo_span(&mut self) -> SpanHandle`; C++ calls
+///   `span.take_entry_uninit()` or `span.take_entry(value)`, and each returned
+///   `cfw::Output<T>` sends or releases only its own slot
+///
+/// Both input kinds also expose `foo_header(&self) -> MessageHeader`, where the
+/// bridge aliases `type MessageHeader = ::callback_cxx::ffi::MessageHeader`.
+///
+/// The bridge always declares `run` as returning `Result<()>` so cxx catches
+/// C++ exceptions. C++ still implements `run` with no return type. Exceptions
+/// surface as callback panics (`BatchFailure::Panic` to executors, like any
+/// panicking callback) instead of terminating the process.
+#[proc_macro]
+pub fn define_cxx_callback(input: TokenStream) -> TokenStream {
+    let spec = syn::parse_macro_input!(input as CxxCallbackSpec);
+    expand(spec)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
+
+fn expand(spec: CxxCallbackSpec) -> Result<TokenStream2> {
+    let CxxCallbackSpec {
+        bridge,
+        name,
+        cxx_type,
+        factory,
+        subscribers,
+        publishers,
+    } = spec;
+
+    let endpoints = callback_cxx_codegen::callback_endpoints(&subscribers, &publishers)?;
+
+    let declaration = format_ident!("{name}Declaration");
+    let inputs = format_ident!("{name}Inputs");
+    let outputs = format_ident!("{name}Outputs");
+    let view_inputs = format_ident!("{name}CxxInputs");
+    let view_outputs = format_ident!("{name}CxxOutputs");
+
+    let callback = CallbackSpec {
+        item: None,
+        name: name.clone(),
+        self_ty: quote!(#name),
+        endpoints,
+        arguments: Vec::new(),
+    };
+    let endpoints = &callback.endpoints;
+
+    let declaration_tokens = generate::declaration(&callback, &declaration);
+    let registration = generate_registration(&quote!(#name), &declaration, endpoints);
+    let input_collection = generate::collection(endpoints, &inputs, true);
+    let output_collection = generate::collection(endpoints, &outputs, false);
+    let views = view_definitions(&name, &view_inputs, &view_outputs, endpoints);
+    let invocation = invocation(&name, &view_inputs, &view_outputs, endpoints);
+    let binding = generate::binding(&callback, &declaration, &inputs, &outputs, &invocation);
+
+    let callback_struct = quote! {
+        /// C++-backed callback generated by `define_cxx_callback!`.
+        pub struct #name {
+            callback: ::callback_cxx::SendCallback<#bridge::#cxx_type>,
+        }
+
+        impl #name {
+            pub fn new() -> Self {
+                Self {
+                    callback: ::callback_cxx::SendCallback::new(#bridge::#factory()),
+                }
+            }
+        }
+
+        impl ::core::default::Default for #name {
+            fn default() -> Self {
+                Self::new()
+            }
+        }
+    };
+
+    Ok(quote! {
+        #callback_struct
+        #declaration_tokens
+        #registration
+        #input_collection
+        #output_collection
+        #views
+        #binding
+    })
+}
+
+fn view_definitions(
+    callback_ident: &Ident,
+    view_inputs: &Ident,
+    view_outputs: &Ident,
+    endpoints: &[Endpoint],
+) -> TokenStream2 {
+    let input_endpoints: Vec<_> = endpoints.iter().filter(|e| e.is_input()).collect();
+    let output_endpoints: Vec<_> = endpoints.iter().filter(|e| !e.is_input()).collect();
+
+    let input_fields = input_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let payload = &endpoint.payload;
+        match endpoint.kind {
+            EndpointKind::Required => quote!(
+                #name: *const ::callback::RequiredInput<'static, 'static, #payload>
+            ),
+            _ => quote!(#name: *mut ::callback::Input<'static, 'static, #payload>),
+        }
+    });
+    let input_params = input_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let payload = &endpoint.payload;
+        match endpoint.kind {
+            EndpointKind::Required => quote!(#name: &::callback::RequiredInput<'_, '_, #payload>),
+            _ => quote!(#name: &mut ::callback::Input<'_, '_, #payload>),
+        }
+    });
+    let input_inits = input_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let payload = &endpoint.payload;
+        match endpoint.kind {
+            EndpointKind::Required => quote!(
+                #name: #name as *const ::callback::RequiredInput<'_, '_, #payload>
+                    as *const ::callback::RequiredInput<'static, 'static, #payload>
+            ),
+            _ => quote!(
+                #name: #name as *mut ::callback::Input<'_, '_, #payload>
+                    as *mut ::callback::Input<'static, 'static, #payload>
+            ),
+        }
+    });
+    let input_methods = input_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let payload = &endpoint.payload;
+        let header = format_ident!("{name}_header");
+        match endpoint.kind {
+            EndpointKind::Required => quote! {
+                /// # Safety
+                /// The returned reference is only valid for the duration of the C++ `run` call.
+                pub unsafe fn #name(&self) -> &#payload {
+                    // SAFETY: view construction guarantees the endpoint outlives the view,
+                    // which never escapes the C++ `run` call.
+                    unsafe { &*self.#name }.value()
+                }
+
+                pub fn #header(&self) -> ::callback_cxx::ffi::MessageHeader {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    ::callback_cxx::message_header(unsafe { &*self.#name }.header())
+                }
+            },
+            _ => {
+                let has_value = format_ident!("{name}_has_value");
+                let len = format_ident!("{name}_len");
+                let value = format_ident!("{name}_value");
+                let try_value = format_ident!("{name}_try_value");
+                let at = format_ident!("{name}_at");
+                let pop = format_ident!("{name}_pop");
+                let clear = format_ident!("{name}_clear");
+                quote! {
+                    pub fn #has_value(&self) -> bool {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        unsafe { &*self.#name }.value().is_some()
+                    }
+
+                    pub fn #len(&self) -> usize {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        unsafe { &*self.#name }.len()
+                    }
+
+                    /// # Safety
+                    /// The returned reference is only valid for the duration of the C++ `run` call.
+                    pub unsafe fn #value(&self) -> &#payload {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        unsafe { &*self.#name }
+                            .value()
+                            .expect("input value accessed while empty")
+                    }
+
+                    /// Returns null when the input queue is empty. The pointer is only
+                    /// valid for the duration of the C++ `run` call.
+                    pub fn #try_value(&self) -> *const #payload {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        unsafe { &*self.#name }
+                            .value()
+                            .map_or(::core::ptr::null(), |value| value as *const #payload)
+                    }
+
+                    /// # Safety
+                    /// The returned reference is only valid for the duration of the C++ `run` call.
+                    pub unsafe fn #at(&self, index: usize) -> &#payload {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        unsafe { &*self.#name }
+                            .inputs()
+                            .nth(index)
+                            .map(|message| &message.message)
+                            .expect("input index out of range")
+                    }
+
+                    /// Drops the front message and reports whether one existed.
+                    pub fn #pop(&mut self) -> bool {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        unsafe { &mut *self.#name }.pop().is_some()
+                    }
+
+                    /// Drops every queued message.
+                    pub fn #clear(&mut self) {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        let input = unsafe { &mut *self.#name };
+                        while input.pop().is_some() {}
+                    }
+
+                    pub fn #header(&self) -> ::callback_cxx::ffi::MessageHeader {
+                        // SAFETY: view construction guarantees the endpoint outlives the view.
+                        let header = unsafe { &*self.#name }
+                            .header()
+                            .expect("input header accessed while empty");
+                        ::callback_cxx::message_header(header)
+                    }
+                }
+            }
+        }
+    });
+
+    let output_fields = output_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let ty = &endpoint.payload;
+        match endpoint.kind {
+            EndpointKind::Output | EndpointKind::OutputDefault => quote!(
+                #name: *mut ::core::option::Option<
+                    ::callback::OutputDefault<'static, 'static, #ty>
+                >
+            ),
+            EndpointKind::Uninit => quote!(
+                #name: *mut ::core::option::Option<
+                    ::callback::Output<'static, 'static, #ty>
+                >
+            ),
+            EndpointKind::OutputSpan => {
+                let slot = span_slot_ident(callback_ident, endpoint);
+                let entries = span_entries_ident(endpoint);
+                quote!(
+                    #name: *mut ::callback::OutputSpan<'static, 'static, #ty>,
+                    #entries: ::std::vec::Vec<#slot>
+                )
+            }
+            _ => quote!(),
+        }
+    });
+    let output_params = output_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let ty = &endpoint.payload;
+        match endpoint.kind {
+            EndpointKind::Output | EndpointKind::OutputDefault => quote!(
+                #name: &mut ::core::option::Option<::callback::OutputDefault<'_, '_, #ty>>
+            ),
+            EndpointKind::Uninit => quote!(
+                #name: &mut ::core::option::Option<::callback::Output<'_, '_, #ty>>
+            ),
+            EndpointKind::OutputSpan => quote!(
+                #name: &mut ::callback::OutputSpan<'_, '_, #ty>
+            ),
+            _ => quote!(),
+        }
+    });
+    let output_inits = output_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let ty = &endpoint.payload;
+        match endpoint.kind {
+            EndpointKind::Output | EndpointKind::OutputDefault => quote!(
+                #name: #name as *mut ::core::option::Option<
+                    ::callback::OutputDefault<'_, '_, #ty>
+                > as *mut ::core::option::Option<
+                    ::callback::OutputDefault<'static, 'static, #ty>
+                >
+            ),
+            EndpointKind::Uninit => quote!(
+                #name: #name as *mut ::core::option::Option<
+                    ::callback::Output<'_, '_, #ty>
+                > as *mut ::core::option::Option<
+                    ::callback::Output<'static, 'static, #ty>
+                >
+            ),
+            EndpointKind::OutputSpan => {
+                let entries = span_entries_ident(endpoint);
+                quote!(
+                    #name: #name as *mut ::callback::OutputSpan<'_, '_, #ty>
+                        as *mut ::callback::OutputSpan<'static, 'static, #ty>,
+                    #entries: ::std::vec::Vec::new()
+                )
+            }
+            _ => quote!(),
+        }
+    });
+    let output_methods = output_endpoints.iter().map(|endpoint| {
+        let name = &endpoint.name;
+        let ty = &endpoint.payload;
+        match endpoint.kind {
+            EndpointKind::Output | EndpointKind::OutputDefault => {
+                let value = format_ident!("{name}_value");
+                let send = format_ident!("{name}_send");
+                quote! {
+                    /// # Safety
+                    /// The returned reference is only valid until the next `#send` call and
+                    /// must not escape the C++ `run` call.
+                    pub unsafe fn #value(&mut self) -> &mut #ty {
+                        // SAFETY: view construction guarantees the slot outlives the view;
+                        // the `&mut self` borrow makes access exclusive for its duration.
+                        let slot = unsafe { &mut *self.#name };
+                        slot.as_mut()
+                            .expect("output value accessed after send")
+                            .value_mut()
+                    }
+
+                    pub fn #send(&mut self) {
+                        // SAFETY: view construction guarantees the slot outlives the view;
+                        // the `&mut self` borrow makes access exclusive for its duration.
+                        if let ::core::option::Option::Some(output) =
+                            unsafe { &mut *self.#name }.take()
+                        {
+                            output.send();
+                        }
+                    }
+                }
+            }
+            EndpointKind::Uninit => {
+                let uninit = format_ident!("{name}_uninit");
+                let (send_thunk, discard_thunk) = uninit_thunk_idents(callback_ident, endpoint);
+                quote! {
+                    /// Returns a descriptor for in-place construction. Feed it to
+                    /// `cfw::OutputUninit::init<T>(...)` in C++ to get an owning
+                    /// output handle. Null payload means no slot was available.
+                    pub fn #uninit(&mut self) -> ::callback_cxx::OutputUninit {
+                        // SAFETY: view construction guarantees the slot outlives the view;
+                        // the `&mut self` borrow makes access exclusive for its duration.
+                        let slot = unsafe { &mut *self.#name };
+                        let payload = slot.as_mut().map_or(
+                            ::core::ptr::null_mut(),
+                            |output| {
+                                output.payload_uninit().as_mut_ptr()
+                                    as *mut ::core::ffi::c_void
+                            },
+                        );
+                        ::callback_cxx::OutputUninit {
+                            payload,
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            send: #send_thunk,
+                            discard: #discard_thunk,
+                            index: 0,
+                        }
+                    }
+                }
+            }
+            EndpointKind::OutputSpan => {
+                let slot = span_slot_ident(callback_ident, endpoint);
+                let entries = span_entries_ident(endpoint);
+                let span = format_ident!("{name}_span");
+                let take_entry_uninit_inner = format_ident!("{name}_span_take_entry_uninit_inner");
+                let take_entry_inner = format_ident!("{name}_span_take_entry_inner");
+                let send_inner = format_ident!("{name}_span_send_inner");
+                let discard_inner = format_ident!("{name}_span_discard_inner");
+                let (take_entry_uninit_thunk, take_entry_thunk, send_thunk, discard_thunk) =
+                    span_thunk_idents(callback_ident, endpoint);
+                quote! {
+                    /// Returns a span proxy. Each take returns an owning handle
+                    /// that sends or releases only its own slot.
+                    pub fn #span(&mut self) -> ::callback_cxx::SpanHandle {
+                        ::callback_cxx::SpanHandle {
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            take_entry_uninit_fn: #take_entry_uninit_thunk,
+                            take_entry_fn: #take_entry_thunk,
+                        }
+                    }
+
+                    fn #take_entry_uninit_inner(&mut self) -> ::callback_cxx::SpanEntryOutcome {
+                        // SAFETY: view construction guarantees the span outlives the view.
+                        let span = unsafe { &*self.#name };
+                        match span.try_take_entry_uninit() {
+                            ::callback::TakeEntry::Taken(mut entry) => {
+                                let payload = entry.payload_uninit().as_mut_ptr()
+                                    as *mut ::core::ffi::c_void;
+                                let index = self.#entries.len();
+                                self.#entries.push(#slot::Uninit(entry));
+                                ::callback_cxx::SpanEntryOutcome {
+                                    output: ::callback_cxx::OutputUninit {
+                                        payload,
+                                        context: self as *mut Self as *mut ::core::ffi::c_void,
+                                        send: #send_thunk,
+                                        discard: #discard_thunk,
+                                        index,
+                                    },
+                                    status: ::callback_cxx::SpanEntryStatus::Taken,
+                                }
+                            }
+                            ::callback::TakeEntry::Full => {
+                                ::callback_cxx::SpanEntryOutcome {
+                                    output: ::callback_cxx::OutputUninit {
+                                        payload: ::core::ptr::null_mut(),
+                                        context: self as *mut Self as *mut ::core::ffi::c_void,
+                                        send: #send_thunk,
+                                        discard: #discard_thunk,
+                                        index: 0,
+                                    },
+                                    status: ::callback_cxx::SpanEntryStatus::Full,
+                                }
+                            }
+                            ::callback::TakeEntry::ArenaExhausted => {
+                                ::callback_cxx::SpanEntryOutcome {
+                                    output: ::callback_cxx::OutputUninit {
+                                        payload: ::core::ptr::null_mut(),
+                                        context: self as *mut Self as *mut ::core::ffi::c_void,
+                                        send: #send_thunk,
+                                        discard: #discard_thunk,
+                                        index: 0,
+                                    },
+                                    status: ::callback_cxx::SpanEntryStatus::ArenaExhausted,
+                                }
+                            }
+                        }
+                    }
+
+                    fn #take_entry_inner(&mut self, value: #ty) -> ::callback_cxx::SpanEntryOutcome {
+                        // SAFETY: view construction guarantees the span outlives the view.
+                        let span = unsafe { &*self.#name };
+                        match span.try_take_entry(value) {
+                            ::callback::TakeEntry::Taken(mut entry) => {
+                                let payload = entry.value_mut() as *mut #ty
+                                    as *mut ::core::ffi::c_void;
+                                let index = self.#entries.len();
+                                self.#entries.push(#slot::Written(entry));
+                                ::callback_cxx::SpanEntryOutcome {
+                                    output: ::callback_cxx::OutputUninit {
+                                        payload,
+                                        context: self as *mut Self as *mut ::core::ffi::c_void,
+                                        send: #send_thunk,
+                                        discard: #discard_thunk,
+                                        index,
+                                    },
+                                    status: ::callback_cxx::SpanEntryStatus::Taken,
+                                }
+                            }
+                            ::callback::TakeEntry::Full => {
+                                ::callback_cxx::SpanEntryOutcome {
+                                    output: ::callback_cxx::OutputUninit {
+                                        payload: ::core::ptr::null_mut(),
+                                        context: self as *mut Self as *mut ::core::ffi::c_void,
+                                        send: #send_thunk,
+                                        discard: #discard_thunk,
+                                        index: 0,
+                                    },
+                                    status: ::callback_cxx::SpanEntryStatus::Full,
+                                }
+                            }
+                            ::callback::TakeEntry::ArenaExhausted => {
+                                ::callback_cxx::SpanEntryOutcome {
+                                    output: ::callback_cxx::OutputUninit {
+                                        payload: ::core::ptr::null_mut(),
+                                        context: self as *mut Self as *mut ::core::ffi::c_void,
+                                        send: #send_thunk,
+                                        discard: #discard_thunk,
+                                        index: 0,
+                                    },
+                                    status: ::callback_cxx::SpanEntryStatus::ArenaExhausted,
+                                }
+                            }
+                        }
+                    }
+
+                    fn #send_inner(&mut self, index: usize) {
+                        let ::core::option::Option::Some(slot) =
+                            self.#entries.get_mut(index)
+                        else {
+                            return;
+                        };
+                        let slot = ::core::mem::replace(slot, #slot::Sent);
+                        match slot {
+                            // SAFETY: C++ initialized the payload in place.
+                            #slot::Uninit(entry) => unsafe { entry.assume_init() }.send(),
+                            #slot::Written(entry) => entry.send(),
+                            #slot::Sent => {}
+                        }
+                    }
+
+                    fn #discard_inner(&mut self, index: usize) {
+                        let ::core::option::Option::Some(slot) =
+                            self.#entries.get_mut(index)
+                        else {
+                            return;
+                        };
+                        let _ = ::core::mem::replace(slot, #slot::Sent);
+                    }
+                }
+            }
+            _ => quote!(),
+        }
+    });
+
+    let uninit_thunks = output_endpoints
+        .iter()
+        .filter(|endpoint| matches!(endpoint.kind, EndpointKind::Uninit))
+        .map(|endpoint| {
+            let name = &endpoint.name;
+            let (send_thunk, discard_thunk) = uninit_thunk_idents(callback_ident, endpoint);
+            quote! {
+                #[allow(non_snake_case)]
+                unsafe extern "C" fn #send_thunk(
+                    context: *mut ::core::ffi::c_void,
+                    _index: usize,
+                ) {
+                    // SAFETY: context is the live view for the duration of `run`.
+                    let view = unsafe { &mut *(context as *mut #view_outputs) };
+                    if let ::core::option::Option::Some(output) =
+                        unsafe { &mut *view.#name }.take()
+                    {
+                        // SAFETY: C++ initialized the payload before sending.
+                        unsafe { output.assume_init() }.send();
+                    }
+                }
+
+                #[allow(non_snake_case)]
+                unsafe extern "C" fn #discard_thunk(
+                    context: *mut ::core::ffi::c_void,
+                    _index: usize,
+                ) {
+                    // SAFETY: context is the live view for the duration of `run`.
+                    let view = unsafe { &mut *(context as *mut #view_outputs) };
+                    let _ = unsafe { &mut *view.#name }.take();
+                }
+            }
+        });
+
+    let span_thunks = output_endpoints
+        .iter()
+        .filter(|endpoint| matches!(endpoint.kind, EndpointKind::OutputSpan))
+        .map(|endpoint| {
+            let name = &endpoint.name;
+            let ty = &endpoint.payload;
+            let take_entry_uninit_inner = format_ident!("{name}_span_take_entry_uninit_inner");
+            let take_entry_inner = format_ident!("{name}_span_take_entry_inner");
+            let send_inner = format_ident!("{name}_span_send_inner");
+            let discard_inner = format_ident!("{name}_span_discard_inner");
+            let (take_entry_uninit_thunk, take_entry_thunk, send_thunk, discard_thunk) =
+                span_thunk_idents(callback_ident, endpoint);
+            quote! {
+                #[allow(non_snake_case)]
+                unsafe extern "C" fn #take_entry_uninit_thunk(
+                    context: *mut ::core::ffi::c_void,
+                ) -> ::callback_cxx::SpanEntryOutcome {
+                    // SAFETY: context is the live view for the duration of `run`.
+                    let view = unsafe { &mut *(context as *mut #view_outputs) };
+                    view.#take_entry_uninit_inner()
+                }
+
+                #[allow(non_snake_case)]
+                unsafe extern "C" fn #take_entry_thunk(
+                    context: *mut ::core::ffi::c_void,
+                    value: *mut ::core::ffi::c_void,
+                ) -> ::callback_cxx::SpanEntryOutcome {
+                    // SAFETY: C++ always passes a live, moved-in payload pointer.
+                    let value = unsafe { value.cast::<#ty>().read() };
+                    // SAFETY: context is the live view for the duration of `run`.
+                    let view = unsafe { &mut *(context as *mut #view_outputs) };
+                    view.#take_entry_inner(value)
+                }
+
+                #[allow(non_snake_case)]
+                unsafe extern "C" fn #send_thunk(
+                    context: *mut ::core::ffi::c_void,
+                    index: usize,
+                ) {
+                    // SAFETY: context is the live view for the duration of `run`.
+                    let view = unsafe { &mut *(context as *mut #view_outputs) };
+                    view.#send_inner(index);
+                }
+
+                #[allow(non_snake_case)]
+                unsafe extern "C" fn #discard_thunk(
+                    context: *mut ::core::ffi::c_void,
+                    index: usize,
+                ) {
+                    // SAFETY: context is the live view for the duration of `run`.
+                    let view = unsafe { &mut *(context as *mut #view_outputs) };
+                    view.#discard_inner(index);
+                }
+            }
+        });
+
+    let span_slots = output_endpoints
+        .iter()
+        .filter(|endpoint| matches!(endpoint.kind, EndpointKind::OutputSpan))
+        .map(|endpoint| {
+            let slot = span_slot_ident(callback_ident, endpoint);
+            let ty = &endpoint.payload;
+            quote! {
+                #[doc(hidden)]
+                enum #slot {
+                    Uninit(::callback::OutputSpanEntryUninit<'static, 'static, 'static, #ty>),
+                    Written(::callback::OutputSpanEntry<'static, 'static, 'static, #ty>),
+                    Sent,
+                }
+            }
+        });
+
+    quote! {
+        #(#uninit_thunks)*
+        #(#span_thunks)*
+        #(#span_slots)*
+
+        #[doc(hidden)]
+        pub struct #view_inputs {
+            #(#input_fields,)*
+        }
+
+        impl #view_inputs {
+            #[doc(hidden)]
+            pub fn new(#(#input_params),*) -> Self {
+                Self { #(#input_inits,)* }
+            }
+
+            #(#input_methods)*
+        }
+
+        #[doc(hidden)]
+        pub struct #view_outputs {
+            #(#output_fields,)*
+        }
+
+        impl #view_outputs {
+            #[doc(hidden)]
+            pub fn new(#(#output_params),*) -> Self {
+                Self { #(#output_inits,)* }
+            }
+
+            #(#output_methods)*
+        }
+    }
+}
+
+fn uninit_thunk_idents(callback_ident: &Ident, endpoint: &Endpoint) -> (Ident, Ident) {
+    let name = &endpoint.name;
+    (
+        format_ident!("__cfw_{callback_ident}_{name}_uninit_send"),
+        format_ident!("__cfw_{callback_ident}_{name}_uninit_discard"),
+    )
+}
+
+fn span_thunk_idents(callback_ident: &Ident, endpoint: &Endpoint) -> (Ident, Ident, Ident, Ident) {
+    let name = &endpoint.name;
+    (
+        format_ident!("__cfw_{callback_ident}_{name}_span_take_entry_uninit"),
+        format_ident!("__cfw_{callback_ident}_{name}_span_take_entry"),
+        format_ident!("__cfw_{callback_ident}_{name}_span_send"),
+        format_ident!("__cfw_{callback_ident}_{name}_span_discard"),
+    )
+}
+
+fn span_slot_ident(callback_ident: &Ident, endpoint: &Endpoint) -> Ident {
+    let name = &endpoint.name;
+    format_ident!("{callback_ident}{name}SpanSlot")
+}
+
+fn span_entries_ident(endpoint: &Endpoint) -> Ident {
+    let name = &endpoint.name;
+    format_ident!("{name}_entries")
+}
+
+fn invocation(
+    name: &Ident,
+    view_inputs: &Ident,
+    view_outputs: &Ident,
+    endpoints: &[Endpoint],
+) -> TokenStream2 {
+    let mut prelude = Vec::new();
+    let mut input_args = Vec::new();
+    let mut output_args = Vec::new();
+    for endpoint in endpoints {
+        let endpoint_name = &endpoint.name;
+        if endpoint.is_input() {
+            match endpoint.kind {
+                EndpointKind::Required => {
+                    prelude.push(quote!(
+                        let #endpoint_name = ::callback::RequiredInput::new(&__cfw_inputs.#endpoint_name.0);
+                    ));
+                    input_args.push(quote!(&#endpoint_name));
+                }
+                _ => {
+                    prelude.push(quote!(
+                        let mut #endpoint_name = __cfw_inputs.#endpoint_name.input_readonly();
+                    ));
+                    input_args.push(quote!(&mut #endpoint_name));
+                }
+            }
+        } else {
+            match endpoint.kind {
+                EndpointKind::Output | EndpointKind::OutputDefault => {
+                    let slot = format_ident!("{endpoint_name}_slot");
+                    prelude.push(quote! {
+                        let mut #slot = ::core::option::Option::Some(
+                            __cfw_outputs.#endpoint_name.loan(::core::default::Default::default())?
+                        );
+                    });
+                    output_args.push(quote!(&mut #slot));
+                }
+                EndpointKind::Uninit => {
+                    let slot = format_ident!("{endpoint_name}_slot");
+                    prelude.push(quote! {
+                        let mut #slot = ::core::option::Option::Some(
+                            __cfw_outputs.#endpoint_name.loan_uninit()?
+                        );
+                    });
+                    output_args.push(quote!(&mut #slot));
+                }
+                EndpointKind::OutputSpan => {
+                    // The span is declared before the view, so the view's entries
+                    // (which borrow it) drop first on both normal and unwinding exits.
+                    prelude.push(quote! {
+                        let mut #endpoint_name = __cfw_outputs.#endpoint_name.span();
+                    });
+                    output_args.push(quote!(&mut #endpoint_name));
+                }
+                _ => {}
+            }
+        }
+    }
+    let call = quote! {
+        if let ::core::result::Result::Err(error) = __cfw_user
+            .callback
+            .pin_mut()
+            .run(&mut __cfw_cxx_inputs, &mut __cfw_cxx_outputs, &__cfw_cxx_context)
+        {
+            ::std::panic!("{} failed: {error}", ::core::stringify!(#name));
+        }
+    };
+    quote! {
+        #(#prelude)*
+        let mut __cfw_cxx_inputs = #view_inputs::new(#(#input_args),*);
+        let mut __cfw_cxx_outputs = #view_outputs::new(#(#output_args),*);
+        let __cfw_cxx_context = ::callback_cxx::context(__cfw_context);
+        #call
+        ::core::result::Result::Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn expand_source(source: &str) -> Result<TokenStream2> {
+        expand(syn::parse_str::<CxxCallbackSpec>(source)?)
+    }
+
+    #[test]
+    fn generates_documented_view_conventions() {
+        let tokens = expand_source(
+            r#"
+            bridge: ffi,
+            name: Probe,
+            cxx_type: ProbeCallback,
+            factory: make_probe_callback,
+            subscribers: {
+                integer: RequiredInput<u64> { channel: "integer", trigger: true },
+                gain: OptionalInput<f64> { channel: "gain", capacity: 4 },
+                span_in: InputSpan<u64> { channel: "span_in", capacity: 4 },
+            },
+            publishers: {
+                report: Output<String> { channel: "report" },
+                raw: OutputUninit<String> { channel: "raw" },
+                numbers: OutputSpan<u64> { channel: "numbers", capacity: 4 },
+            },
+            "#,
+        )
+        .unwrap()
+        .to_string();
+        for expected in [
+            "pub unsafe fn integer",
+            "pub fn integer_header",
+            "pub fn gain_has_value",
+            "pub fn gain_len",
+            "pub unsafe fn gain_value",
+            "pub fn gain_try_value",
+            "pub unsafe fn gain_at",
+            "pub fn gain_pop",
+            "pub fn gain_clear",
+            "pub fn gain_header",
+            "pub unsafe fn report_value",
+            "pub fn report_send",
+            "pub fn raw_uninit",
+            "pub fn numbers_span",
+            "ProbenumbersSpanSlot",
+        ] {
+            assert!(
+                tokens.contains(expected),
+                "missing `{expected}` in generated tokens:\n{tokens}"
+            );
+        }
+    }
+
+    #[test]
+    fn run_errors_map_to_panics() {
+        let tokens = expand_source(
+            r#"
+            bridge: ffi,
+            name: Probe,
+            cxx_type: ProbeCallback,
+            factory: make_probe_callback,
+            subscribers: {
+                integer: RequiredInput<u64> { channel: "integer" },
+            },
+            publishers: {},
+            "#,
+        )
+        .unwrap()
+        .to_string();
+        assert!(tokens.contains("panic !"), "{tokens}");
+        assert!(tokens.contains("stringify ! (Probe)"), "{tokens}");
+    }
+
+    #[test]
+    fn rejects_unsupported_endpoints() {
+        for source in [
+            r#"
+            bridge: ffi, name: Probe, cxx_type: T, factory: make,
+            subscribers: {},
+            publishers: { value: OutputSpan<u64> { channel: "out" } },
+            "#,
+            r#"
+            bridge: ffi, name: Probe, cxx_type: T, factory: make,
+            subscribers: {},
+            publishers: { value: Iox2Output<u64> { channel: "out" } },
+            "#,
+            r#"
+            bridge: ffi, name: Probe, cxx_type: T, factory: make,
+            subscribers: { value: RequiredInput<u64, Forwardable> { channel: "in" } },
+            publishers: {},
+            "#,
+        ] {
+            assert!(expand_source(source).is_err(), "{source}");
+        }
+    }
+}

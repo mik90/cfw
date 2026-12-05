@@ -23,11 +23,11 @@ miri_test(
     srcs = ["src/main.rs"],
     slow = True,
     deps = [
+        "//callback",
+        "//callback_graph",
+        "//callback_macros",
         "//live_executor",
         "//logging",
-        "//task",
-        "//task_graph",
-        "//task_macros",
     ] + all_crate_deps(
         cargo_only = True,
         normal = True,

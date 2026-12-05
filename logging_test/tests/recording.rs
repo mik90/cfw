@@ -1,14 +1,14 @@
+use callback::{ChannelPlan, OutputDefault};
+use callback_graph::{CallbackSchedule, GraphBuilder};
+use callback_macros::callback;
 use logging::{
     CapturePlan, ExecutionLogOptions, ExecutionLogPlan, ExecutionRecord, InMemoryWriter, LogSession,
 };
 use simulation_executor::{SimulationConfig, SimulationState};
 use std::time::Duration;
-use task::{ChannelPlan, OutputDefault};
-use task_graph::{CallbackSchedule, GraphBuilder};
-use task_macros::task_callback;
 
 struct Counter(u64);
-#[task_callback]
+#[callback]
 impl Counter {
     fn run(&mut self, mut value: OutputDefault<u64>) {
         *value = self.0;
@@ -78,7 +78,9 @@ fn selected_payloads_and_execution_snapshots_survive_simulation_shutdown() {
         let records: Vec<ExecutionRecord> = data
             .messages()
             .iter()
-            .filter(|m| m.channel().as_str() == task::execution_log_schema::EXECUTION_LOG_CHANNEL)
+            .filter(|m| {
+                m.channel().as_str() == callback::execution_log_schema::EXECUTION_LOG_CHANNEL
+            })
             .map(|m| serde_json::from_slice(m.body()).unwrap())
             .collect();
         assert_eq!(records.len(), 4);
@@ -87,7 +89,7 @@ fn selected_payloads_and_execution_snapshots_survive_simulation_shutdown() {
             assert_eq!(record.outputs.len(), 1);
             assert_eq!(
                 record.outcome,
-                task::execution_log_schema::Outcome::Committed
+                callback::execution_log_schema::Outcome::Committed
             );
             if capture_payload {
                 assert_eq!(

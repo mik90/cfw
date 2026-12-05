@@ -1,8 +1,10 @@
+use callback::time::FrameworkTime;
+use callback::{
+    Callback, CallbackNode, ChannelPlan, Context, LoanError, Publisher, execute_callback,
+};
 use simulation_executor::callback_execution::{
     BatchExecutionError, BatchFailure, execute_callback_batch,
 };
-use task::time::FrameworkTime;
-use task::{Callback, CallbackNode, ChannelPlan, Context, LoanError, Publisher, execute_callback};
 
 #[test]
 fn rejected_batch_commit_cancels_outputs_before_single_callback_reuse() {
@@ -47,7 +49,7 @@ fn rejected_batch_commit_cancels_outputs_before_single_callback_reuse() {
 
 #[test]
 fn batch_failure_reports_the_supplied_id_after_skipping_unready_callbacks() {
-    let mut gated = task::testing::FakeCallback {
+    let mut gated = callback::testing::FakeCallback {
         required_inputs_ready: false,
         run_hook: Box::new(|_| panic!("gated body must not run")),
         ..Default::default()

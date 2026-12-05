@@ -2,10 +2,10 @@
 //!
 //! ```no_run
 //! use exact_replay_executor::{ExactReplayPlan, ExactReplayExecutor, ReplayLog};
-//! use task_graph::{GraphPlan, TaskRegistration};
-//! fn replay(tasks: Vec<TaskRegistration>, log: ReplayLog) -> Result<(), Box<dyn std::error::Error>> {
+//! use callback_graph::{GraphPlan, CallbackRegistration};
+//! fn replay(callbacks: Vec<CallbackRegistration>, log: ReplayLog) -> Result<(), Box<dyn std::error::Error>> {
 //!     let mut plan = GraphPlan::default();
-//!     for task in tasks { task.register(&mut plan)?; }
+//!     for callback in callbacks { callback.register(&mut plan)?; }
 //!     let replay = ExactReplayPlan::declare(&mut plan, &log)?;
 //!     let storage = plan.allocate()?;
 //!     let bindings = storage.bind()?;
@@ -19,15 +19,15 @@
 use crate::{
     ExactReplayStepError, OutputCapture, ReplayBindings, ReplayLog, SourceCache, SourceCachePlan,
 };
+use callback::execution_log_schema::{Direction, Transport};
+use callback_graph::{GraphBindings, GraphPlan, capture::OutputBinding, replay::SourceBinding};
 use std::collections::{BTreeMap, BTreeSet};
-use task::execution_log_schema::{Direction, Transport};
-use task_graph::{GraphBindings, GraphPlan, capture::OutputBinding, replay::SourceBinding};
 
 enum EndpointBinding {
     Input(SourceBinding),
     Output {
         binding: OutputBinding,
-        channel: task::ChannelName,
+        channel: callback::ChannelName,
         payload_type: String,
         capacity: usize,
     },
@@ -35,13 +35,13 @@ enum EndpointBinding {
 
 enum Request {
     Input {
-        name: task::CallbackName,
+        name: callback::CallbackName,
         ordinal: usize,
     },
     Output {
-        name: task::CallbackName,
+        name: callback::CallbackName,
         ordinal: usize,
-        channel: task::ChannelName,
+        channel: callback::ChannelName,
         payload_type: String,
         capacity: usize,
     },
@@ -50,19 +50,19 @@ enum Request {
 /// A caller-supplied endpoint binding, omitted from inferred wiring.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ExplicitReplayEndpoint {
-    callback: task::CallbackName,
+    callback: callback::CallbackName,
     output: bool,
     ordinal: usize,
 }
 impl ExplicitReplayEndpoint {
-    pub fn input(callback: impl Into<task::CallbackName>, ordinal: usize) -> Self {
+    pub fn input(callback: impl Into<callback::CallbackName>, ordinal: usize) -> Self {
         Self {
             callback: callback.into(),
             output: false,
             ordinal,
         }
     }
-    pub fn output(callback: impl Into<task::CallbackName>, ordinal: usize) -> Self {
+    pub fn output(callback: impl Into<callback::CallbackName>, ordinal: usize) -> Self {
         Self {
             callback: callback.into(),
             output: true,
@@ -71,11 +71,11 @@ impl ExplicitReplayEndpoint {
     }
 }
 
-/// Validates a recorded task layout and prepares isolated per-endpoint replay wiring.
+/// Validates a recorded callback layout and prepares isolated per-endpoint replay wiring.
 pub struct ExactReplayPlan {
-    endpoints: Vec<(task::CallbackName, usize, EndpointBinding)>,
+    endpoints: Vec<(callback::CallbackName, usize, EndpointBinding)>,
     #[cfg(feature = "iceoryx2")]
-    local_outputs: Vec<(task::ChannelName, usize, bool)>,
+    local_outputs: Vec<(callback::ChannelName, usize, bool)>,
 }
 impl ExactReplayPlan {
     pub fn declare(plan: &mut GraphPlan, log: &ReplayLog) -> Result<Self, ExactReplayStepError> {
@@ -89,9 +89,9 @@ impl ExactReplayPlan {
         endpoints: &std::collections::BTreeSet<ExplicitReplayEndpoint>,
     ) -> Result<Self, ExactReplayStepError> {
         let descriptor = log.descriptor_ref();
-        if plan.task_names().count() != descriptor.callbacks.len() {
+        if plan.callback_names().count() != descriptor.callbacks.len() {
             return Err(ExactReplayStepError::Setup(
-                "replay task count differs from descriptor".into(),
+                "replay callback count differs from descriptor".into(),
             ));
         }
         let mut requests = Vec::new();
@@ -106,7 +106,7 @@ impl ExactReplayPlan {
                 ));
             }
             let actual = plan
-                .task_endpoints(&callback.name)
+                .callback_endpoints(&callback.name)
                 .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
             if actual.len() != callback.endpoints.len() {
                 return Err(ExactReplayStepError::Setup(format!(
@@ -244,7 +244,7 @@ impl ExactReplayPlan {
             local_outputs,
         })
     }
-    /// Bind before task factories consume their endpoints. No publisher indices
+    /// Bind before callback factories consume their endpoints. No publisher indices
     /// are changed; the executor translates them into recorded identity space.
     /// IPC publishers and notifiers, including explicit outputs, use local delivery.
     pub fn bind<'a>(
@@ -258,7 +258,7 @@ impl ExactReplayPlan {
                     &channel,
                     index,
                     notifier,
-                    task::iox2::OutputDelivery::Local,
+                    callback::iox2::OutputDelivery::Local,
                 )
                 .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
         }
@@ -310,12 +310,12 @@ impl ExactReplayPlan {
 /// Typed extension for contextual forwarding graphs: reserve source retention
 /// from distinct full-header identities in the log, including reproduced outputs.
 pub struct GraphSourceCachePlan<T> {
-    channel: task::ChannelName,
+    channel: callback::ChannelName,
     cache: SourceCachePlan<T>,
 }
 impl<T: Send + Sync + 'static> GraphSourceCachePlan<T>
 where
-    for<'ctx> T: task::loggable::Loggable<Context<'ctx> = ()>,
+    for<'ctx> T: callback::loggable::Loggable<Context<'ctx> = ()>,
 {
     /// Install the loader automatically; return the typed cache for contextual decoders.
     pub fn bind<'a>(

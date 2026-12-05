@@ -1,4 +1,7 @@
 #![cfg(all(feature = "serde", feature = "iceoryx2"))]
+use callback::iox2::{Iox2ChannelPlan, Iox2EventBindings, Iox2NotifyOutput, Iox2Runtime};
+use callback::{ChannelPlan, message::MessageHeader, time::FrameworkTime};
+use callback_graph::GraphBuilder;
 use logging::{CapturePlan, FlushTrigger, LogFileWriter, LoggingScope};
 use std::{
     sync::{
@@ -7,9 +10,6 @@ use std::{
     },
     time::Duration,
 };
-use task::iox2::{Iox2ChannelPlan, Iox2EventBindings, Iox2NotifyOutput, Iox2Runtime};
-use task::{ChannelPlan, message::MessageHeader, time::FrameworkTime};
-use task_graph::GraphBuilder;
 
 struct Writer(Arc<AtomicUsize>);
 impl LogFileWriter for Writer {
@@ -60,20 +60,23 @@ fn real_ipc_event_requests_a_flush_without_data_arrival_triggering_it() {
         .unwrap();
     publisher.publish(42).unwrap();
     publisher.flush(FrameworkTime::from_nanos(0));
-    live_executor::LiveExecutor::new(task_graph::ThreadPoolConfig::try_from(1).unwrap(), graph)
-        .unwrap()
-        .run_with(|stop| {
-            assert_eq!(messages.load(Ordering::SeqCst), 0);
-            Iox2NotifyOutput::new(&mut notifier).send();
-            notifier.flush(FrameworkTime::from_nanos(1));
-            let start = std::time::Instant::now();
-            while messages.load(Ordering::SeqCst) == 0 {
-                assert!(start.elapsed() < Duration::from_secs(5));
-                std::thread::yield_now();
-            }
-            stop.request_stop();
-        })
-        .unwrap();
+    live_executor::LiveExecutor::new(
+        callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
+        graph,
+    )
+    .unwrap()
+    .run_with(|stop| {
+        assert_eq!(messages.load(Ordering::SeqCst), 0);
+        Iox2NotifyOutput::new(&mut notifier).send();
+        notifier.flush(FrameworkTime::from_nanos(1));
+        let start = std::time::Instant::now();
+        while messages.load(Ordering::SeqCst) == 0 {
+            assert!(start.elapsed() < Duration::from_secs(5));
+            std::thread::yield_now();
+        }
+        stop.request_stop();
+    })
+    .unwrap();
     logger.finish().unwrap();
     assert_eq!(messages.load(Ordering::SeqCst), 1);
 }

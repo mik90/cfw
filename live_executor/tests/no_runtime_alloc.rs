@@ -1,15 +1,15 @@
 //! Live execution must not allocate once the executor is running.
+use callback::executor::TimeSource;
+use callback::time::FrameworkTime;
+use callback::{ChannelPlan, OutputDefault, RequiredInput};
+use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
+use callback_macros::callback;
 use crossbeam::channel::{self, Receiver, Sender};
 use live_executor::LiveExecutor;
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
-use task::executor::TimeSource;
-use task::time::FrameworkTime;
-use task::{ChannelPlan, OutputDefault, RequiredInput};
-use task_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
-use task_macros::task_callback;
 
 const PERIOD: Duration = Duration::from_millis(1);
 /// A few odd things allocate on first run
@@ -92,7 +92,7 @@ struct Produce {
     published: Sender<()>,
 }
 
-#[task_callback]
+#[callback]
 impl Produce {
     fn run(&mut self, mut output: OutputDefault<u64>) {
         if self.sent == WARMUP + AUDITED {
@@ -109,7 +109,7 @@ struct Consume {
     consumed: Sender<()>,
 }
 
-#[task_callback]
+#[callback]
 impl Consume {
     fn run(&mut self, #[trigger(true)] mut input: RequiredInput<u64>) {
         input.clear();

@@ -1,5 +1,5 @@
+use callback::{ChannelPlan, loggable::Loggable, message::MessageHeader, time::FrameworkTime};
 use logging::{CapturePlan, ReplaySourcePlan};
-use task::{ChannelPlan, loggable::Loggable, message::MessageHeader, time::FrameworkTime};
 
 struct Wire(u64);
 impl Loggable for Wire {
@@ -7,14 +7,14 @@ impl Loggable for Wire {
     fn serialize(
         &self,
         writer: &mut dyn std::io::Write,
-    ) -> Result<(), task::loggable::SerializeError> {
+    ) -> Result<(), callback::loggable::SerializeError> {
         writer.write_all(&self.0.to_le_bytes())?;
         Ok(())
     }
     fn deserialize_with_ctx<'a>(
         bytes: &[u8],
         _: (),
-    ) -> Result<Self, task::loggable::DeserializeError>
+    ) -> Result<Self, callback::loggable::DeserializeError>
     where
         Self: 'a,
     {
@@ -47,7 +47,7 @@ fn custom_codec_and_nonclone_payload_work_without_serde() {
 #[cfg(feature = "serde")]
 #[test]
 fn forwarded_decode_retains_source_arena_without_cloning_payload_or_owning_log() {
-    use task::{
+    use callback::{
         Forwarded,
         loggable::{MessageLog, ReplayMessageLog},
     };
@@ -84,7 +84,10 @@ fn forwarded_decode_retains_source_arena_without_cloning_payload_or_owning_log()
         let log = ReplayMessageLog::new(vec![source.clone()]);
         let mut replay = replay
             .bind_with_decoder(&bindings, move |bytes| {
-                Forwarded::<bool, task::ArenaReaderPtr<'_,task::message::Message<Source>>>::deserialize_with_ctx(bytes, &log)
+                Forwarded::<
+                        bool,
+                        callback::ArenaReaderPtr<'_, callback::message::Message<Source>>,
+                    >::deserialize_with_ctx(bytes, &log)
             })
             .unwrap();
         replay
