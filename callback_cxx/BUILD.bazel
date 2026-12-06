@@ -7,12 +7,26 @@ package(default_visibility = ["//visibility:public"])
 
 cc_library(
     name = "output_headers",
-    hdrs = ["src/output.hpp"],
+    hdrs = [
+        "src/names_decl.hpp",
+        "src/output.hpp",
+    ],
+)
+
+cc_library(
+    name = "names",
+    srcs = ["src/names.cpp"],
+    deps = [
+        ":bridge/include",
+        ":output_headers",
+        "@cxx.rs//:core",
+    ],
 )
 
 rust_cxx_bridge(
     name = "bridge",
     src = "src/lib.rs",
+    deps = [":output_headers"],
 )
 
 rust_library(
@@ -24,6 +38,7 @@ rust_library(
     # Although, we already have "cxx" as a feature so what the heck?
     deps = all_crate_deps(normal = True) + [
         ":bridge",
+        ":names",
     ],
 )
 

@@ -21,6 +21,9 @@ mod input_span {
                 reports.push(message.message.clone());
             });
         });
-        assert_eq!(reports, vec!["4:10:1:3:11:0:0".to_string()]);
+        assert_eq!(
+            reports,
+            vec!["4:10:1:3:11:0:0:probe:input_span_in:0:0".to_string()]
+        );
     }
 }

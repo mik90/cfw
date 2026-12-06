@@ -20,8 +20,7 @@ cxx-build = { workspace = true, optional = true }
 callback_cxx_codegen = { path = "../callback_cxx_codegen", optional = true }
 
 [features]
-# Off by default so default workspace builds need no C++ toolchain.
-default = []
+default = ["cxx"]
 cxx = [
     "dep:cxx",
     "dep:cxx-build",

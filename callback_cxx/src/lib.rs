@@ -15,16 +15,161 @@
 
 use std::pin::Pin;
 
+use callback::{
+    CallbackNameInterner as CallbackNameInternerImpl,
+    ChannelNameInterner as ChannelNameInternerImpl,
+};
+
 mod output;
 pub use output::{OutputUninit, SpanEntryOutcome, SpanEntryStatus, SpanHandle};
 
+/// Borrowed C++ view of the callback-name table.
+///
+/// cxx needs a local type to bridge. This transparent wrapper has the same
+/// layout as the framework interner and is only ever borrowed from [`context`].
+#[repr(transparent)]
+pub struct CallbackNameInterner(CallbackNameInternerImpl);
+
+/// Borrowed C++ view of the channel-name table.
+///
+/// cxx needs a local type to bridge. This transparent wrapper has the same
+/// layout as the framework interner and is only ever borrowed from [`context`].
+#[repr(transparent)]
+pub struct ChannelNameInterner(ChannelNameInternerImpl);
+
+impl CallbackNameInterner {
+    /// Number of interned callback names.
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Looks up a callback name by its interned index.
+    pub fn name(&self, id: u32) -> ffi::NameLookup<'_> {
+        match callback::string_interner::CallbackId::from_index(id as usize)
+            .and_then(|id| self.0.try_lookup_by_id(id))
+        {
+            Some(name) => ffi::NameLookup { found: true, name },
+            None => ffi::NameLookup {
+                found: false,
+                name: "",
+            },
+        }
+    }
+
+    /// Looks up the interned index for a callback name.
+    pub fn id(&self, name: &str) -> ffi::IdLookup {
+        match self.0.lookup_by_value(name) {
+            Some(id) => ffi::IdLookup {
+                found: true,
+                id: id.index() as u32,
+            },
+            None => ffi::IdLookup {
+                found: false,
+                id: 0,
+            },
+        }
+    }
+}
+
+impl ChannelNameInterner {
+    /// Number of interned channel names.
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Looks up a channel name by its interned index.
+    pub fn name(&self, id: u32) -> ffi::NameLookup<'_> {
+        match callback::string_interner::ChannelId::from_index(id as usize)
+            .and_then(|id| self.0.try_lookup_by_id(id))
+        {
+            Some(name) => ffi::NameLookup { found: true, name },
+            None => ffi::NameLookup {
+                found: false,
+                name: "",
+            },
+        }
+    }
+
+    /// Looks up the interned index for a channel name.
+    pub fn id(&self, name: &str) -> ffi::IdLookup {
+        match self.0.lookup_by_value(name) {
+            Some(id) => ffi::IdLookup {
+                found: true,
+                id: id.index() as u32,
+            },
+            None => ffi::IdLookup {
+                found: false,
+                id: 0,
+            },
+        }
+    }
+}
+
+/// Mirror of the pure C++ `cfw::ChannelNameTable` stored in [`ffi::Context`].
+///
+/// The C++ struct adds `std::optional` lookup methods; only the pointer field
+/// crosses the FFI boundary.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ChannelNameTable {
+    interner: *const ChannelNameInterner,
+}
+
+// SAFETY: `ChannelNameTable` is `#[repr(C)]` with a single pointer field,
+// matching the trivial C++ struct declared in `names_decl.hpp`.
+unsafe impl cxx::ExternType for ChannelNameTable {
+    type Id = cxx::type_id!("cfw::ChannelNameTable");
+    type Kind = cxx::kind::Trivial;
+}
+
+/// Mirror of the pure C++ `cfw::CallbackNameTable` stored in [`ffi::Context`].
+///
+/// The C++ struct adds `std::optional` lookup methods; only the pointer field
+/// crosses the FFI boundary.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CallbackNameTable {
+    interner: *const CallbackNameInterner,
+}
+
+// SAFETY: `CallbackNameTable` is `#[repr(C)]` with a single pointer field,
+// matching the trivial C++ struct declared in `names_decl.hpp`.
+unsafe impl cxx::ExternType for CallbackNameTable {
+    type Id = cxx::type_id!("cfw::CallbackNameTable");
+    type Kind = cxx::kind::Trivial;
+}
+
 #[cxx::bridge(namespace = "cfw")]
 pub mod ffi {
-    /// Executor-provided time for one callback invocation, in nanoseconds.
+    /// Result of looking up an interned name by its index.
+    ///
+    /// `name` is a borrowed view into the interner, so C++ receives a
+    /// `rust::Str` without copying or allocating. It is only valid while the
+    /// interner table is alive.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub struct NameLookup<'a> {
+        pub found: bool,
+        pub name: &'a str,
+    }
+
+    /// Result of looking up an interned name's index by value.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IdLookup {
+        pub found: bool,
+        pub id: u32,
+    }
+
+    /// Executor-provided time and interned-name tables for one callback invocation.
+    #[derive(Clone, Copy, Debug, Default)]
     pub struct Context {
         /// Executor time for one callback invocation, in nanoseconds.
         now_nanos: i64,
+        /// Channel-name table for this execution. Only valid during the C++ `run`
+        /// call; do not retain it.
+        channel_names: ChannelNameTable,
+        /// Callback-name table for this execution. Only valid during the C++ `run`
+        /// call; do not retain it.
+        callback_names: CallbackNameTable,
     }
 
     /// Metadata attached to every message as it passes through the pub/sub system.
@@ -37,12 +182,46 @@ pub mod ffi {
         /// Send-order index within this publisher's committed batch.
         batch_index: u32,
     }
+
+    unsafe extern "C++" {
+        include!("callback_cxx/src/names_decl.hpp");
+
+        type ChannelNameTable = crate::ChannelNameTable;
+        type CallbackNameTable = crate::CallbackNameTable;
+    }
+
+    extern "Rust" {
+        type CallbackNameInterner;
+        type ChannelNameInterner;
+
+        fn count(self: &CallbackNameInterner) -> usize;
+        unsafe fn name<'a>(self: &'a CallbackNameInterner, id: u32) -> NameLookup<'a>;
+        fn id(self: &CallbackNameInterner, name: &str) -> IdLookup;
+
+        fn count(self: &ChannelNameInterner) -> usize;
+        unsafe fn name<'a>(self: &'a ChannelNameInterner, id: u32) -> NameLookup<'a>;
+        fn id(self: &ChannelNameInterner, name: &str) -> IdLookup;
+    }
 }
 
 /// Convert the executor context into its C++ view.
 pub fn context(context: &callback::Context<'_>) -> ffi::Context {
+    // `CallbackNameInterner` and `ChannelNameInterner` are
+    // `#[repr(transparent)]` wrappers over the interners borrowed from
+    // `context`, so these pointers are valid for the returned view.
+    let channel_names = ChannelNameTable {
+        interner: context.channel_names() as *const ChannelNameInternerImpl
+            as *const ChannelNameInterner,
+    };
+    let callback_names = CallbackNameTable {
+        interner: context.callback_names() as *const CallbackNameInternerImpl
+            as *const CallbackNameInterner,
+    };
+
     ffi::Context {
         now_nanos: context.now().to_nanoseconds(),
+        channel_names,
+        callback_names,
     }
 }
 
@@ -74,3 +253,43 @@ impl<T: cxx::memory::UniquePtrTarget> SendCallback<T> {
 // SAFETY: see the type-level contract above; `T` is an opaque C++ type whose
 // thread-safety cannot be expressed on the Rust side.
 unsafe impl<T: cxx::memory::UniquePtrTarget> Send for SendCallback<T> {}
+
+#[cfg(test)]
+mod tests {
+    use callback::time::FrameworkTime;
+
+    use super::*;
+
+    #[test]
+    fn context_exposes_interned_names() {
+        let mut channels = callback::ChannelNameInterner::new();
+        let channel_id = channels.intern("input");
+        let mut callbacks = callback::CallbackNameInterner::new();
+        let callback_id = callbacks.intern("probe");
+        let source = callback::Context::new(FrameworkTime::from_nanos(7), &channels, &callbacks);
+        let view = context(&source);
+
+        // SAFETY: `view` borrows tables that outlive this test body.
+        let channel_names = unsafe { &*view.channel_names.interner };
+        // SAFETY: `view` borrows tables that outlive this test body.
+        let callback_names = unsafe { &*view.callback_names.interner };
+
+        assert_eq!(channel_names.count(), 1);
+        let channel = channel_names.name(channel_id.index() as u32);
+        assert!(channel.found);
+        assert_eq!(channel.name, "input");
+        let channel_lookup = channel_names.id("input");
+        assert!(channel_lookup.found);
+        assert_eq!(channel_lookup.id, channel_id.index() as u32);
+        assert!(!channel_names.id("missing").found);
+
+        assert_eq!(callback_names.count(), 1);
+        let callback = callback_names.name(callback_id.index() as u32);
+        assert!(callback.found);
+        assert_eq!(callback.name, "probe");
+        let callback_lookup = callback_names.id("probe");
+        assert!(callback_lookup.found);
+        assert_eq!(callback_lookup.id, callback_id.index() as u32);
+        assert!(!callback_names.name(u32::MAX).found);
+    }
+}

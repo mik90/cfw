@@ -95,6 +95,14 @@ impl<InternType> StringInterner<InternType> {
         id
     }
 
+    pub fn len(&self) -> usize {
+        self.id_to_data.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.id_to_data.is_empty()
+    }
+
     pub fn lookup_by_id(&self, intern_id: InternId<InternType>) -> &str {
         self.id_to_data
             .get(&intern_id)
@@ -166,6 +174,8 @@ mod tests {
         let interned_world = interner.intern("world");
         interner.shrink_to_fit();
 
+        assert_eq!(interner.len(), 2);
+        assert!(!interner.is_empty());
         assert_eq!(interner.lookup_by_id(interned_hello), "hello");
         assert_eq!(interner.lookup_by_id(interned_world), "world");
 
