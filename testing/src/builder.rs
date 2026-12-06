@@ -21,9 +21,9 @@ use std::{
 };
 
 #[cfg(feature = "iceoryx2")]
-mod ipc;
+mod iox2;
 #[cfg(feature = "iceoryx2")]
-pub use ipc::{DEFAULT_IPC_TEST_SUBSCRIBER_CAPACITY, TestNotifier};
+pub use iox2::{DEFAULT_IPC_TEST_SUBSCRIBER_CAPACITY, TestNotifier};
 
 /// Required modeled duration. Zero is supported only when explicitly supplied.
 pub enum ExecutionDuration {
