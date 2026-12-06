@@ -20,7 +20,7 @@ miri *flags:
     export RUSTFLAGS="-D warnings"
     cargo +nightly miri nextest run --all-features "$@"
 
-no-features:
+no-default-features:
     #!/usr/bin/env bash
     set -euo pipefail
     export RUSTFLAGS="-D warnings"
@@ -67,4 +67,5 @@ no-std:
     cargo check -p base -p callback --no-default-features --target thumbv7em-none-eabihf
 
 # Little bit of everything
+#mini-ci: lint bazel-lint test bazel-miri no-std no-default-features
 mini-ci: lint bazel-lint test bazel-miri no-std
