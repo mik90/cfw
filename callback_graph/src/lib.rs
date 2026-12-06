@@ -5,6 +5,8 @@ pub mod capture;
 pub mod endpoints;
 pub mod execution_log;
 pub mod graph;
+#[cfg(feature = "iceoryx2")]
+mod iox2;
 mod plan;
 pub mod pool;
 pub mod replay;

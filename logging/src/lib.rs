@@ -1,5 +1,7 @@
 pub mod capture;
 pub mod capture_plan;
+#[cfg(feature = "iceoryx2")]
+mod iox2;
 pub mod replay_plan;
 pub use capture_plan::{CaptureOptions, GraphCapturePlan};
 pub use replay_plan::{GraphReplayPlan, ReplayOptions};
