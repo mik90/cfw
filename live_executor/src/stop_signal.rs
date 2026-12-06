@@ -1,21 +1,10 @@
+#[cfg(feature = "iceoryx2")]
+pub(crate) use crate::iox2::stop_signal::EventRouter;
 use crate::pool_state::Scheduler;
-#[cfg(feature = "iceoryx2")]
-use callback::CallbackName;
 use crossbeam::channel::Receiver;
-#[cfg(feature = "iceoryx2")]
-use std::collections::BTreeMap;
 use std::sync::Arc;
 #[cfg(feature = "iceoryx2")]
 use std::sync::OnceLock;
-
-/// Event targets borrow callback publishers; the router lives only while the
-/// executor graph storage is alive.
-#[cfg(feature = "iceoryx2")]
-#[derive(Debug)]
-pub(crate) struct EventRouter<'graph_storage> {
-    pub targets:
-        BTreeMap<CallbackName, BTreeMap<usize, callback::iox2::Iox2EventTarget<'graph_storage>>>,
-}
 
 /// Stop and drain controls. `'graph_storage` is the graph lifetime used by event
 /// target observers.
@@ -23,7 +12,7 @@ pub(crate) struct EventRouter<'graph_storage> {
 pub struct StopSignal<'graph_storage> {
     scheduler: Arc<Scheduler>,
     #[cfg(feature = "iceoryx2")]
-    events: Arc<OnceLock<EventRouter<'graph_storage>>>,
+    pub(crate) events: Arc<OnceLock<EventRouter<'graph_storage>>>,
     /// Keeps the graph lifetime in the type when event routing is disabled.
     #[cfg(not(feature = "iceoryx2"))]
     _graph_storage: std::marker::PhantomData<&'graph_storage ()>,
@@ -78,34 +67,6 @@ impl<'graph_storage> StopSignal<'graph_storage> {
                 .stop_rx
                 .recv_timeout(std::time::Duration::from_millis(1));
         }
-    }
-    #[cfg(feature = "iceoryx2")]
-    pub fn inject_event(
-        &self,
-        callback: &str,
-        ordinal: usize,
-        channel: &str,
-        at: callback::time::FrameworkTime,
-        id: usize,
-        count: u64,
-    ) -> Result<(), String> {
-        if self.is_stopped() {
-            return Err("executor is stopped".into());
-        }
-        let target = self
-            .events
-            .get()
-            .and_then(|router| router.targets.get(callback))
-            .and_then(|targets| targets.get(&ordinal))
-            .ok_or_else(|| format!("unknown event recipient '{callback}' subscriber {ordinal}"))?;
-        if target.channel != channel {
-            return Err(format!(
-                "event recipient '{callback}' expects '{}', got '{channel}'",
-                target.channel
-            ));
-        }
-        target.inject(at, iceoryx2::prelude::EventId::new(id), count);
-        Ok(())
     }
     pub fn request_stop(&self) {
         self.scheduler.request_stop();

@@ -1,6 +1,8 @@
 //! Deterministic recorded-execution replay over externally owned graph storage.
 //! Plan isolated hydration publishers before allocation, install per-endpoint captures
 //! before binding callbacks, and step recorded input snapshots in timestamp order.
+#[cfg(feature = "iceoryx2")]
+mod iox2;
 mod output_capture;
 pub mod plan;
 pub mod replay_plan;

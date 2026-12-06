@@ -222,7 +222,13 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
                         .name("cfw_iox2_readiness".into())
                         .spawn_scoped(scope, move || {
                             let _stop_on_exit = StopOnExit(stop);
-                            crate::readiness::run(registrations, shutdown, scheduler, ready, clock)
+                            crate::iox2::readiness::run(
+                                registrations,
+                                shutdown,
+                                scheduler,
+                                ready,
+                                clock,
+                            )
                         })
                 });
                 match spawn {

@@ -1,11 +1,11 @@
 pub mod clock;
 pub mod error;
 pub mod executor;
+#[cfg(feature = "iceoryx2")]
+mod iox2;
 mod periodic;
 mod pool_state;
 mod pool_worker;
-#[cfg(feature = "iceoryx2")]
-mod readiness;
 pub mod stop_signal;
 
 pub use error::{LiveExecutorError, LiveExecutorStartError, ThreadFailure};

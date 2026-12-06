@@ -4,8 +4,6 @@ use callback::{
     loggable::{Loggable, SerializeError},
     message::MessageHeader,
 };
-#[cfg(feature = "iceoryx2")]
-use callback_graph::capture::output::observe_ipc;
 use callback_graph::capture::{OutputSink, output::observe_native};
 use logging::BoxedLogError;
 use std::sync::{Arc, Mutex};
@@ -51,20 +49,6 @@ impl OutputCapture {
             capacity,
         );
         observe_native(publisher, capture.sink());
-        capture
-    }
-
-    #[cfg(feature = "iceoryx2")]
-    pub fn ipc<T>(publisher: &mut callback::iox2::Iox2Publisher<T>, capacity: usize) -> Self
-    where
-        T: Loggable + std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
-    {
-        let capture = Self::new(
-            publisher.channel_name().to_owned(),
-            std::any::type_name::<T>().to_owned(),
-            capacity,
-        );
-        observe_ipc(publisher, capture.sink());
         capture
     }
 
