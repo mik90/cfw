@@ -2,3 +2,4 @@
 - After large changes, run `just` targets from the `justfile` at the repo root. `just mini-ci` will cover most things.
 - Do not focus on backwards compatability or any legacy constraints, we have no users 
 - Focus on human readability for code and comments, pretend that a junior engineer also works on this codebase
+- Avoid dynamic memory allocation after startup in live_executor
