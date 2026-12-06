@@ -136,4 +136,80 @@ mod tests {
         drop(cell);
         assert_eq!(drops.load(Ordering::Relaxed), 2);
     }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn racing_setters_publish_exactly_one_value() {
+        const SETTERS: u64 = 4;
+
+        let cell = OnceLock::new();
+        let barrier = std::sync::Barrier::new(SETTERS as usize);
+
+        let results: Vec<(u64, Result<(), u64>)> = std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..SETTERS)
+                .map(|tag| {
+                    let (cell, barrier) = (&cell, &barrier);
+                    scope.spawn(move || {
+                        barrier.wait();
+                        (tag, cell.set(tag))
+                    })
+                })
+                .collect();
+            handles.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+
+        let winners: Vec<u64> = results
+            .iter()
+            .filter(|(_, result)| result.is_ok())
+            .map(|(tag, _)| *tag)
+            .collect();
+        assert_eq!(winners.len(), 1, "exactly one setter must win");
+        assert_eq!(cell.get(), Some(&winners[0]));
+
+        for (tag, result) in &results {
+            if let Err(returned) = result {
+                assert_eq!(returned, tag, "losers get their own value back");
+            }
+        }
+    }
+
+    #[cfg(feature = "std")]
+    #[test]
+    fn racing_readers_see_none_or_the_full_value() {
+        use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
+
+        // The complement acts as a checksum, so a torn read fails loudly.
+        const TAG: u64 = 0x5EED;
+        const READERS: usize = 3;
+
+        let cell = OnceLock::new();
+        let done = AtomicBool::new(false);
+        let barrier = std::sync::Barrier::new(READERS + 1);
+
+        std::thread::scope(|scope| {
+            for _ in 0..READERS {
+                let (cell, done, barrier) = (&cell, &done, &barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    while !done.load(AtomicOrdering::Relaxed) {
+                        if let Some(&(tag, check)) = cell.get() {
+                            assert_eq!(tag, TAG);
+                            assert_eq!(check, !TAG);
+                        }
+                        // Yield so the writer gets scheduled under Miri too.
+                        std::thread::yield_now();
+                    }
+                });
+            }
+
+            let (cell, done, barrier) = (&cell, &done, &barrier);
+            scope.spawn(move || {
+                barrier.wait();
+                cell.set((TAG, !TAG)).unwrap();
+                done.store(true, AtomicOrdering::Relaxed);
+            });
+        });
+
+        assert_eq!(cell.get(), Some(&(TAG, !TAG)));
+    }
 }
