@@ -24,7 +24,11 @@ no-default-features:
     #!/usr/bin/env bash
     set -euo pipefail
     export RUSTFLAGS="-D warnings"
-    cargo check --no-default-features --all
+    # Check packages one at a time. A workspace-wide check unifies features
+    # across siblings, which can silently re-enable the defaults we're testing without.
+    for package in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+        cargo check --quiet --no-default-features -p "$package"
+    done
 
 coverage *flags:
     #!/usr/bin/env bash
@@ -67,5 +71,4 @@ no-std:
     cargo check -p base -p callback --no-default-features --target thumbv7em-none-eabihf
 
 # Little bit of everything
-#mini-ci: lint bazel-lint test bazel-miri no-std no-default-features
-mini-ci: lint bazel-lint test bazel-miri no-std
+mini-ci: lint bazel-lint test bazel-miri no-std no-default-features

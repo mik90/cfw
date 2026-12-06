@@ -9,7 +9,7 @@ iceoryx2 = ["callback/iceoryx2", "dep:iceoryx2"]
 serde = ["callback/serde"]
 
 [dependencies]
-callback = { path = "../callback", default-features = false }
+callback = { path = "../callback", default-features = false, features = ["std"] }
 iceoryx2 = { workspace = true, optional = true }
 
 [dev-dependencies]

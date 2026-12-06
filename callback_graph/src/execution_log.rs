@@ -10,10 +10,11 @@ use callback::{
         ExecutionLogModes, ExecutionRecord, InternTables, Iox2EventRecord, LoggedIox2Event,
         LoggedMessage, MAX_RECORDED_EVENTS, MAX_RECORDED_MESSAGES, Outcome, Transport,
     },
-    iox2::EventObserver,
     message::MessageHeader,
     time::FrameworkTime,
 };
+#[cfg(feature = "iceoryx2")]
+use callback::iox2::EventObserver;
 use std::{
     collections::BTreeMap,
     sync::{
