@@ -3,6 +3,8 @@
 //! Each recorded callback owns a publisher. `LogSession` consumes the matching
 //! captures; there is no shared recorder queue or cross-thread drain.
 use crate::BuiltGraph;
+#[cfg(feature = "iceoryx2")]
+use callback::iox2::EventObserver;
 use callback::{
     Callback, CallbackName, Context, LoanError, Publisher,
     execution_log_schema::{
@@ -13,8 +15,6 @@ use callback::{
     message::MessageHeader,
     time::FrameworkTime,
 };
-#[cfg(feature = "iceoryx2")]
-use callback::iox2::EventObserver;
 use std::{
     collections::BTreeMap,
     sync::{

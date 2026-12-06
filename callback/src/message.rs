@@ -1,7 +1,5 @@
 use crate::time::FrameworkTime;
 #[cfg(feature = "iceoryx2")]
-use core::fmt::Debug;
-#[cfg(feature = "iceoryx2")]
 use iceoryx2::prelude::ZeroCopySend;
 
 /// Metadata attached to every message as it passes through the pub/sub system.
@@ -49,15 +47,6 @@ pub struct Message<T> {
     pub message: T,
 }
 
-#[cfg(feature = "iceoryx2")]
-// SAFETY: `Message<T>` is `#[repr(C)]` under this feature; its only fields are
-// `MessageHeader` (`repr(C)`, `ZeroCopySend`) and `T` (`ZeroCopySend` via the
-// bound), so the layout is uniform and self-contained exactly when `T` is.
-unsafe impl<T: iceoryx2::prelude::ZeroCopySend + Debug> iceoryx2::prelude::ZeroCopySend
-    for Message<T>
-{
-}
-
 impl<T: Clone> Clone for Message<T> {
     fn clone(&self) -> Self {
         Self {
@@ -74,35 +63,5 @@ impl<T: Default> Default for Message<T> {
             header: MessageHeader::default(),
             message: T::default(),
         }
-    }
-}
-
-#[cfg(all(test, feature = "iceoryx2"))]
-mod iox2_layout_tests {
-    use super::*;
-    use core::mem::{align_of, offset_of, size_of};
-
-    #[repr(C)]
-    #[repr(align(16))]
-    #[derive(Debug, iceoryx2::prelude::ZeroCopySend)]
-    struct Align16 {
-        data: [u8; 16],
-    }
-
-    fn assert_zero_copy<T: iceoryx2::prelude::ZeroCopySend>() {}
-
-    #[test]
-    fn wire_layout_is_stable() {
-        assert_eq!(size_of::<FrameworkTime>(), 8);
-        assert_eq!(align_of::<FrameworkTime>(), 8);
-        assert_eq!(size_of::<MessageHeader>(), 16);
-        assert_eq!(offset_of!(MessageHeader, published_at), 0);
-        assert_eq!(offset_of!(MessageHeader, publisher_index), 8);
-        assert_eq!(offset_of!(MessageHeader, batch_index), 12);
-        assert_eq!(offset_of!(Message<u64>, message), 16);
-        assert_eq!(size_of::<Message<u64>>(), 24);
-        assert_eq!(offset_of!(Message<Align16>, message), 16);
-        assert_eq!(size_of::<Message<Align16>>(), 32);
-        assert_zero_copy::<Message<Align16>>();
     }
 }
