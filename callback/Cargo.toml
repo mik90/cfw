@@ -11,6 +11,7 @@ std = ["base/std", "dep:libc"]
 testing = ["std"]
 serde = ["std", "dep:serde", "dep:serde_json", "base/serde"]
 iceoryx2 = ["std", "dep:iceoryx2"]
+pinned-init = ["dep:pinned-init"]
 
 [dependencies]
 base = { path = "../base", default-features = false }
@@ -18,6 +19,7 @@ libc = { version = "0.2.186", optional = true } # Used for retrieving time from 
 serde = { workspace = true, optional = true }      # Allows serde loggability for callback types
 serde_json = { workspace = true, optional = true } # Default backend for loggability
 iceoryx2 = { workspace = true, optional = true }   # Optional iceoryx2 integration
+pinned-init = { workspace = true, optional = true } # Optional in-place initialization support
 
 
 [dev-dependencies]

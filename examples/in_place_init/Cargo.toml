@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-#pin-init = "0.2.0"
-callback = { path = "../../callback", default-features = false }
-callback_graph = { path = "../../callback_graph", default-features = false }
+pinned-init.workspace = true
+callback = { path = "../../callback", features = ["pinned-init"] }
+callback_graph = { path = "../../callback_graph" }
 callback_macros = { path = "../../callback_macros" }
 
 [dev-dependencies]

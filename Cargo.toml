@@ -52,6 +52,8 @@ dead_code = "allow" # Not ideal, but im iterating a lot and this is getting chat
 [workspace.dependencies]
 # Optional serde integration, just a default serialization setup
 serde = { version = "1.0.228", features = ["derive"] }
+# Optional in-place initialization support, core traits only
+pinned-init = { version = "0.0.10", default-features = false }
 serde_json = "1.0.150"
 # Optional iceoryx2 integration
 iceoryx2 =  "0.10"

@@ -49,6 +49,66 @@ impl<'output, 'graph_storage, T> Output<'output, 'graph_storage, T> {
     }
 }
 
+#[cfg(feature = "pinned-init")]
+impl<'output, 'graph_storage, T> Output<'output, 'graph_storage, T> {
+    /// Initializes the payload in place with an infallible [`pinned_init::Init`].
+    ///
+    /// This is the ergonomic path for initializers built with `init!`:
+    ///
+    /// ```ignore
+    /// let output_init = output_uninit.init(init!(LargeMessagePinInit {
+    ///     big_array <- init_array_from_fn(|_| 42)
+    /// }));
+    /// output_init.send();
+    /// ```
+    ///
+    /// Use [`Self::try_init`] for fallible initializers, or the
+    /// [`pinned_init::InPlaceWrite`] impl if you need the trait interface.
+    pub fn init(self, init: impl pinned_init::Init<T>) -> OutputInit<'output, 'graph_storage, T> {
+        self.try_init(init).unwrap_or_else(|never| match never {})
+    }
+
+    /// Initializes the payload in place with a fallible [`pinned_init::Init`].
+    pub fn try_init<E>(
+        mut self,
+        init: impl pinned_init::Init<T, E>,
+    ) -> Result<OutputInit<'output, 'graph_storage, T>, E> {
+        let slot = self.payload_uninit().as_mut_ptr();
+        // SAFETY: The loan exclusively owns an uninitialized payload. The arena
+        // keeps the slot alive at a stable address, and `Output::drop` releases
+        // it without dropping `T` if initialization fails.
+        unsafe { init.__init(slot)? };
+        // SAFETY: `__init` succeeded and initialized the whole payload.
+        Ok(unsafe { self.assume_init() })
+    }
+}
+
+#[cfg(feature = "pinned-init")]
+impl<'output, 'graph_storage, T: Unpin> pinned_init::InPlaceWrite<T>
+    for Output<'output, 'graph_storage, T>
+{
+    type Initialized = OutputInit<'output, 'graph_storage, T>;
+
+    fn write_init<E>(self, init: impl pinned_init::Init<T, E>) -> Result<Self::Initialized, E> {
+        self.try_init(init)
+    }
+
+    fn write_pin_init<E>(
+        mut self,
+        init: impl pinned_init::PinInit<T, E>,
+    ) -> Result<core::pin::Pin<Self::Initialized>, E> {
+        let slot = self.payload_uninit().as_mut_ptr();
+        // SAFETY: The loan exclusively owns an uninitialized payload. The arena
+        // keeps the slot alive at a stable address, and `Output::drop` releases
+        // it without dropping `T` if initialization fails.
+        unsafe { init.__pinned_init(slot)? };
+        // SAFETY: `__pinned_init` succeeded and initialized the whole payload.
+        // `T: Unpin` means `OutputInit` exposing `&mut T` cannot break the
+        // pinning contract.
+        Ok(unsafe { core::pin::Pin::new_unchecked(self.assume_init()) })
+    }
+}
+
 /// Exclusive initialized output. Sending transfers it into the pending batch;
 /// dropping without sending destroys the payload and releases its slot.
 pub struct OutputInit<'output, 'graph_storage, T> {
