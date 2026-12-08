@@ -1,8 +1,8 @@
 #![cfg(feature = "iceoryx2")]
 use callback::InputEndpoint;
 use callback::iox2::{
-    Iox2ChannelConfig, Iox2ChannelPlan, Iox2EventBindings, Iox2Notification, Iox2NotifyOutput,
-    Iox2OptionalInput, Iox2Runtime, Iox2SpanInput,
+    Iox2ChannelConfig, Iox2ChannelPlan, Iox2Notification, Iox2NotifyOutput, Iox2OptionalInput,
+    Iox2Runtime, Iox2SpanInput,
 };
 use callback::time::FrameworkTime;
 use callback::{LoanError, StorageError};
@@ -15,12 +15,6 @@ fn name() -> String {
         std::process::id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     )
-}
-
-struct NoWake;
-impl callback::wake::Wake for NoWake {
-    fn wake(&self) {}
-    fn readiness_changed(&self) {}
 }
 
 #[test]
@@ -178,7 +172,7 @@ fn data_notification_policy_preserves_deferred_commit_and_silent_explicit_signal
         plan.set_publisher_notification(&pub_key, policy).unwrap();
         let local_key = plan.publisher_with_notification(2, policy);
         let sub_key = plan.subscriber(2);
-        let events_key = plan.events(8);
+        let listener_key = plan.listener();
         let signal_key = plan.notifier_with_id(3);
         let storage = plan.allocate().unwrap();
         let bindings = storage.bind().unwrap();
@@ -193,13 +187,10 @@ fn data_notification_policy_preserves_deferred_commit_and_silent_explicit_signal
         let mut publisher = bindings.take_publisher(&pub_key).unwrap();
         let subscriber = bindings.take_subscriber(&sub_key).unwrap();
         let mut signal = bindings.take_notifier(&signal_key).unwrap();
-        let mut events = bindings.take_event(&events_key).unwrap();
-        events.set_waker(std::sync::Arc::new(NoWake));
-        let registration = events.take_registration().unwrap();
+        let listener = bindings.take_listener(&listener_key).unwrap();
         let poll = || {
             let mut ids = Vec::new();
-            registration
-                .listener
+            listener
                 .try_wait(|event| ids.push(event.id.as_value()))
                 .unwrap();
             ids
@@ -293,7 +284,7 @@ fn split_data_and_event_plans_share_service_notifications() {
     let subscriber_key = data_plan.subscriber(2);
     let mut event_plan = Iox2ChannelPlan::<()>::new(channel, &runtime);
     event_plan.set_config(config);
-    let event_key = event_plan.events(2);
+    let listener_key = event_plan.listener();
 
     let data_storage = data_plan.allocate().unwrap();
     let event_storage = event_plan.allocate().unwrap();
@@ -301,15 +292,12 @@ fn split_data_and_event_plans_share_service_notifications() {
     let event_bindings = event_storage.bind().unwrap();
     let mut publisher = data_bindings.take_publisher(&publisher_key).unwrap();
     let subscriber = data_bindings.take_subscriber(&subscriber_key).unwrap();
-    let mut events = event_bindings.take_event(&event_key).unwrap();
-    events.set_waker(std::sync::Arc::new(NoWake));
-    let registration = events.take_registration().unwrap();
+    let listener = event_bindings.take_listener(&listener_key).unwrap();
 
     publisher.loan(42).unwrap().send();
     publisher.flush(FrameworkTime::from_nanos(1));
     let mut ids = Vec::new();
-    registration
-        .listener
+    listener
         .try_wait(|event| ids.push(event.id.as_value()))
         .unwrap();
     assert_eq!(ids, [0]);

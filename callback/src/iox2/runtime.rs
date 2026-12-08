@@ -3,7 +3,7 @@ use crate::StorageError;
 use iceoryx2::{node::Node, prelude::*, service::ipc_threadsafe};
 use std::sync::Arc;
 
-/// Owns the graph's transport node. Bound endpoints and readiness registrations retain it.
+/// Owns the graph's transport node. Bound endpoints and readiness sources retain it.
 pub struct Iox2Runtime {
     pub(super) node: Node<ipc_threadsafe::Service>,
 }

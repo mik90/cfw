@@ -67,8 +67,7 @@ pub fn with_recording<R>(
     let captures = GraphCapturePlan::declare(&mut plan, &options)?;
     let storage = plan.allocate()?;
     let (graph, bindings) = storage.bind_and_build()?;
-    let execution_log =
-        ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(CAPACITY, CAPACITY / 4))?;
+    let execution_log = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(CAPACITY))?;
     let log_storage = execution_log.allocate()?;
     let (graph, metadata, execution_captures) = log_storage.attach(graph)?;
     let mut captures = captures.bind(&bindings)?;

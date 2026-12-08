@@ -1,17 +1,17 @@
 #![cfg(all(feature = "serde", feature = "iceoryx2"))]
 use callback::iox2::{
-    Iox2ChannelPlan, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output, Iox2Runtime,
+    EventRecord, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output, Iox2Runtime,
 };
 use callback::{
-    ChannelPlan, RequiredInput,
+    RequiredInput,
     execution_log_schema::{Outcome, Transport},
     message::MessageHeader,
     time::FrameworkTime,
 };
-use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
+use callback_graph::{CallbackSchedule, GraphBuilder, GraphPlan, ThreadPoolConfigList};
 use callback_macros::callback;
 use iceoryx2::prelude::{EventId, ZeroCopySend};
-use logging::{Capture, ExecutionLogOptions, ExecutionLogPlan, ReplaySource};
+use logging::{Capture, CapturePlan, ExecutionLogOptions, ExecutionLogPlan, ReplaySource};
 use std::time::Duration;
 
 #[repr(C)]
@@ -36,52 +36,59 @@ impl Observe {
         notify.send();
     }
 }
+
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
 fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
     let runtime = Iox2Runtime::new().unwrap();
     let name = format!("recording_input_{}", std::process::id());
-    let mut input = Iox2ChannelPlan::new(&name, &runtime);
-    let mut output =
-        Iox2ChannelPlan::new(format!("recording_output_{}", std::process::id()), &runtime);
-    let mut events =
-        Iox2ChannelPlan::<()>::new(format!("recording_events_{}", std::process::id()), &runtime)
-            .with_config(callback::iox2::Iox2ChannelConfig {
-                event_id_max_value: 17,
-                ..Default::default()
-            });
-    let mut gate = ChannelPlan::new("gate");
-    let declaration = ObserveDeclaration::from_keys(
-        input.subscriber(1),
-        input.events(4),
-        gate.subscriber(1),
-        output.publisher(1),
-        events.notifier_with_id(17),
-    );
-    let injection = input.publisher(1);
-    let gate_key = gate.publisher(1);
-    let capture = output.subscriber(1);
-    let input_storage = input.allocate().unwrap();
-    let output_storage = output.allocate().unwrap();
-    let event_storage = events.allocate().unwrap();
-    let gate_storage = gate.allocate().unwrap();
-    let input = input_storage.bind().unwrap();
-    let output = output_storage.bind().unwrap();
-    let events = event_storage.bind().unwrap();
-    let gate = gate_storage.bind();
+    let output_channel = format!("recording_output_{}", std::process::id());
+    let notify_channel = format!("recording_notify_{}", std::process::id());
+    let mirror = callback::iox2::event_mirror_channel(&name);
+    let mut plan = GraphPlan::with_iox2_runtime(runtime);
+    let data_input = plan.ipc_subscriber::<u64>(&name, 1).unwrap();
+    let data_injection = plan.ipc_publisher::<u64>(&name, 1).unwrap();
+    let event = plan.event(&name, 4).unwrap();
+    let gate_input = plan.native::<u64>("gate").unwrap().subscriber(1);
+    let gate_output = plan.native::<u64>("gate").unwrap().publisher(1);
+    let output = plan.ipc_publisher::<Payload>(&output_channel, 1).unwrap();
+    let capture_key = plan.ipc_subscriber::<Payload>(&output_channel, 1).unwrap();
+    let notifier = plan.notifier_with_id(&notify_channel, 17).unwrap();
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
     let mut graph = GraphBuilder::with_channel_names([
-        input_storage.name(),
-        output_storage.name(),
-        event_storage.name(),
-        gate_storage.name(),
+        name.as_str(),
+        output_channel.as_str(),
+        notify_channel.as_str(),
+        mirror.as_str(),
+        "gate",
     ]);
     graph.add_scheduled_callback(
         "observe",
         CallbackSchedule::input_triggered().with_execution_duration(Duration::from_nanos(2)),
-        || Ok(Observe.bind(declaration, &input, &input, &gate, &output, &events)?),
+        || {
+            let declaration = ObserveDeclaration::from_keys(
+                data_input.clone(),
+                event.clone(),
+                gate_input.clone(),
+                output.clone(),
+                notifier.clone(),
+            );
+            Ok(Observe.bind(
+                declaration,
+                bindings.ipc::<u64>(&name)?,
+                bindings.events(&name)?,
+                bindings.native::<u64>("gate")?,
+                bindings.ipc::<Payload>(&output_channel)?,
+                bindings.events(&notify_channel)?,
+            )?)
+        },
     );
-    let graph = graph.build().unwrap();
-    let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(2, 4)).unwrap();
+    let graph = graph
+        .build()
+        .unwrap()
+        .with_sources(bindings.take_event_sources().unwrap());
+    let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(2)).unwrap();
     let log_storage = log_plan.allocate().unwrap();
     let (graph, metadata, mut log_captures) = log_storage.attach(graph).unwrap();
     let mut simulation = simulation_executor::SimulationState::with_config(
@@ -92,7 +99,13 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
         },
     )
     .unwrap();
-    let mut replay = ReplaySource::iox2(input.take_publisher(&injection).unwrap());
+    let mut replay = ReplaySource::iox2(
+        bindings
+            .ipc::<u64>(&name)
+            .unwrap()
+            .take_publisher(&data_injection)
+            .unwrap(),
+    );
     replay
         .inject(MessageHeader::new(FrameworkTime::from_nanos(7)), b"42")
         .unwrap();
@@ -104,18 +117,11 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
         log_captures[0].drain_to_vec().unwrap().is_empty(),
         "gated callbacks did not execute"
     );
-    #[derive(Clone, Default)]
-    struct Bytes(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Bytes {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
-    let mut publisher = gate.take_publisher(&gate_key).unwrap();
+    let mut publisher = bindings
+        .native::<u64>("gate")
+        .unwrap()
+        .take_publisher(&gate_output)
+        .unwrap();
     simulation
         .schedule_at(FrameworkTime::from_nanos(20), move |time| {
             publisher.publish(3).map_err(|e| format!("{e:?}"))?;
@@ -140,59 +146,27 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
             .iter()
             .map(|m| (m.ordinal, m.header.published_at.to_nanoseconds()))
             .collect::<Vec<_>>(),
-        [(0, 7), (2, 20)]
+        [(0, 7), (1, 10), (2, 20)]
     );
     assert_eq!(
-        (
-            record.iox2_events[0].ordinal,
-            record.iox2_events[0].event_id,
-            record.iox2_events[0].count
-        ),
-        (1, 9, 5)
-    );
-    assert_eq!(
-        record
-            .output_iox2_events
-            .iter()
-            .map(|e| (e.ordinal, e.event_id, e.count))
-            .collect::<Vec<_>>(),
-        [(0, 0, 1), (1, 17, 1)]
+        metadata.descriptor.callbacks[0].endpoints[1]
+            .channel
+            .as_str(),
+        mirror.as_str()
     );
     assert_eq!(
         metadata.descriptor.callbacks[0].endpoints[1].transport,
-        Transport::Iox2Event
+        Transport::Native
     );
-    let bytes = Bytes::default();
-    let mut log = logging::LogSession::new(
-        logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
-        log_captures,
+    let messages = Capture::ipc(
+        bindings
+            .ipc::<Payload>(&output_channel)
+            .unwrap()
+            .take_subscriber(&capture_key)
+            .unwrap(),
     )
-    .with_execution_log(metadata.clone())
+    .drain_to_vec()
     .unwrap();
-    log.flush().unwrap();
-    let reader =
-        logging::log_file_json::JsonLogFileReader::from_reader(bytes.0.lock().unwrap().as_slice())
-            .unwrap();
-    use logging::LogFileReader;
-    let entry = reader.entry(0).unwrap();
-    assert_eq!(
-        entry.channel_name,
-        callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
-    );
-    let activation: logging::Iox2EventRecord =
-        serde_json::from_slice(entry.serialized_body).unwrap();
-    assert_eq!(activation.observed_at.to_nanoseconds(), 10);
-    assert_eq!(
-        (
-            activation.callback_id.index(),
-            activation.iox2_event.ordinal,
-            activation.iox2_event.count
-        ),
-        (0, 1, 5)
-    );
-    let messages = Capture::ipc(output.take_subscriber(&capture).unwrap())
-        .drain_to_vec()
-        .unwrap();
     assert_eq!(
         serde_json::from_slice::<Payload>(&messages[0].1)
             .unwrap()
@@ -206,7 +180,6 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
 fn live_readiness_records_arrivals_using_the_injected_clock() {
-    use callback::iox2::Iox2EventBindings;
     struct Fixed;
     impl callback::executor::TimeSource for Fixed {
         fn now(&self) -> FrameworkTime {
@@ -214,65 +187,75 @@ fn live_readiness_records_arrivals_using_the_injected_clock() {
         }
     }
     let runtime = Iox2Runtime::new().unwrap();
-    let mut input = Iox2ChannelPlan::new(
-        format!("recording_live_input_{}", std::process::id()),
-        &runtime,
-    )
-    .with_config(callback::iox2::Iox2ChannelConfig {
-        event_id_max_value: 9,
-        ..Default::default()
-    });
-    let mut output = Iox2ChannelPlan::new(
-        format!("recording_live_output_{}", std::process::id()),
-        &runtime,
-    );
-    let mut events = Iox2ChannelPlan::<()>::new(
-        format!("recording_live_events_{}", std::process::id()),
-        &runtime,
-    )
-    .with_config(callback::iox2::Iox2ChannelConfig {
-        event_id_max_value: 17,
-        ..Default::default()
-    });
-    let mut gate = ChannelPlan::new("gate");
-    let declaration = ObserveDeclaration::from_keys(
-        input.subscriber(1),
-        input.events(4),
-        gate.subscriber(1),
-        output.publisher(1),
-        events.notifier_with_id(17),
-    );
-    let data_key = input.publisher(1);
-    let event_key = input.notifier_with_id(9);
-    let gate_key = gate.publisher(1);
-    let input_storage = input.allocate().unwrap();
-    let output_storage = output.allocate().unwrap();
-    let event_storage = events.allocate().unwrap();
-    let gate_storage = gate.allocate().unwrap();
-    let input = input_storage.bind().unwrap();
-    let output = output_storage.bind().unwrap();
-    let events = event_storage.bind().unwrap();
-    let gate = gate_storage.bind();
+    let name = format!("recording_live_input_{}", std::process::id());
+    let output_channel = format!("recording_live_output_{}", std::process::id());
+    let notify_channel = format!("recording_live_notify_{}", std::process::id());
+    let mirror = callback::iox2::event_mirror_channel(&name);
+    let mut plan = GraphPlan::with_iox2_runtime(runtime);
+    let data_input = plan.ipc_subscriber::<u64>(&name, 1).unwrap();
+    let data_publisher = plan.ipc_publisher::<u64>(&name, 1).unwrap();
+    let event = plan.event(&name, 4).unwrap();
+    let notifier = plan.notifier_with_id(&notify_channel, 17).unwrap();
+    let external_notifier = plan.notifier_with_id(&name, 9).unwrap();
+    let gate_input = plan.native::<u64>("gate").unwrap().subscriber(1);
+    let gate_output = plan.native::<u64>("gate").unwrap().publisher(1);
+    let output = plan.ipc_publisher::<Payload>(&output_channel, 1).unwrap();
+    let mirror_capture =
+        CapturePlan::declare(plan.native::<EventRecord>(mirror.as_str()).unwrap(), 4);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
     let mut graph = GraphBuilder::with_channel_names([
-        input_storage.name(),
-        output_storage.name(),
-        event_storage.name(),
-        gate_storage.name(),
+        name.as_str(),
+        output_channel.as_str(),
+        notify_channel.as_str(),
+        mirror.as_str(),
+        "gate",
     ]);
     graph.add_callback("observe", || {
-        Ok(Observe.bind(declaration, &input, &input, &gate, &output, &events)?)
+        let declaration = ObserveDeclaration::from_keys(
+            data_input.clone(),
+            event.clone(),
+            gate_input.clone(),
+            output.clone(),
+            notifier.clone(),
+        );
+        Ok(Observe.bind(
+            declaration,
+            bindings.ipc::<u64>(&name)?,
+            bindings.events(&name)?,
+            bindings.native::<u64>("gate")?,
+            bindings.ipc::<Payload>(&output_channel)?,
+            bindings.events(&notify_channel)?,
+        )?)
     });
-    let graph = graph.build().unwrap();
-    let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(4, 4)).unwrap();
+    let graph = graph
+        .build()
+        .unwrap()
+        .with_sources(bindings.take_event_sources().unwrap());
+    let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(4)).unwrap();
     let log_storage = log_plan.allocate().unwrap();
     let (graph, _metadata, mut log_captures) = log_storage.attach(graph).unwrap();
-    ReplaySource::iox2(input.take_publisher(&data_key).unwrap())
-        .inject(MessageHeader::new(FrameworkTime::from_nanos(7)), b"42")
+    ReplaySource::iox2(
+        bindings
+            .ipc::<u64>(&name)
+            .unwrap()
+            .take_publisher(&data_publisher)
+            .unwrap(),
+    )
+    .inject(MessageHeader::new(FrameworkTime::from_nanos(7)), b"42")
+    .unwrap();
+    let mut publisher = bindings
+        .native::<u64>("gate")
+        .unwrap()
+        .take_publisher(&gate_output)
         .unwrap();
-    let mut publisher = gate.take_publisher(&gate_key).unwrap();
     publisher.publish(3).unwrap();
     publisher.flush(FrameworkTime::from_nanos(7));
-    let mut notifier = input.take_notifier(&event_key).unwrap();
+    let mut notifier = bindings
+        .events(&name)
+        .unwrap()
+        .take_notifier(&external_notifier)
+        .unwrap();
     for _ in 0..5 {
         Iox2NotifyOutput::new(&mut notifier).send();
         notifier.flush(FrameworkTime::from_nanos(7));
@@ -305,19 +288,20 @@ fn live_readiness_records_arrivals_using_the_injected_clock() {
         .map(|(_, body)| serde_json::from_slice(body).unwrap())
         .collect();
     assert_eq!(records[0].outcome, Outcome::Committed);
-    let rows = log_captures[1].drain_to_vec().unwrap();
-    let arrivals: Vec<callback::execution_log_schema::Iox2EventRecord> = rows
-        .iter()
-        .map(|(_, body)| serde_json::from_slice(body).unwrap())
-        .collect();
+    let arrivals = mirror_capture
+        .bind(bindings.native::<EventRecord>(mirror.as_str()).unwrap())
+        .unwrap()
+        .drain_to_vec()
+        .unwrap();
     assert_eq!(arrivals.len(), 1);
-    assert_eq!(arrivals[0].observed_at, FrameworkTime::from_nanos(100));
+    assert_eq!(arrivals[0].0.published_at, FrameworkTime::from_nanos(100));
+    assert_eq!(arrivals[0].1.len(), 16);
     assert_eq!(
-        (
-            arrivals[0].iox2_event.ordinal,
-            arrivals[0].iox2_event.event_id,
-            arrivals[0].iox2_event.count
-        ),
-        (1, 9, 5)
+        u64::from_le_bytes(arrivals[0].1[..8].try_into().unwrap()),
+        9
+    );
+    assert_eq!(
+        u64::from_le_bytes(arrivals[0].1[8..].try_into().unwrap()),
+        5
     );
 }

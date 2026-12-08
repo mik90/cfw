@@ -1,11 +1,15 @@
 //! iceoryx2 channel configuration, planning, storage, and endpoint bindings.
 use super::{
-    events::{Iox2EventSubscriber, Iox2Notifier},
+    events::{EventRecord, Iox2EventSource, Iox2Notifier},
     publisher::{Iox2Publisher, OutputDelivery},
     runtime::{Iox2Runtime, transport},
     subscriber::{Iox2ReplayInput, Iox2Subscriber},
 };
-use crate::{EndpointError, StorageError, message::Message};
+use crate::{
+    ChannelBindings, ChannelName, EndpointError, Publisher, StorageError, SubscriberKey,
+    message::Message,
+};
+use iceoryx2::port::listener::Listener;
 use iceoryx2::{
     prelude::*,
     service::{
@@ -136,12 +140,23 @@ impl Iox2ChannelConfig {
     }
 }
 
+#[derive(Clone)]
 struct Key {
     channel: Arc<str>,
     index: usize,
 }
 pub struct Iox2PublisherKey<T>(Key, PhantomData<fn(T) -> T>);
 pub struct Iox2SubscriberKey<T>(Key, PhantomData<fn(T) -> T>);
+impl<T> Clone for Iox2PublisherKey<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone(), PhantomData)
+    }
+}
+impl<T> Clone for Iox2SubscriberKey<T> {
+    fn clone(&self) -> Self {
+        Self(self.0.clone(), PhantomData)
+    }
+}
 impl<T> Iox2PublisherKey<T> {
     /// Index within the channel's publisher declarations.
     pub fn index(&self) -> usize {
@@ -154,27 +169,40 @@ impl<T> Iox2SubscriberKey<T> {
         self.0.index
     }
 }
-pub struct Iox2EventKey(Key);
+/// A low-level listener declaration, used by direct iceoryx2 plans and tests.
+#[derive(Clone)]
+pub struct Iox2ListenerKey(Key);
+/// A graph-level event input: a native mirror subscriber plus its event channel.
+#[derive(Clone)]
+pub struct Iox2EventKey {
+    channel: ChannelName,
+    subscriber: SubscriberKey<EventRecord>,
+}
+#[derive(Clone)]
 pub struct Iox2NotifierKey(Key);
-impl Iox2EventKey {
+impl Iox2ListenerKey {
     pub fn index(&self) -> usize {
         self.0.index
+    }
+}
+impl Iox2EventKey {
+    pub fn new(channel: ChannelName, subscriber: SubscriberKey<EventRecord>) -> Self {
+        Self {
+            channel,
+            subscriber,
+        }
+    }
+    pub fn channel(&self) -> &ChannelName {
+        &self.channel
+    }
+    pub(crate) fn subscriber(&self) -> &SubscriberKey<EventRecord> {
+        &self.subscriber
     }
 }
 impl Iox2NotifierKey {
     pub fn index(&self) -> usize {
         self.0.index
     }
-}
-
-pub trait Iox2EventPlan {
-    fn name(&self) -> &str;
-    fn events(&mut self, capacity: usize) -> Iox2EventKey;
-    fn notifier(&mut self) -> Iox2NotifierKey;
-}
-pub trait Iox2EventBindings {
-    fn take_event(&self, key: &Iox2EventKey) -> Result<Iox2EventSubscriber, EndpointError>;
-    fn take_notifier(&self, key: &Iox2NotifierKey) -> Result<Iox2Notifier, EndpointError>;
 }
 
 /// Notification accompanying each committed data sample.
@@ -400,10 +428,12 @@ impl<T> Iox2ChannelPlan<T> {
             .sources = Some(publishers.iter().map(|key| key.0.index as u32).collect());
         Ok(())
     }
-    pub fn events(&mut self, capacity: usize) -> Iox2EventKey {
+    /// Declare one event listener for this channel. Graph-level event inputs use
+    /// the single listener per channel and a native mirror channel instead.
+    pub fn listener(&mut self) -> Iox2ListenerKey {
         let index = self.events.len();
-        self.events.push(capacity);
-        Iox2EventKey(Key {
+        self.events.push(1);
+        Iox2ListenerKey(Key {
             channel: self.name.clone(),
             index,
         })
@@ -418,17 +448,6 @@ impl<T> Iox2ChannelPlan<T> {
             channel: self.name.clone(),
             index,
         })
-    }
-}
-impl<T> Iox2EventPlan for Iox2ChannelPlan<T> {
-    fn name(&self) -> &str {
-        self.name()
-    }
-    fn events(&mut self, capacity: usize) -> Iox2EventKey {
-        self.events(capacity)
-    }
-    fn notifier(&mut self) -> Iox2NotifierKey {
-        self.notifier()
     }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelPlan<T> {
@@ -590,17 +609,11 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
                 _runtime: self.plan.runtime.clone(),
             })));
         }
-        let mut events = Vec::new();
-        for &capacity in &self.plan.events {
-            events.push(RefCell::new(Some(Iox2EventSubscriber {
-                channel: self.plan.name.to_string(),
-                capacity,
-                listener: Some(self.event.listener_builder().create().map_err(transport)?),
-                staging: Arc::new(base::MpscQueue::new(capacity)),
-                read: RefCell::new(VecDeque::with_capacity(capacity)),
-                wake: None,
-                runtime: self.plan.runtime.clone(),
-            })));
+        let mut listeners = Vec::new();
+        for _ in &self.plan.events {
+            listeners.push(RefCell::new(Some(
+                self.event.listener_builder().create().map_err(transport)?,
+            )));
         }
         let mut notifiers = Vec::new();
         for &id in &self.plan.notifiers {
@@ -622,7 +635,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
             channel: self.plan.name.clone(),
             publishers,
             subscribers,
-            events,
+            listeners,
             notifiers,
         })
     }
@@ -632,7 +645,7 @@ pub struct Iox2Bindings<T: Debug + ZeroCopySend + Send + Sync + 'static> {
     channel: Arc<str>,
     publishers: Vec<RefCell<Option<Iox2Publisher<T>>>>,
     subscribers: Vec<RefCell<Option<Iox2Subscriber<T>>>>,
-    events: Vec<RefCell<Option<Iox2EventSubscriber>>>,
+    listeners: Vec<RefCell<Option<Listener<ipc_threadsafe::Service>>>>,
     notifiers: Vec<RefCell<Option<Iox2Notifier>>>,
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Bindings<T> {
@@ -730,8 +743,8 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Bindings<T> {
             .ok_or(EndpointError::AlreadyTaken)
     }
 }
-impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2EventBindings for Iox2Bindings<T> {
-    fn take_notifier(&self, key: &Iox2NotifierKey) -> Result<Iox2Notifier, EndpointError> {
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Bindings<T> {
+    pub fn take_notifier(&self, key: &Iox2NotifierKey) -> Result<Iox2Notifier, EndpointError> {
         if self.channel != key.0.channel {
             return Err(EndpointError::WrongChannel);
         }
@@ -742,16 +755,87 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2EventBindings for Iox2
             .take()
             .ok_or(EndpointError::AlreadyTaken)
     }
-    fn take_event(&self, key: &Iox2EventKey) -> Result<Iox2EventSubscriber, EndpointError> {
+
+    /// Take the listener declared by [`Iox2ChannelPlan::listener`].
+    pub fn take_listener(
+        &self,
+        key: &Iox2ListenerKey,
+    ) -> Result<Listener<ipc_threadsafe::Service>, EndpointError> {
         if self.channel != key.0.channel {
             return Err(EndpointError::WrongChannel);
         }
-        self.events
+        self.listeners
             .get(key.0.index)
             .ok_or(EndpointError::InvalidIndex(key.0.index))?
             .borrow_mut()
             .take()
             .ok_or(EndpointError::AlreadyTaken)
+    }
+}
+
+/// Bound event channel: the iceoryx2 listener/notifiers and the native mirror.
+///
+/// Generated callbacks and the live executor both receive this handle. Callbacks
+/// take mirrored subscribers and notifiers; the executor takes the listener and
+/// the mirror publisher.
+pub struct Iox2EventBindings<'bind, 'graph_storage> {
+    service: &'bind Iox2Bindings<()>,
+    /// Present only when the channel has notification consumers.
+    mirror: Option<&'bind ChannelBindings<'graph_storage, EventRecord>>,
+}
+
+impl<'bind, 'graph_storage> Iox2EventBindings<'bind, 'graph_storage> {
+    pub fn new(
+        service: &'bind Iox2Bindings<()>,
+        mirror: Option<&'bind ChannelBindings<'graph_storage, EventRecord>>,
+    ) -> Self {
+        Self { service, mirror }
+    }
+
+    fn mirror(&self) -> Result<&'bind ChannelBindings<'graph_storage, EventRecord>, EndpointError> {
+        self.mirror.ok_or(EndpointError::WrongChannel)
+    }
+
+    pub fn take_event(
+        &self,
+        key: &Iox2EventKey,
+    ) -> Result<super::events::Iox2EventSubscriber<'graph_storage>, EndpointError> {
+        Ok(super::events::Iox2EventSubscriber::new(
+            self.mirror()?.take_subscriber(key.subscriber())?,
+        ))
+    }
+
+    pub fn take_notifier(&self, key: &Iox2NotifierKey) -> Result<Iox2Notifier, EndpointError> {
+        self.service.take_notifier(key)
+    }
+
+    /// Take the single iceoryx2 listener feeding the mirror channel.
+    pub fn take_listener(&self) -> Result<Listener<ipc_threadsafe::Service>, EndpointError> {
+        let mut slot = self
+            .service
+            .listeners
+            .first()
+            .ok_or(EndpointError::InvalidIndex(0))?
+            .borrow_mut();
+        slot.take().ok_or(EndpointError::AlreadyTaken)
+    }
+
+    /// Take the mirror publisher reserved for the executor by the graph plan.
+    pub fn take_publisher(&self) -> Result<Publisher<'graph_storage, EventRecord>, EndpointError> {
+        self.mirror()?.take_publisher_at(0)
+    }
+
+    /// Build the live executor source for this event channel.
+    pub fn take_source(
+        &self,
+        channel: ChannelName,
+    ) -> Result<Iox2EventSource<'graph_storage>, EndpointError> {
+        Ok(Iox2EventSource::new(
+            channel,
+            self.mirror()?.channel_name().clone(),
+            self.take_listener()?,
+            self.take_publisher()?,
+        ))
     }
 }
 
@@ -764,7 +848,7 @@ mod key_tests {
             channel: Arc::from("channel"),
             publishers: vec![],
             subscribers: vec![],
-            events: vec![],
+            listeners: vec![],
             notifiers: vec![],
         };
         for (name, expected) in [
@@ -782,7 +866,7 @@ mod key_tests {
                 matches!(bindings.take_subscriber(&Iox2SubscriberKey(key(), PhantomData)), Err(error) if error == expected)
             );
             assert!(
-                matches!(bindings.take_event(&Iox2EventKey(key())), Err(error) if error == expected)
+                matches!(bindings.take_listener(&Iox2ListenerKey(key())), Err(error) if error == expected)
             );
             assert!(
                 matches!(bindings.take_notifier(&Iox2NotifierKey(key())), Err(error) if error == expected)

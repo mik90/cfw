@@ -1,16 +1,30 @@
 use crate::{ThreadFailure, pool_state::Scheduler};
-use callback::iox2::{EventRecord, Iox2EventRegistration, Iox2Shutdown};
+use callback::iox2::{EventRecord, Iox2EventSource, Iox2Shutdown};
 use crossbeam::channel::Sender;
 use iceoryx2::prelude::*;
 use std::time::Duration;
 
+/// Drain every ready event listener and publish the notifications onto their
+/// native mirror channels. The mirror channels carry timestamps and are logged
+/// like any other native channel.
 pub(crate) fn run<T: callback::executor::TimeSource>(
-    registrations: Vec<Iox2EventRegistration>,
+    sources: Vec<Iox2EventSource<'_>>,
     shutdown: Iox2Shutdown,
     scheduler: &Scheduler,
     ready: Sender<Result<(), String>>,
     clock: &T,
 ) -> Result<(), ThreadFailure> {
+    // Guards borrow their listener, so listeners and publishers live in separate
+    // vectors: attaching borrows listeners immutably while draining needs mutable
+    // publishers.
+    let mut listeners = Vec::with_capacity(sources.len());
+    let mut sinks = Vec::with_capacity(sources.len());
+    for source in sources {
+        let Iox2EventSource { listener, sink, .. } = source;
+        listeners.push(listener);
+        sinks.push(sink);
+    }
+
     let waitset = match WaitSetBuilder::new()
         .signal_handling_mode(SignalHandlingMode::Disabled)
         .create::<ipc_threadsafe::Service>()
@@ -18,9 +32,9 @@ pub(crate) fn run<T: callback::executor::TimeSource>(
         Ok(waitset) => waitset,
         Err(error) => return setup_failed(&ready, error),
     };
-    let mut guards = Vec::with_capacity(registrations.len());
-    for registration in &registrations {
-        match waitset.attach_notification(&registration.listener) {
+    let mut guards = Vec::with_capacity(listeners.len());
+    for listener in &listeners {
+        match waitset.attach_notification(listener) {
             Ok(guard) => guards.push(guard),
             Err(error) => return setup_failed(&ready, error),
         }
@@ -46,27 +60,26 @@ pub(crate) fn run<T: callback::executor::TimeSource>(
                 let ticket = scheduler.poll_request();
                 let poll_all =
                     attachment.has_event_from(&shutdown_guard) || !scheduler.polled(ticket);
-                for (registration, guard) in registrations.iter().zip(&guards) {
+                for (index, guard) in guards.iter().enumerate() {
                     if !poll_all && !attachment.has_event_from(guard) {
                         continue;
                     }
                     let mut observed = false;
-                    if let Err(error) = registration.listener.try_wait(|event| {
-                        let record = EventRecord {
+                    if let Err(error) = listeners[index].try_wait(|event| {
+                        // A full mirror arena drops the newest record, matching the
+                        // native publication path. The next activation still wakes
+                        // every subscriber.
+                        let _ = sinks[index].publish(EventRecord {
                             event_id: event.id,
                             count: event.count,
-                        };
-                        if let Some(observer) = &registration.observer {
-                            observer(clock.now(), record);
-                        }
-                        registration.staging.push(record);
+                        });
                         observed = true;
                     }) {
                         failure = Some(error.to_string());
                         return CallbackProgression::Stop;
                     }
                     if observed {
-                        registration.wake.wake();
+                        sinks[index].flush(clock.now());
                     }
                 }
                 if poll_all {

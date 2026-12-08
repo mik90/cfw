@@ -1,32 +1,11 @@
-//! iceoryx2 event target lookup and scheduled event/data injection.
-use crate::{FrameworkTime, SimulationState, StepError, state::EventTarget};
-use std::{collections::BTreeMap, sync::Arc};
+//! iceoryx2 notification playback and scheduled data injection.
+use crate::{FrameworkTime, SimulationState, StepError};
+use callback::{execution_log_schema::Direction, iox2::EventRecord};
+use std::sync::Arc;
 
 impl<'graph_storage> SimulationState<'graph_storage> {
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) fn event_target(
-        &self,
-        callback: &str,
-        ordinal: usize,
-    ) -> Result<EventTarget<'graph_storage>, StepError> {
-        self.event_targets
-            .get(&(callback.into(), ordinal))
-            .cloned()
-            .ok_or_else(|| {
-                StepError::InvalidConfig(format!(
-                    "unknown event recipient '{callback}' subscriber {ordinal}"
-                ))
-            })
-    }
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) fn replay_event_targets(
-        &self,
-    ) -> BTreeMap<(String, usize), EventTarget<'graph_storage>> {
-        self.event_targets.clone()
-    }
-
-    /// Inject one recorded listener activation without broadcasting to the other
-    /// listeners on its channel. Ordinals come from callback endpoint metadata.
+    /// Inject one recorded activation into the mirror channel of a callback's
+    /// event input. Ordinals come from callback endpoint metadata.
     #[cfg(feature = "iceoryx2")]
     pub fn schedule_event_for(
         &mut self,
@@ -36,13 +15,19 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         id: iceoryx2::prelude::EventId,
         count: u64,
     ) -> Result<(), StepError> {
-        let target = self.event_target(callback, ordinal)?;
-        self.schedule_at(at, move |time| {
-            target.inject(time, id, count);
-            Ok(())
-        })
+        let channel = self.event_channel_for(callback, ordinal)?;
+        self.queue_event(
+            at,
+            channel,
+            EventRecord {
+                event_id: id,
+                count,
+            },
+        )
     }
 
+    /// Inject one notification on an iceoryx2 event channel. Every subscriber of
+    /// its native mirror channel is woken.
     #[cfg(feature = "iceoryx2")]
     pub fn schedule_event(
         &mut self,
@@ -51,21 +36,74 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         id: iceoryx2::prelude::EventId,
         count: u64,
     ) -> Result<(), StepError> {
-        let recipients: Vec<_> = self
-            .events
-            .iter()
-            .filter(|event| event.channel == channel)
-            .map(callback::iox2::Iox2EventRegistration::target)
-            .collect();
-        if recipients.is_empty() {
+        let mirror = callback::iox2::event_mirror_channel(channel);
+        if !self.sources.iter().any(|source| source.mirror == mirror) {
             return Err(StepError::UnknownEventChannel(channel.into()));
         }
-        self.schedule_at(at, move |observed_at| {
-            for target in recipients {
-                target.inject(observed_at, id, count);
-            }
-            Ok(())
-        })
+        self.queue_event(
+            at,
+            mirror,
+            EventRecord {
+                event_id: id,
+                count,
+            },
+        )
+    }
+
+    #[cfg(feature = "iceoryx2")]
+    fn queue_event(
+        &mut self,
+        at: FrameworkTime,
+        mirror: callback::ChannelName,
+        record: EventRecord,
+    ) -> Result<(), StepError> {
+        if self.failed {
+            return Err(StepError::Poisoned);
+        }
+        if at < self.time {
+            return Err(StepError::PastAction);
+        }
+        if record.count == 0 {
+            return Ok(());
+        }
+        let sequence = self.pending_event_sequence;
+        self.pending_event_sequence = sequence
+            .checked_add(1)
+            .ok_or_else(|| StepError::InvalidConfig("event sequence exhausted".into()))?;
+        self.pending_events.insert((at, sequence), (mirror, record));
+        Ok(())
+    }
+
+    /// Find the mirror channel feeding a callback's event input.
+    #[cfg(feature = "iceoryx2")]
+    fn event_channel_for(
+        &self,
+        callback: &str,
+        ordinal: usize,
+    ) -> Result<callback::ChannelName, StepError> {
+        let index = self
+            .names
+            .iter()
+            .position(|name| name == callback)
+            .ok_or_else(|| {
+                StepError::InvalidConfig(format!("unknown event recipient '{callback}'"))
+            })?;
+        let endpoints = self.callbacks[index].recording_endpoints().ok_or_else(|| {
+            StepError::InvalidConfig(format!("callback '{callback}' has no endpoint metadata"))
+        })?;
+        endpoints
+            .into_iter()
+            .find(|endpoint| {
+                endpoint.direction == Direction::Received
+                    && endpoint.ordinal == ordinal
+                    && endpoint.payload_type == std::any::type_name::<EventRecord>()
+            })
+            .map(|endpoint| endpoint.channel)
+            .ok_or_else(|| {
+                StepError::InvalidConfig(format!(
+                    "unknown event recipient '{callback}' subscriber {ordinal}"
+                ))
+            })
     }
 
     /// Inject data without an implicit notification; schedule its event separately

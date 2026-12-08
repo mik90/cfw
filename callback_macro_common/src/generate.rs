@@ -195,6 +195,9 @@ pub fn declaration(callback: &CallbackSpec, declaration: &syn::Ident) -> TokenSt
         quote!(#name: #plan)
     });
     let validation = callback.endpoints.iter().filter_map(|p| {
+        if matches!(p.kind, EndpointKind::IoxEvent | EndpointKind::IoxNotifier) {
+            return None;
+        }
         let channel = p.channel.as_ref()?;
         let name = &p.name;
         Some(quote! {
@@ -209,6 +212,27 @@ pub fn declaration(callback: &CallbackSpec, declaration: &syn::Ident) -> TokenSt
     });
     let endpoints = callback.endpoints.iter().map(Endpoint::declare);
     let arity = arity(callback.endpoints.len());
+    let has_events = callback
+        .endpoints
+        .iter()
+        .any(|p| matches!(p.kind, EndpointKind::IoxEvent | EndpointKind::IoxNotifier));
+    // Event endpoints are declared through `GraphPlan`, which owns the mirror
+    // channel, so the test-only direct declaration helper is not generated.
+    let declare_helper = if has_events {
+        quote!()
+    } else {
+        quote! {
+            impl #self_ty {
+                #[cfg(test)]
+                #[allow(dead_code)]
+                #arity
+                pub(crate) fn declare<'graph_storage>(#(#params),*) -> Result<#declaration<'graph_storage>, ::callback::DeclarationError> {
+                    #(#validation)*
+                    Ok(#declaration { #(#endpoints,)* __cfw_lifetime: ::core::marker::PhantomData })
+                }
+            }
+        }
+    };
     quote! {
         pub(crate) struct #declaration<'graph_storage> {
             #(#fields,)*
@@ -222,15 +246,7 @@ pub fn declaration(callback: &CallbackSpec, declaration: &syn::Ident) -> TokenSt
                 Self { #(#names,)* __cfw_lifetime: ::core::marker::PhantomData }
             }
         }
-        impl #self_ty {
-            #[cfg(test)]
-            #[allow(dead_code)]
-            #arity
-            pub(crate) fn declare<'graph_storage>(#(#params),*) -> Result<#declaration<'graph_storage>, ::callback::DeclarationError> {
-                #(#validation)*
-                Ok(#declaration { #(#endpoints,)* __cfw_lifetime: ::core::marker::PhantomData })
-            }
-        }
+        #declare_helper
     }
 }
 
@@ -298,7 +314,7 @@ pub fn binding(
     quote! {
         impl #self_ty {
             #arity
-            pub(crate) fn bind<'graph_storage>(self, __cfw_declaration: #declaration<'graph_storage>, #(#params),*) -> Result<impl ::callback::Callback + 'graph_storage, ::callback::EndpointError> {
+            pub(crate) fn bind<'graph_storage>(self, __cfw_declaration: #declaration<'graph_storage>, #(#params),*) -> Result<impl ::callback::Callback + 'graph_storage + use<'graph_storage>, ::callback::EndpointError> {
                 let __cfw_inputs = #inputs { #(#input_fields,)* __cfw_lifetime: ::core::marker::PhantomData };
                 let __cfw_outputs = #outputs { #(#output_fields,)* __cfw_lifetime: ::core::marker::PhantomData };
                 #[allow(unused_mut)]
@@ -353,9 +369,9 @@ impl Endpoint {
             EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
                 quote!(&mut ::callback::iox2::Iox2ChannelPlan<#payload>)
             }
-            EndpointKind::IoxEvent | EndpointKind::IoxNotifier => {
-                quote!(&mut dyn ::callback::iox2::Iox2EventPlan)
-            }
+            // Event endpoints are declared through the graph plan, so the
+            // test-only `declare` helper cannot build them directly.
+            EndpointKind::IoxEvent | EndpointKind::IoxNotifier => quote!(&mut ()),
             _ => quote!(&mut ::callback::ChannelPlan<#payload>),
         }
     }
@@ -366,7 +382,7 @@ impl Endpoint {
                 quote!(&::callback::iox2::Iox2Bindings<#payload>)
             }
             EndpointKind::IoxEvent | EndpointKind::IoxNotifier => {
-                quote!(&dyn ::callback::iox2::Iox2EventBindings)
+                quote!(::callback::iox2::Iox2EventBindings<'_, 'graph_storage>)
             }
             _ => quote!(&::callback::ChannelBindings<'graph_storage, #payload>),
         }
@@ -382,7 +398,9 @@ impl Endpoint {
                 quote!(::callback::iox2::Iox2Subscriber<#payload>)
             }
             EndpointKind::IoxOutput => quote!(::callback::iox2::Iox2Publisher<#payload>),
-            EndpointKind::IoxEvent => quote!(::callback::iox2::Iox2EventSubscriber),
+            EndpointKind::IoxEvent => {
+                quote!(::callback::iox2::Iox2EventSubscriber<'graph_storage>)
+            }
             EndpointKind::IoxNotifier => quote!(::callback::iox2::Iox2Notifier),
             _ => quote!(::callback::Publisher<'graph_storage, #payload>),
         }
@@ -425,7 +443,9 @@ impl Endpoint {
             EndpointKind::IoxOutput => {
                 quote!(::callback::iox2::Iox2Output<#lifetime, #payload>)
             }
-            EndpointKind::IoxEvent => quote!(::callback::iox2::Iox2Event<#lifetime>),
+            EndpointKind::IoxEvent => {
+                quote!(::callback::iox2::Iox2Event<#lifetime, 'graph_storage>)
+            }
             EndpointKind::IoxNotifier => {
                 quote!(::callback::iox2::Iox2NotifyOutput<#lifetime>)
             }
@@ -440,8 +460,11 @@ impl Endpoint {
             ..
         } = self;
         let expression = match self.kind {
-            EndpointKind::IoxEvent => quote!(#name.events(#capacity)),
-            EndpointKind::IoxNotifier => quote!(#name.notifier()),
+            EndpointKind::IoxEvent | EndpointKind::IoxNotifier => {
+                quote!(unimplemented!(
+                    "event endpoints are declared through GraphPlan"
+                ))
+            }
             EndpointKind::IoxInput | EndpointKind::IoxSpan => {
                 quote!(#name.subscriber_with_keep(#capacity, #keep))
             }

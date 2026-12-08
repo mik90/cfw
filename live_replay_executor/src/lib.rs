@@ -54,12 +54,12 @@ impl std::fmt::Display for LiveReplayError {
     }
 }
 impl std::error::Error for LiveReplayError {}
-pub struct ReplayControl<'graph_storage, C: TimeSource = MonotonicClock> {
+pub struct ReplayControl<C: TimeSource = MonotonicClock> {
     clock: ReplayTimeSource<C>,
-    stop: StopSignal<'graph_storage>,
+    stop: StopSignal,
     exhausted: Arc<AtomicBool>,
 }
-impl<C: TimeSource> Clone for ReplayControl<'_, C> {
+impl<C: TimeSource> Clone for ReplayControl<C> {
     fn clone(&self) -> Self {
         Self {
             clock: self.clock.clone(),
@@ -68,7 +68,7 @@ impl<C: TimeSource> Clone for ReplayControl<'_, C> {
         }
     }
 }
-impl<C: TimeSource> ReplayControl<'_, C> {
+impl<C: TimeSource> ReplayControl<C> {
     pub fn pause(&self) {
         self.clock.pause();
     }
@@ -106,7 +106,7 @@ pub struct ReplayCompletion {
 pub struct LiveReplayExecutor<'graph_storage, C: TimeSource = MonotonicClock> {
     inner: LiveExecutor<'graph_storage, ReplayTimeSource<C>>,
     feed: ReplayFeed<'graph_storage>,
-    control: ReplayControl<'graph_storage, C>,
+    control: ReplayControl<C>,
     config: LiveReplayConfig,
 }
 impl<'graph_storage> LiveReplayExecutor<'graph_storage> {
@@ -119,8 +119,8 @@ impl<'graph_storage> LiveReplayExecutor<'graph_storage> {
         Self::with_clock(graph, reader, sources, config, MonotonicClock::default())
     }
 }
-struct StopOnDrop<'graph_storage>(StopSignal<'graph_storage>);
-impl Drop for StopOnDrop<'_> {
+struct StopOnDrop(StopSignal);
+impl Drop for StopOnDrop {
     fn drop(&mut self) {
         self.0.request_stop();
     }
@@ -163,7 +163,7 @@ impl<'graph_storage, C: TimeSource> LiveReplayExecutor<'graph_storage, C> {
             config,
         })
     }
-    pub fn control(&self) -> ReplayControl<'graph_storage, C> {
+    pub fn control(&self) -> ReplayControl<C> {
         self.control.clone()
     }
     pub fn run(self) -> Result<ReplayCompletion, LiveReplayError> {
@@ -174,7 +174,7 @@ impl<'graph_storage, C: TimeSource> LiveReplayExecutor<'graph_storage, C> {
     /// are scoped and joined, including when the controller panics or returns early.
     pub fn run_with<R>(
         self,
-        controller: impl FnOnce(&ReplayControl<'graph_storage, C>) -> R,
+        controller: impl FnOnce(&ReplayControl<C>) -> R,
     ) -> Result<(R, ReplayCompletion), LiveReplayError> {
         let Self {
             inner,
@@ -205,7 +205,7 @@ impl<'graph_storage, C: TimeSource> LiveReplayExecutor<'graph_storage, C> {
 }
 fn play<C: TimeSource>(
     feed: &mut ReplayFeed<'_>,
-    control: &ReplayControl<'_, C>,
+    control: &ReplayControl<C>,
     config: &LiveReplayConfig,
 ) -> Result<ReplayCompletion, LiveReplayError> {
     let stopped = || ReplayCompletion {
@@ -225,31 +225,9 @@ fn play<C: TimeSource>(
             });
         }
         if !control.is_paused() {
-            feed.inject_due_while(
-                control.now(),
-                |callback, channel, event| {
-                    #[cfg(feature = "iceoryx2")]
-                    {
-                        control
-                            .stop
-                            .inject_event(
-                                callback,
-                                event.iox2_event.ordinal,
-                                channel,
-                                control.now(),
-                                event.iox2_event.event_id,
-                                event.iox2_event.count,
-                            )
-                            .map_err(Into::into)
-                    }
-                    #[cfg(not(feature = "iceoryx2"))]
-                    {
-                        let _ = (callback, channel, event);
-                        Err("replaying event records requires iceoryx2".into())
-                    }
-                },
-                || !control.is_stopped() && !control.is_paused(),
-            )
+            feed.inject_due_while(control.now(), || {
+                !control.is_stopped() && !control.is_paused()
+            })
             .map_err(|e| LiveReplayError::Input(e.to_string()))?;
             control.exhausted.store(feed.exhausted(), Ordering::Release);
         }

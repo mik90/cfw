@@ -3,8 +3,7 @@ use callback::{
     Callback, ChannelPlan, Context, LoanError, SubscriberPolicy,
     execution_log_schema::{
         Direction, EXECUTION_LOG_CHANNEL, EndpointDescriptor, ExecutionLogMode, ExecutionLogModes,
-        ExecutionRecord, IOX2_EVENT_RECORD_CHANNEL, Iox2EventRecord, LoggedMessage, Outcome,
-        Transport,
+        ExecutionRecord, LoggedMessage, Outcome, Transport,
     },
     message::MessageHeader,
     time::FrameworkTime,
@@ -143,20 +142,10 @@ fn execution_recording_is_allocation_free() {
     let ok_record_publisher = record_plan.publisher(1);
     let fail_record_publisher = record_plan.publisher(1);
     let record_subscriber_key = record_plan.subscriber_with_policy(8, policy);
-    let mut event_plan = ChannelPlan::<Iox2EventRecord>::new(IOX2_EVENT_RECORD_CHANNEL);
-    let ok_event_publisher = event_plan.publisher(1);
-    let fail_event_publisher = event_plan.publisher(1);
-    let event_subscriber_key = event_plan.subscriber_with_policy(8, policy);
-
     let record_storage = record_plan.allocate().unwrap();
-    let event_storage = event_plan.allocate().unwrap();
     let record_bindings = record_storage.bind();
-    let event_bindings = event_storage.bind();
     let records = record_bindings
         .take_subscriber(&record_subscriber_key)
-        .unwrap();
-    let _events = event_bindings
-        .take_subscriber(&event_subscriber_key)
         .unwrap();
 
     let mut graph = GraphBuilder::new();
@@ -181,22 +170,12 @@ fn execution_recording_is_allocation_free() {
                             .unwrap(),
                     ),
                 ]),
-                iox2_events: BTreeMap::from([
-                    (
-                        "ok".into(),
-                        event_bindings.take_publisher(&ok_event_publisher).unwrap(),
-                    ),
-                    (
-                        "fails".into(),
-                        event_bindings
-                            .take_publisher(&fail_event_publisher)
-                            .unwrap(),
-                    ),
-                ]),
             },
         )
         .unwrap();
-    let (mut nodes, metadata) = graph.into_parts();
+    let parts = graph.into_parts();
+    let mut nodes = parts.callbacks;
+    let metadata = parts.metadata;
     let context = metadata.context(FrameworkTime::from_nanos(1));
 
     ALLOCATIONS.store(0, Ordering::Relaxed);

@@ -111,13 +111,12 @@ fn run_builder<'build, 'graph_storage>(
 }
 
 fn duration_only() -> ExecutionLogOptions {
-    ExecutionLogOptions::new(8, 2)
-        .with_modes(ExecutionLogModes::new(ExecutionLogMode::DurationOnly))
+    ExecutionLogOptions::new(8).with_modes(ExecutionLogModes::new(ExecutionLogMode::DurationOnly))
 }
 
 #[test]
 fn full_mode_records_each_callback() {
-    let run = run(start_plan(&["a", "b"]), ExecutionLogOptions::new(8, 2));
+    let run = run(start_plan(&["a", "b"]), ExecutionLogOptions::new(8));
 
     assert_eq!(run.records.len(), 2);
     assert_eq!(run.descriptor.callbacks.len(), 2);
@@ -145,7 +144,7 @@ fn modes_select_publishers_and_record_detail() {
             .with_callback("full", ExecutionLogMode::Full);
         let run = run(
             start_plan(&["default", "off", "duration", "full"]),
-            ExecutionLogOptions::new(8, 2).with_modes(modes),
+            ExecutionLogOptions::new(8).with_modes(modes),
         );
 
         assert_eq!(
@@ -172,14 +171,12 @@ fn plan_rejects_invalid_capacities_and_callback_names() {
     let storage = start_plan(&["counter"]).allocate().unwrap();
     let graph = storage.build().unwrap();
 
-    assert!(ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(0, 1)).is_err());
-    assert!(ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1, 0)).is_err());
+    assert!(ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(0)).is_err());
 
     let modes = ExecutionLogModes::new(ExecutionLogMode::Full)
         .with_callback("missing", ExecutionLogMode::Off);
     assert!(
-        ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1, 1).with_modes(modes))
-            .is_err()
+        ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1).with_modes(modes)).is_err()
     );
 }
 
@@ -276,7 +273,7 @@ fn commit_panic_records_attempts() {
         },
     );
 
-    let (result, records) = run_builder(builder, ExecutionLogOptions::new(8, 2));
+    let (result, records) = run_builder(builder, ExecutionLogOptions::new(8));
 
     assert!(result.is_err());
     assert_eq!(records.len(), 1);

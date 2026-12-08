@@ -1,6 +1,6 @@
 //! Statically dispatched traversal of heterogeneous callback endpoints.
 use crate::{
-    CallbackError, Publisher, Subscriber, execution_log_schema::Transport, message::MessageHeader,
+    Publisher, Subscriber, execution_log_schema::Transport, message::MessageHeader,
     time::FrameworkTime, wake::WakeHandle,
 };
 
@@ -36,14 +36,6 @@ pub trait InputEndpoint: Endpoint {
         None
     }
     fn visit_headers(&self, _visit: impl FnMut(MessageHeader)) {}
-    fn visit_events(&self, _visit: impl FnMut(usize, u64)) {}
-    fn stage_event(&mut self, _event_id: usize, _count: u64) -> Result<(), CallbackError> {
-        Err(CallbackError::UnknownEventEndpoint)
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn take_registration(&mut self) -> Option<crate::iox2::Iox2EventRegistration<'static>> {
-        None
-    }
 }
 
 pub trait OutputEndpoint: Endpoint {

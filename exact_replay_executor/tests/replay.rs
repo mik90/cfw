@@ -134,7 +134,7 @@ fn recorded(log_source: bool) -> ReplayLog {
             Ok(Transform { factor: 2 }.bind(b, &source, &output)?)
         });
         let graph = graph.build().unwrap();
-        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(8, 2)).unwrap();
+        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(8)).unwrap();
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
@@ -434,8 +434,6 @@ fn missing_and_ambiguous_payloads_and_failed_records_cannot_claim_exactness() {
             header: callback::message::MessageHeader::new(at(0)),
         }]),
         outputs: bounded([]),
-        iox2_events: bounded([]),
-        output_iox2_events: bounded([]),
         outcome: Outcome::Committed,
         truncated: 0,
     };
@@ -518,8 +516,6 @@ fn invalid_descriptors_bindings_and_ambiguous_publications_fail_construction() {
         execution_time: at(0),
         body_duration_ns: 1,
         inputs: bounded([]),
-        iox2_events: bounded([]),
-        output_iox2_events: bounded([]),
         outputs: bounded([LoggedMessage {
             ordinal: 0,
             header: callback::message::MessageHeader::new(at(0)),
@@ -554,8 +550,6 @@ fn publisher_lookup_and_batch_headers_are_validated_before_execution() {
             execution_time: at(0),
             body_duration_ns: 0,
             inputs: bounded([]),
-            iox2_events: bounded([]),
-            output_iox2_events: bounded([]),
             outputs: bounded([LoggedMessage { ordinal: 0, header }]),
             outcome: Outcome::Committed,
             truncated: 0,
@@ -664,7 +658,7 @@ fn subscribers_on_one_channel_restore_distinct_recorded_snapshots() {
             Ok(TwoInputs.bind(declaration, &shared, &shared, &result)?)
         });
         let graph = graph.build().unwrap();
-        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1, 1)).unwrap();
+        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1)).unwrap();
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
@@ -770,7 +764,7 @@ fn outputs_on_one_channel_are_attributed_to_the_actual_publisher() {
             Ok(TwoOutputs { swapped: false }.bind(declaration, &bindings, &bindings)?)
         });
         let graph = graph.build().unwrap();
-        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1, 1)).unwrap();
+        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1)).unwrap();
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
@@ -907,7 +901,7 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
                 graph.add_callback("consume", || Ok(Consume.bind(c, &forward, &result)?));
                 let graph = graph.build().unwrap();
                 let log_plan =
-                    ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(8, 1)).unwrap();
+                    ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(8)).unwrap();
                 let log_storage = log_plan.allocate().unwrap();
                 let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
                 graph.configure_schedules(|_, schedule| {

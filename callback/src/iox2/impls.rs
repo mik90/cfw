@@ -1,15 +1,10 @@
 //! Integrations between core callback/message types and iceoryx2 endpoints.
-use super::{
-    Iox2EventRegistration, Iox2EventSubscriber, Iox2Notifier, Iox2Publisher, Iox2Subscriber,
-    OutputDelivery,
-};
+use super::{Iox2Notifier, Iox2Publisher, Iox2Subscriber, OutputDelivery};
 use crate::{
-    CallbackError,
     callback::{Endpoint, InputEndpoint, OutputEndpoint},
     execution_log_schema::Transport,
     message::{Message, MessageHeader},
     time::FrameworkTime,
-    wake::WakeHandle,
 };
 use core::fmt::Debug;
 use iceoryx2::prelude::ZeroCopySend;
@@ -67,45 +62,6 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> OutputEndpoint for Iox2Pub
     }
     fn visit_events(&self, mut visit: impl FnMut(usize, u64)) {
         self.visit_pending_headers(|_| visit(0, 1));
-    }
-}
-impl Endpoint for Iox2EventSubscriber {
-    type Payload = ();
-    fn channel_name(&self) -> &str {
-        self.channel_name()
-    }
-    fn transport(&self) -> Transport {
-        Transport::Iox2Event
-    }
-    fn publisher_index(&self) -> Option<u32> {
-        None
-    }
-}
-impl InputEndpoint for Iox2EventSubscriber {
-    fn update(&mut self) {
-        Iox2EventSubscriber::update(self);
-    }
-    fn clear(&mut self) {
-        Iox2EventSubscriber::clear(self);
-    }
-    fn set_waker(&mut self, wake: WakeHandle) {
-        self.set_waker(wake);
-    }
-    fn requests_execution(&self) -> bool {
-        self.has_pending()
-    }
-    fn triggers_execution(&self) -> bool {
-        true
-    }
-    fn visit_events(&self, mut visit: impl FnMut(usize, u64)) {
-        self.visit_records(|event| visit(event.event_id.as_value(), event.count));
-    }
-    fn stage_event(&mut self, id: usize, count: u64) -> Result<(), CallbackError> {
-        self.stage_replay(id, count)
-            .map_err(CallbackError::EventStaging)
-    }
-    fn take_registration(&mut self) -> Option<Iox2EventRegistration<'static>> {
-        self.take_registration()
     }
 }
 impl Endpoint for Iox2Notifier {

@@ -2,3 +2,5 @@
 pub(crate) mod capture;
 mod plan;
 mod replay;
+
+pub(crate) use plan::EventChannelPlan;

@@ -9,6 +9,8 @@
 //! Logger callbacks run in an ordinary pool with zero simulated occupancy.
 //! Periodic mode keeps a timer active until execution stops; it does not imply EOF.
 use crate::{BoxedLogError, Capture, LogFileWriter, LogSession, LogStatus, SharedLogFileWriter};
+#[cfg(feature = "iceoryx2")]
+use callback::InputEndpoint;
 use callback::{
     Callback, ChannelBindings, ChannelPlan, Context, LoanError, Subscriber, SubscriberKey,
     SubscriberPolicy,
@@ -93,15 +95,15 @@ impl FlushEventPlan {
 pub enum FlushTrigger<'a> {
     Native(Subscriber<'a, ()>),
     #[cfg(feature = "iceoryx2")]
-    Ipc(Box<callback::iox2::Iox2EventSubscriber>),
+    Ipc(callback::iox2::Iox2EventSubscriber<'a>),
 }
 impl<'a> FlushTrigger<'a> {
     pub fn native(subscriber: Subscriber<'a, ()>) -> Self {
         Self::Native(subscriber)
     }
     #[cfg(feature = "iceoryx2")]
-    pub fn ipc(subscriber: callback::iox2::Iox2EventSubscriber) -> Self {
-        Self::Ipc(Box::new(subscriber))
+    pub fn ipc(subscriber: callback::iox2::Iox2EventSubscriber<'a>) -> Self {
+        Self::Ipc(subscriber)
     }
     fn channel(&self) -> &str {
         match self {
@@ -147,13 +149,6 @@ impl<'a> FlushTrigger<'a> {
             Self::Native(subscriber) => subscriber.set_waker(wake),
             #[cfg(feature = "iceoryx2")]
             Self::Ipc(subscriber) => subscriber.set_waker(wake),
-        }
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn take_registration(&mut self) -> Option<callback::iox2::Iox2EventRegistration<'static>> {
-        match self {
-            Self::Native(_) => None,
-            Self::Ipc(subscriber) => subscriber.take_registration(),
         }
     }
 }
@@ -374,19 +369,6 @@ impl Callback for LogCallback<'_, '_> {
     fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
         if let Some(trigger) = &mut self.trigger {
             trigger.set_waker(wake);
-        }
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn take_iox2_events<'a>(
-        &mut self,
-        visit: &mut dyn FnMut(callback::iox2::Iox2EventRegistration<'a>),
-    ) where
-        Self: 'a,
-    {
-        if let Some(trigger) = &mut self.trigger
-            && let Some(registration) = trigger.take_registration()
-        {
-            visit(registration);
         }
     }
     fn has_pending_inputs(&self) -> bool {

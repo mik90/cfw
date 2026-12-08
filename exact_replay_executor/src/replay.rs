@@ -117,7 +117,9 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         mut bindings: ReplayBindings<'graph_storage>,
         config: ExactReplayConfig,
     ) -> Result<Self, ExactReplayStepError> {
-        let (nodes, mut metadata) = graph.into_parts();
+        let parts = graph.into_parts();
+        let nodes = parts.callbacks;
+        let mut metadata = parts.metadata;
         let mut callback_names = callback::string_interner::CallbackNameInterner::new();
         for callback in &log.descriptor.callbacks {
             callback_names.intern(&callback.name);
@@ -391,18 +393,6 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                 self.report.record_reproduced(&endpoint.channel);
             }
         }
-        for event in record.iox2_events.iter() {
-            self.detail_endpoint = Some((Direction::Received, event.ordinal));
-            self.detail_header = None;
-            self.callbacks[index]
-                .stage_iox2_event(event.ordinal, event.event_id, event.count)
-                .map_err(|e| ExactReplayStepError::Callback {
-                    callback: name.clone(),
-                    reason: format!("event hydration: {e}"),
-                })?;
-        }
-        self.detail_endpoint = None;
-        self.detail_header = None;
         let Some(prepared) = callback::prepare_callback(self.callbacks[index].as_mut()) else {
             return Err(ExactReplayStepError::Callback {
                 callback: name.clone(),
@@ -428,29 +418,13 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             )?;
             return Ok(skipped());
         }
-        let mut prepared_events = Vec::new();
-        prepared.visit_prepared_iox2_events(&mut |event| prepared_events.push(event));
-        if prepared_events.as_slice() != &record.iox2_events[..] {
-            return Err(ExactReplayStepError::Callback {
-                callback: name.clone(),
-                reason: "hydrated event snapshot differs".into(),
-            });
-        }
         let completed = prepared
             .run(&self.metadata.context(record.execution_time))
             .map_err(|e| ExactReplayStepError::Callback {
                 callback: name.clone(),
                 reason: format!("{e:?}"),
             })?;
-        let mut output_events = Vec::new();
-        completed.visit_pending_iox2_events(&mut |event| output_events.push(event));
         completed.commit();
-        if output_events.as_slice() != &record.output_iox2_events[..] {
-            self.mismatch(
-                "output_iox2_events",
-                format!("'{name}' output event counts/IDs differ"),
-            )?;
-        }
         for endpoint in descriptor
             .endpoints
             .iter()

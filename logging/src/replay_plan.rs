@@ -59,9 +59,7 @@ impl GraphReplayPlan {
             .filter(|c| !options.excluded_channels.contains(c))
             .collect();
         for channel in &channels {
-            if channel.as_str() == callback::execution_log_schema::EXECUTION_LOG_CHANNEL
-                || channel.as_str() == callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
-            {
+            if channel.as_str() == callback::execution_log_schema::EXECUTION_LOG_CHANNEL {
                 return Err(BuildError(format!(
                     "reserved replay source channel '{channel}'"
                 )));
@@ -87,7 +85,6 @@ impl GraphReplayPlan {
             plan,
             reader.channel_names().iter().filter(|channel| {
                 channel.as_str() != callback::execution_log_schema::EXECUTION_LOG_CHANNEL
-                    && channel.as_str() != callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
             }),
             options,
         )?)

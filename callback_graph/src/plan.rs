@@ -286,7 +286,7 @@ pub struct GraphPlan {
     pub(crate) callbacks_to_endpoints: BTreeMap<CallbackName, Range<usize>>,
     pending_callbacks: Vec<PendingCallback>,
     #[cfg(feature = "iceoryx2")]
-    pub(crate) events: BTreeMap<ChannelName, (callback::iox2::Iox2ChannelPlan<()>, usize)>,
+    pub(crate) events: BTreeMap<ChannelName, crate::iox2::EventChannelPlan>,
     #[cfg(feature = "iceoryx2")]
     pub(crate) runtime: Option<Arc<callback::iox2::Iox2Runtime>>,
     #[cfg(feature = "iceoryx2")]
@@ -315,9 +315,9 @@ impl GraphPlan {
             endpoints: vec![],
         };
         #[cfg(feature = "iceoryx2")]
-        for (name, (plan, _)) in &self.events {
+        for (name, event) in &self.events {
             if !self.channels.contains_key(name) {
-                let mut channel = plan.topology();
+                let mut channel = event.plan.topology();
                 channel.transport = callback::execution_log_schema::Transport::Iox2Event;
                 snapshot.channels.push(channel);
             }
@@ -460,9 +460,9 @@ impl GraphPlan {
         let events = self
             .events
             .into_iter()
-            .map(|(name, (plan, _))| {
+            .map(|(name, event)| {
                 names.intern(&name);
-                Ok((name, Box::new(plan).allocate()?))
+                Ok((name, Box::new(event.plan).allocate()?))
             })
             .collect::<Result<_, BuildError>>()?;
         Ok(GraphStorage {
@@ -488,9 +488,9 @@ impl GraphPlan {
             if let Some(channel) = self.channels.get_mut(name.as_str()) {
                 channel.plan.set_iox2_config(config.clone());
             }
-            if let Some((plan, _)) = self.events.get_mut(name.as_str()) {
-                plan.set_config(config);
-                plan.validate()?;
+            if let Some(event) = self.events.get_mut(name.as_str()) {
+                event.plan.set_config(config);
+                event.plan.validate()?;
             }
         }
         for (name, channel) in &self.channels {
@@ -570,7 +570,19 @@ impl GraphStorage {
                 })
             })
             .collect::<Result<_, BuildError>>()?;
-        Ok(BuiltGraph::from_callbacks(callbacks, self.names.clone()))
+        let graph = BuiltGraph::from_callbacks(callbacks, self.names.clone());
+        #[cfg(feature = "iceoryx2")]
+        let graph = {
+            let mut sources = Vec::new();
+            for name in self.events.keys() {
+                let mirror = callback::iox2::event_mirror_channel(name.as_str());
+                if bindings.channels.contains_key(&mirror) {
+                    sources.push(bindings.events(name.as_str())?.take_source(name.clone())?);
+                }
+            }
+            graph.with_sources(sources)
+        };
+        Ok(graph)
     }
 }
 pub struct GraphBindings<'a> {

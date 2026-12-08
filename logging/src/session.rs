@@ -66,7 +66,6 @@ impl<'a> LogSession<'a> {
         let mut descriptor = metadata.descriptor.clone();
         channels.retain(|channel| {
             channel.as_str() != callback::execution_log_schema::EXECUTION_LOG_CHANNEL
-                && channel.as_str() != callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL
         });
         descriptor.logged_channels = channels;
         descriptor.logged_channels.sort();
@@ -167,35 +166,21 @@ impl<'a> LogSession<'a> {
             }
         }
         #[cfg(feature = "serde")]
-        if let Some(metadata) = &self.execution_log {
-            if metadata.dropped_records() != 0 {
-                let error: BoxedLogError = format!(
-                    "execution log overflow: {} records dropped",
-                    metadata.dropped_records()
-                )
-                .into();
-                self.report(
-                    DiagnosticKind::Overflow,
-                    at,
-                    Some(callback::execution_log_schema::EXECUTION_LOG_CHANNEL),
-                    &error,
-                );
-                first.get_or_insert(error);
-            }
-            if metadata.dropped_iox2_event_records() != 0 {
-                let error: BoxedLogError = format!(
-                    "iox2 event record overflow: {} records dropped",
-                    metadata.dropped_iox2_event_records()
-                )
-                .into();
-                self.report(
-                    DiagnosticKind::Overflow,
-                    at,
-                    Some(callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL),
-                    &error,
-                );
-                first.get_or_insert(error);
-            }
+        if let Some(metadata) = &self.execution_log
+            && metadata.dropped_records() != 0
+        {
+            let error: BoxedLogError = format!(
+                "execution log overflow: {} records dropped",
+                metadata.dropped_records()
+            )
+            .into();
+            self.report(
+                DiagnosticKind::Overflow,
+                at,
+                Some(callback::execution_log_schema::EXECUTION_LOG_CHANNEL),
+                &error,
+            );
+            first.get_or_insert(error);
         }
         first.map_or(Ok(()), Err)
     }

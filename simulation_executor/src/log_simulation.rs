@@ -76,35 +76,37 @@ impl<'graph_storage> LogSimulation<'graph_storage> {
         let mut simulation = SimulationState::with_config(graph, config)?;
         let timers = simulation.timer_control();
         let eof = options.eof;
-        #[cfg(feature = "iceoryx2")]
-        let targets = simulation.replay_event_targets();
         let first = feed.next_time();
         let feed = Arc::new(Mutex::new(feed));
         if let Some(at) = first {
             let source = feed.clone();
             let mut tail = false;
             simulation.schedule_stream(at, move |time| {
-                if tail { timers.store(false, std::sync::atomic::Ordering::Release); return Ok(None); }
-                let next = source.lock().map_err(|e| e.to_string())?.inject_due(time, |callback, channel, event| {
-                #[cfg(feature = "iceoryx2")]
-                {
-                    let target = targets.get(&(callback.into(), event.iox2_event.ordinal)).ok_or_else(|| format!("unknown event recipient '{callback}' subscriber {}", event.iox2_event.ordinal))?;
-                    if target.channel != channel { return Err(format!("event recipient '{callback}' channel mismatch: recorded '{channel}', bound '{}'", target.channel).into()); }
-                    target.inject(event.observed_at, iceoryx2::prelude::EventId::new(event.iox2_event.event_id), event.iox2_event.count);
-                    Ok(())
+                if tail {
+                    timers.store(false, std::sync::atomic::Ordering::Release);
+                    return Ok(None);
                 }
-                #[cfg(not(feature = "iceoryx2"))]
-                { let _ = (callback, channel, event); Err("replaying event records requires iceoryx2".into()) }
-            }).map_err(|e| e.to_string())?;
+                let next = source
+                    .lock()
+                    .map_err(|e| e.to_string())?
+                    .inject_due(time)
+                    .map_err(|e| e.to_string())?;
                 if next.is_none() {
                     match eof {
-                        EofPolicy::Drain => timers.store(false, std::sync::atomic::Ordering::Release),
+                        EofPolicy::Drain => {
+                            timers.store(false, std::sync::atomic::Ordering::Release)
+                        }
                         EofPolicy::Tail(duration) if !duration.is_zero() => {
                             tail = true;
-                            return Ok(Some(time.checked_add_duration(duration).ok_or("EOF tail time overflow")?));
+                            return Ok(Some(
+                                time.checked_add_duration(duration)
+                                    .ok_or("EOF tail time overflow")?,
+                            ));
                         }
-                        EofPolicy::Tail(_) => timers.store(false, std::sync::atomic::Ordering::Release),
-                        EofPolicy::Continue => {},
+                        EofPolicy::Tail(_) => {
+                            timers.store(false, std::sync::atomic::Ordering::Release)
+                        }
+                        EofPolicy::Continue => {}
                     }
                 }
                 Ok(next)

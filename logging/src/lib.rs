@@ -34,7 +34,7 @@ pub use sorted_log_stream::{LogReadError, OwnedLogEntry, SortedLogStreamReader};
 pub mod testing;
 
 pub use callback::execution_log_schema::{
-    ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes, ExecutionRecord, Iox2EventRecord,
+    ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes, ExecutionRecord,
 };
 #[cfg(feature = "serde")]
 pub use callback_graph::execution_log::ExecutionLogMetadata;

@@ -128,30 +128,6 @@ impl ReplayLog {
                 }
                 self.executions.push(record);
             }
-            IOX2_EVENT_RECORD_CHANNEL => {
-                // Exact replay restores prepared event snapshots, not arrivals.
-                let event: Iox2EventRecord = serde_json::from_slice(bytes)
-                    .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
-                if event.observed_at != header.published_at {
-                    return Err(ExactReplayStepError::InvalidLog(
-                        "event timestamp differs from header".into(),
-                    ));
-                }
-                if self
-                    .endpoint(
-                        event.callback_id.index(),
-                        Direction::Received,
-                        event.iox2_event.ordinal,
-                        true,
-                    )?
-                    .transport
-                    != Transport::Iox2Event
-                {
-                    return Err(ExactReplayStepError::InvalidLog(
-                        "observed event is not addressed to an event endpoint".into(),
-                    ));
-                }
-            }
             _ => {
                 if !self.logged.contains(channel) {
                     return Err(ExactReplayStepError::InvalidLog(format!(
@@ -173,21 +149,14 @@ impl ReplayLog {
         callback: usize,
         direction: Direction,
         ordinal: usize,
-        event: bool,
     ) -> Result<&EndpointDescriptor, ExactReplayStepError> {
         self.descriptor
             .callbacks
             .get(callback)
             .and_then(|c| {
-                c.endpoints.iter().find(|p| {
-                    p.direction == direction
-                        && p.ordinal == ordinal
-                        && (if event {
-                            p.transport != Transport::Native
-                        } else {
-                            p.transport != Transport::Iox2Event
-                        })
-                })
+                c.endpoints
+                    .iter()
+                    .find(|p| p.direction == direction && p.ordinal == ordinal)
             })
             .ok_or_else(|| {
                 ExactReplayStepError::InvalidLog(format!(
@@ -217,12 +186,8 @@ impl ReplayLog {
                 (Direction::Published, &record.outputs[..]),
             ] {
                 for message in messages {
-                    let endpoint = self.endpoint(
-                        record.callback_id.index(),
-                        direction,
-                        message.ordinal,
-                        false,
-                    )?;
+                    let endpoint =
+                        self.endpoint(record.callback_id.index(), direction, message.ordinal)?;
                     if message.header.published_at == FrameworkTime::INVALID {
                         return Err(ExactReplayStepError::InvalidLog(
                             "invalid message reference".into(),
@@ -252,30 +217,6 @@ impl ReplayLog {
                     }
                 }
             }
-            for event in record.iox2_events.iter() {
-                if self
-                    .endpoint(
-                        record.callback_id.index(),
-                        Direction::Received,
-                        event.ordinal,
-                        true,
-                    )?
-                    .transport
-                    != Transport::Iox2Event
-                {
-                    return Err(ExactReplayStepError::InvalidLog(
-                        "input event ordinal is not an event endpoint".into(),
-                    ));
-                }
-            }
-            for event in record.output_iox2_events.iter() {
-                self.endpoint(
-                    record.callback_id.index(),
-                    Direction::Published,
-                    event.ordinal,
-                    true,
-                )?;
-            }
         }
         Ok(())
     }
@@ -298,7 +239,6 @@ impl ReplayLog {
                         record.callback_id.index(),
                         Direction::Published,
                         output.ordinal,
-                        false,
                     )
                     .is_ok_and(|endpoint| endpoint.channel == channel)
                 {

@@ -1,9 +1,7 @@
 use super::{Callback, endpoints::*};
 use crate::{
     CallbackError, Context, LoanError,
-    execution_log_schema::{
-        Direction, EndpointDescriptor, LoggedIox2Event, LoggedMessage, Transport,
-    },
+    execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage, Transport},
     time::FrameworkTime,
     wake::WakeHandle,
 };
@@ -122,38 +120,6 @@ where
     }
     fn visit_pending_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
         self.outputs.visit(&mut Messages { visit, ordinal: 0 });
-    }
-    fn visit_prepared_iox2_events(&self, visit: &mut dyn FnMut(LoggedIox2Event)) {
-        self.inputs.visit(&mut Events { visit, ordinal: 0 });
-    }
-    fn visit_pending_iox2_events(&self, visit: &mut dyn FnMut(LoggedIox2Event)) {
-        self.outputs.visit(&mut Events { visit, ordinal: 0 });
-    }
-    fn stage_iox2_event(
-        &mut self,
-        ordinal: usize,
-        event_id: usize,
-        count: u64,
-    ) -> Result<(), CallbackError> {
-        let mut stage = StageEvent {
-            remaining: ordinal,
-            event_id,
-            count,
-            result: None,
-        };
-        self.inputs.visit_mut(&mut stage);
-        stage
-            .result
-            .unwrap_or(Err(CallbackError::UnknownEventEndpoint))
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn take_iox2_events<'a>(
-        &mut self,
-        visit: &mut dyn FnMut(crate::iox2::Iox2EventRegistration<'a>),
-    ) where
-        Self: 'a,
-    {
-        self.inputs.visit_mut(&mut Registrations { visit });
     }
 }
 
@@ -311,65 +277,6 @@ impl OutputVisitor for Messages<'_> {
         self.ordinal += 1;
     }
 }
-struct Events<'a> {
-    visit: &'a mut dyn FnMut(LoggedIox2Event),
-    ordinal: usize,
-}
-impl InputVisitor for Events<'_> {
-    fn visit(&mut self, endpoint: &impl InputEndpoint) {
-        endpoint.visit_events(|event_id, count| {
-            (self.visit)(LoggedIox2Event {
-                ordinal: self.ordinal,
-                event_id,
-                count,
-            })
-        });
-        self.ordinal += 1;
-    }
-}
-impl OutputVisitor for Events<'_> {
-    fn visit(&mut self, endpoint: &impl OutputEndpoint) {
-        endpoint.visit_events(|event_id, count| {
-            (self.visit)(LoggedIox2Event {
-                ordinal: self.ordinal,
-                event_id,
-                count,
-            })
-        });
-        self.ordinal += 1;
-    }
-}
-struct StageEvent {
-    remaining: usize,
-    event_id: usize,
-    count: u64,
-    result: Option<Result<(), CallbackError>>,
-}
-impl InputVisitorMut for StageEvent {
-    fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
-        if self.result.is_some() {
-            return;
-        }
-        if self.remaining == 0 {
-            self.result = Some(endpoint.stage_event(self.event_id, self.count));
-        } else {
-            self.remaining -= 1;
-        }
-    }
-}
-#[cfg(feature = "iceoryx2")]
-struct Registrations<'a, 'b> {
-    visit: &'b mut dyn FnMut(crate::iox2::Iox2EventRegistration<'a>),
-}
-#[cfg(feature = "iceoryx2")]
-impl InputVisitorMut for Registrations<'_, '_> {
-    fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
-        if let Some(registration) = endpoint.take_registration() {
-            (self.visit)(registration);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -630,22 +537,5 @@ mod tests {
         assert_true!(execute_callback(&mut node, &context).unwrap());
         result_in.update();
         assert_that!(result_in.input_forwardable().pop().unwrap().message, eq(9));
-    }
-
-    #[gtest]
-    fn replay_events_are_rejected_on_endpoints_without_event_support() {
-        let mut numbers = ChannelPlan::<u32>::new("numbers");
-        let number_in = numbers.subscriber(1);
-        let numbers = numbers.allocate().unwrap();
-        let numbers = numbers.bind();
-        let mut node = CallbackNode::new(
-            Required(numbers.take_subscriber(&number_in).unwrap()),
-            (),
-            |_: &Required<Subscriber<'_, u32>>, _: &mut (), _: &Context| -> Result<(), LoanError> {
-                Ok(())
-            },
-        );
-
-        assert_that!(node.stage_iox2_event(0, 1, 1), err(anything()));
     }
 }

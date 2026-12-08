@@ -462,6 +462,28 @@ pub struct ChannelBindings<'graph_storage, T> {
 }
 
 impl<'graph_storage, T> ChannelBindings<'graph_storage, T> {
+    pub fn channel_name(&self) -> &ChannelName {
+        &self.channel
+    }
+
+    /// Declared publisher slots, including ones already taken.
+    pub fn publisher_count(&self) -> usize {
+        self.publishers.len()
+    }
+
+    /// Take a publisher by declaration index when no key was retained.
+    pub fn take_publisher_at(
+        &self,
+        index: usize,
+    ) -> Result<Publisher<'graph_storage, T>, EndpointError> {
+        self.publishers
+            .get(index)
+            .ok_or(EndpointError::InvalidIndex(index))?
+            .borrow_mut()
+            .take()
+            .ok_or(EndpointError::AlreadyTaken)
+    }
+
     pub fn configure_publisher<R>(
         &self,
         key: &PublisherKey<T>,

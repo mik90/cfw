@@ -9,11 +9,6 @@ use alloc::vec::Vec;
 pub const EXECUTION_LOG_CHANNEL: &str = "execution_log";
 /// Maximum number of input/output messages recorded per execution.
 pub const MAX_RECORDED_MESSAGES: usize = 16;
-/// Maximum number of input/output iox2 events recorded per execution.
-pub const MAX_RECORDED_EVENTS: usize = 16;
-/// Iox2 events observed at the readiness/injection boundary. Kept separate from
-/// [`ExecutionRecord`] because an observation may not produce an execution.
-pub const IOX2_EVENT_RECORD_CHANNEL: &str = "iox2_event_records";
 pub const EXECUTION_LOG_DESCRIPTOR_ARTIFACT: &str = "execution_log_descriptor";
 pub const INTERN_TABLES_ARTIFACT: &str = "intern_tables";
 
@@ -109,27 +104,6 @@ pub struct LoggedMessage {
     pub ordinal: usize,
     pub header: MessageHeader,
 }
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct LoggedIox2Event {
-    pub ordinal: usize,
-    pub event_id: usize,
-    pub count: u64,
-}
-/// An iox2 event seen at the readiness/injection boundary. This is not the event
-/// snapshot consumed by an invocation; those are recorded inline in
-/// [`ExecutionRecord::iox2_events`].
-///
-/// The observation is independent of when required inputs or pool capacity permit
-/// that callback to execute.
-#[derive(Debug, Clone)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub struct Iox2EventRecord {
-    pub callback_id: crate::string_interner::CallbackId,
-    pub observed_at: FrameworkTime,
-    #[cfg_attr(feature = "serde", serde(alias = "event"))]
-    pub iox2_event: LoggedIox2Event,
-}
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum Outcome {
@@ -149,13 +123,6 @@ pub struct ExecutionRecord {
     /// Measured body runtime, not simulator modeled occupancy.
     pub body_duration_ns: u64,
     pub inputs: StaticVec<LoggedMessage, MAX_RECORDED_MESSAGES>,
-    /// Iox2 events consumed by this invocation. Recorded inline because events
-    /// carry no payload and are too small to justify an identity lookup.
-    #[cfg_attr(feature = "serde", serde(alias = "events"))]
-    pub iox2_events: StaticVec<LoggedIox2Event, MAX_RECORDED_EVENTS>,
-    /// Iox2 events attempted by this invocation, with the same inline rationale.
-    #[cfg_attr(feature = "serde", serde(alias = "output_events"))]
-    pub output_iox2_events: StaticVec<LoggedIox2Event, MAX_RECORDED_EVENTS>,
     /// Committed outputs for Committed, attempts for CommitPanicked, otherwise empty.
     pub outputs: StaticVec<LoggedMessage, MAX_RECORDED_MESSAGES>,
     pub outcome: Outcome,

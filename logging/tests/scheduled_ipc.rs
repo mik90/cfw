@@ -1,7 +1,7 @@
 #![cfg(all(feature = "serde", feature = "iceoryx2"))]
-use callback::iox2::{Iox2ChannelPlan, Iox2EventBindings, Iox2NotifyOutput, Iox2Runtime};
+use callback::iox2::{Iox2NotifyOutput, Iox2Runtime};
 use callback::{ChannelPlan, message::MessageHeader, time::FrameworkTime};
-use callback_graph::GraphBuilder;
+use callback_graph::{GraphBuilder, GraphPlan};
 use logging::{CapturePlan, FlushTrigger, LogFileWriter, LoggingScope};
 use std::{
     sync::{
@@ -33,29 +33,39 @@ impl LogFileWriter for Writer {
 fn real_ipc_event_requests_a_flush_without_data_arrival_triggering_it() {
     let runtime = Iox2Runtime::new().unwrap();
     let name = format!("cfw_scheduled_flush_{}", std::process::id());
+    let mirror = callback::iox2::event_mirror_channel(&name);
     let mut data = ChannelPlan::<u64>::new("data");
-    let mut events = Iox2ChannelPlan::<()>::new(name, &runtime);
     let publisher = data.publisher(1);
     let capture = CapturePlan::declare(&mut data, 1);
-    let trigger = events.events(4);
-    let notifier = events.notifier();
-    let storage = (data.allocate().unwrap(), events.allocate().unwrap());
-    let data = storage.0.bind();
-    let events = storage.1.bind().unwrap();
+    let mut plan = GraphPlan::with_iox2_runtime(runtime);
+    let trigger = plan.event(&name, 4).unwrap();
+    let notifier = plan.notifier(&name).unwrap();
+    let storage = data.allocate().unwrap();
+    let event_storage = plan.allocate().unwrap();
+    let data = storage.bind();
+    let events = event_storage.bind().unwrap();
     let mut publisher = data.take_publisher(&publisher).unwrap();
-    let mut notifier = events.take_notifier(&notifier).unwrap();
+    let mut notifier = events
+        .events(&name)
+        .unwrap()
+        .take_notifier(&notifier)
+        .unwrap();
     let messages = Arc::new(AtomicUsize::new(0));
     let logger = LoggingScope::new(
         Writer(messages.clone()),
         vec![capture.bind(&data).unwrap()],
         1,
     );
+    let graph = GraphBuilder::with_channel_names(["data", name.as_str(), mirror.as_str()])
+        .build()
+        .unwrap()
+        .with_sources(events.take_event_sources().unwrap());
     let graph = logger
         .attach_event(
-            GraphBuilder::with_channel_names([storage.0.name(), storage.1.name()])
-                .build()
-                .unwrap(),
-            vec![FlushTrigger::ipc(events.take_event(&trigger).unwrap())],
+            graph,
+            vec![FlushTrigger::ipc(
+                events.events(&name).unwrap().take_event(&trigger).unwrap(),
+            )],
         )
         .unwrap();
     publisher.publish(42).unwrap();

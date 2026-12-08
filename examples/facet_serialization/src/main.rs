@@ -171,7 +171,7 @@ fn run_live(
     let captures = GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(32))?;
     let storage = plan.allocate()?;
     let (graph, bindings) = storage.bind_and_build()?;
-    let execution_log = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(32, 8))?;
+    let execution_log = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(32))?;
     let log_storage = execution_log.allocate()?;
     let (graph, metadata, execution_captures) = log_storage.attach(graph)?;
     let mut captures = captures.bind(&bindings)?;

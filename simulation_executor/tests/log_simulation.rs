@@ -343,7 +343,7 @@ fn record_sort_and_simulate_current_format_end_to_end() {
     let bytes = Bytes::default();
     with_graph(|graph, source, input_capture, output_capture| {
         let log_plan =
-            logging::ExecutionLogPlan::for_graph(&graph, logging::ExecutionLogOptions::new(8, 2))
+            logging::ExecutionLogPlan::for_graph(&graph, logging::ExecutionLogOptions::new(8))
                 .unwrap();
         let log_storage = log_plan.allocate().unwrap();
         let (graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
@@ -406,36 +406,30 @@ fn record_sort_and_simulate_current_format_end_to_end() {
 
 fn event_reader(channel: &str, ordinal: usize) -> SortedLogStreamReader {
     use callback::execution_log_schema::*;
+    let mirror = callback::iox2::event_mirror_channel(channel);
     let descriptor = ExecutionDescriptor {
         callbacks: vec![CallbackDescriptor {
             mode: ExecutionLogMode::Full,
             name: "absent".into(),
             endpoints: vec![EndpointDescriptor {
-                ordinal: 0,
-                channel: channel.into(),
+                ordinal,
+                channel: mirror.clone(),
                 direction: Direction::Received,
-                transport: Transport::Iox2Event,
-                payload_type: "()".into(),
+                transport: Transport::Native,
+                payload_type: std::any::type_name::<callback::iox2::EventRecord>().into(),
                 publisher_index: None,
             }],
         }],
-        logged_channels: vec![],
+        logged_channels: vec![mirror.clone()],
     };
-    let event = Iox2EventRecord {
-        callback_id: callback::string_interner::CallbackId::from_index(0).unwrap(),
-        observed_at: at(10),
-        iox2_event: LoggedIox2Event {
-            ordinal,
-            event_id: 0,
-            count: 1,
-        },
+    let event = callback::iox2::EventRecord {
+        event_id: iceoryx2::prelude::EventId::new(10),
+        count: 1,
     };
+    let bytes = [10_u64.to_le_bytes(), 1_u64.to_le_bytes()].concat();
+    let _ = event;
     SortedLogStreamReader::from_entries(
-        vec![entry(
-            10,
-            IOX2_EVENT_RECORD_CHANNEL,
-            &serde_json::to_vec(&event).unwrap(),
-        )],
+        vec![entry(10, mirror.as_str(), &bytes)],
         descriptor_artifacts(&descriptor),
     )
     .unwrap()
@@ -463,31 +457,22 @@ fn descriptor_artifacts(
 }
 #[test]
 fn events_validate_descriptors_targets_and_channel_filters() {
+    let empty = || GraphBuilder::new().build().unwrap();
+    // Without a replay source the feed refuses to construct.
     assert!(
-        LogSimulation::new(
-            GraphBuilder::new().build().unwrap(),
-            event_reader("events", 9),
-            []
-        )
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("ordinal")
+        LogSimulation::new(empty(), event_reader("events", 9), [])
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("no replay source")
     );
-    let mut invalid = LogSimulation::new(
-        GraphBuilder::new().build().unwrap(),
-        event_reader("events", 0),
-        [],
-    )
-    .unwrap();
-    assert!(matches!(invalid.step(), Err(StepError::Action(_))));
-    assert!(matches!(invalid.step(), Err(StepError::Poisoned)));
+    let mirror = callback::iox2::event_mirror_channel("events");
     let mut denied = LogSimulation::with_options(
-        GraphBuilder::new().build().unwrap(),
+        empty(),
         event_reader("events", 0),
         [],
         LogSimulationOptions {
-            denylist: HashSet::from(["events".into()]),
+            denylist: HashSet::from([mirror]),
             ..Default::default()
         },
     )
@@ -502,8 +487,9 @@ mod ipc {
     use callback::{
         Context, RequiredInput,
         execution_log_schema::*,
-        iox2::{Iox2ChannelPlan, Iox2Event, Iox2OptionalInput, Iox2Runtime},
+        iox2::{EventRecord, Iox2Event, Iox2OptionalInput, Iox2Runtime},
     };
+    use callback_graph::GraphPlan;
     use std::sync::{Arc, Mutex};
     type Trace = Arc<Mutex<Vec<(&'static str, FrameworkTime, u64, u64)>>>;
     struct Observe {
@@ -528,51 +514,55 @@ mod ipc {
     }
     #[test]
     #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
-    fn per_recipient_events_survive_gating_without_multiplying_fanout() {
+    fn mirrored_events_survive_gating_and_broadcast_to_every_subscriber() {
         let runtime = Iox2Runtime::new().unwrap();
         let name = format!("log_sim_recipients_{}", std::process::id());
-        let mut events = Iox2ChannelPlan::<u64>::new(&name, &runtime);
-        let mut gate = ChannelPlan::<u64>::new("gate");
-        let a = ObserveDeclaration::from_keys(
-            events.events(4),
-            gate.subscriber(1),
-            events.subscriber(1),
-        );
-        let b = ObserveDeclaration::from_keys(
-            events.events(4),
-            gate.subscriber(1),
-            events.subscriber(1),
-        );
-        let data_source = events.publisher(1);
-        let source = ReplaySourcePlan::declare(&mut gate, 1);
-        let storage = (events.allocate().unwrap(), gate.allocate().unwrap());
-        let events = storage.0.bind().unwrap();
-        let gate = storage.1.bind();
+        let mirror = callback::iox2::event_mirror_channel(&name);
+        let mut plan = GraphPlan::with_iox2_runtime(runtime);
+        let event_a = plan.event(&name, 4).unwrap();
+        let event_b = plan.event(&name, 4).unwrap();
+        let gate_a = plan.native::<u64>("gate").unwrap().subscriber(1);
+        let gate_b = plan.native::<u64>("gate").unwrap().subscriber(1);
+        let data_a = plan.ipc_subscriber::<u64>(&name, 1).unwrap();
+        let data_b = plan.ipc_subscriber::<u64>(&name, 1).unwrap();
+        let data_source = plan.ipc_publisher::<u64>(&name, 1).unwrap();
+        let event_injection = plan.native::<EventRecord>(&mirror).unwrap().publisher(1);
+        let source = ReplaySourcePlan::declare(plan.native::<u64>("gate").unwrap(), 1);
+        let storage = plan.allocate().unwrap();
+        let bindings = storage.bind().unwrap();
         let trace: Trace = Default::default();
-        let mut graph = GraphBuilder::with_channel_names([storage.0.name(), storage.1.name()]);
+        let mut graph = GraphBuilder::with_channel_names([name.as_str(), mirror.as_str(), "gate"]);
         // Current graph indices differ from the log: resolve by callback name.
-        graph.add_scheduled_callback(
-            "b",
-            CallbackSchedule::input_triggered().with_execution_duration(Duration::from_nanos(2)),
-            || {
-                Ok(Observe {
-                    name: "b",
-                    trace: trace.clone(),
-                }
-                .bind(b, &events, &gate, &events)?)
-            },
-        );
-        graph.add_scheduled_callback(
-            "a",
-            CallbackSchedule::input_triggered().with_execution_duration(Duration::from_nanos(2)),
-            || {
-                Ok(Observe {
-                    name: "a",
-                    trace: trace.clone(),
-                }
-                .bind(a, &events, &gate, &events)?)
-            },
-        );
+        for (callback, event, gate, data) in [
+            ("b", event_b, gate_b, data_b),
+            ("a", event_a, gate_a, data_a),
+        ] {
+            let name = name.clone();
+            let trace = trace.clone();
+            let bindings = &bindings;
+            graph.add_scheduled_callback(
+                callback,
+                CallbackSchedule::input_triggered()
+                    .with_execution_duration(Duration::from_nanos(2)),
+                move || {
+                    let declaration = ObserveDeclaration::from_keys(event, gate, data);
+                    Ok(Observe {
+                        name: callback,
+                        trace: trace.clone(),
+                    }
+                    .bind(
+                        declaration,
+                        bindings.events(&name)?,
+                        bindings.native::<u64>("gate")?,
+                        bindings.ipc::<u64>(&name)?,
+                    )?)
+                },
+            );
+        }
+        let graph = graph
+            .build()
+            .unwrap()
+            .with_sources(bindings.take_event_sources().unwrap());
         let descriptor = ExecutionDescriptor {
             callbacks: ["a", "b"]
                 .into_iter()
@@ -582,10 +572,10 @@ mod ipc {
                     endpoints: vec![
                         EndpointDescriptor {
                             ordinal: 0,
-                            channel: name.clone().into(),
+                            channel: mirror.clone(),
                             direction: Direction::Received,
-                            transport: Transport::Iox2Event,
-                            payload_type: "()".into(),
+                            transport: Transport::Native,
+                            payload_type: std::any::type_name::<EventRecord>().into(),
                             publisher_index: None,
                         },
                         EndpointDescriptor {
@@ -607,36 +597,37 @@ mod ipc {
                     ],
                 })
                 .collect(),
-            logged_channels: vec!["gate".into(), name.clone().into()],
+            logged_channels: vec!["gate".into(), name.clone().into(), mirror.clone()],
         };
-        let mut rows = Vec::new();
-        for callback_index in 0..2 {
-            rows.push(entry(
-                10,
-                IOX2_EVENT_RECORD_CHANNEL,
-                &serde_json::to_vec(&Iox2EventRecord {
-                    callback_id: callback::string_interner::CallbackId::from_index(callback_index)
-                        .unwrap(),
-                    observed_at: at(10),
-                    iox2_event: LoggedIox2Event {
-                        ordinal: 0,
-                        event_id: 0,
-                        count: 3,
-                    },
-                })
-                .unwrap(),
-            ));
-        }
-        rows.push(entry(10, &name, b"42"));
-        rows.push(entry(15, "gate", b"7"));
+        let event_bytes = [0_u64.to_le_bytes(), 3_u64.to_le_bytes()].concat();
+        let rows = vec![
+            entry(10, &name, b"42"),
+            entry(10, &mirror, &event_bytes),
+            entry(15, "gate", b"7"),
+        ];
         let log =
             SortedLogStreamReader::from_entries(rows, descriptor_artifacts(&descriptor)).unwrap();
         let mut simulation = LogSimulation::with_options(
-            graph.build().unwrap(),
+            graph,
             log,
             [
-                source.bind(&gate).unwrap(),
-                logging::ReplaySource::iox2(events.take_publisher(&data_source).unwrap()),
+                source
+                    .bind(bindings.native::<u64>("gate").unwrap())
+                    .unwrap(),
+                logging::ReplaySource::iox2(
+                    bindings
+                        .ipc::<u64>(&name)
+                        .unwrap()
+                        .take_publisher(&data_source)
+                        .unwrap(),
+                ),
+                logging::ReplaySource::native(
+                    bindings
+                        .native::<EventRecord>(&mirror)
+                        .unwrap()
+                        .take_publisher(&event_injection)
+                        .unwrap(),
+                ),
             ],
             LogSimulationOptions {
                 simulation: Some(SimulationConfig {

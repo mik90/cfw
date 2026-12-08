@@ -77,30 +77,31 @@ enum Action<'graph_storage> {
     ),
 }
 
-#[cfg(feature = "iceoryx2")]
-pub(crate) use callback::iox2::Iox2EventTarget as EventTarget;
-
 /// Borrowed, discrete-event simulation with deterministic batch commits.
 /// A failed step poisons the session: callback state and consumed inputs cannot
 /// be rolled back. Retained message handles remain valid for their storage borrow.
 pub struct SimulationState<'graph_storage> {
     timers: Arc<std::sync::atomic::AtomicBool>,
-    callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
-    names: Vec<String>,
+    pub(crate) callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
+    pub(crate) names: Vec<String>,
     schedules: Vec<CallbackSchedule>,
     nodes: Vec<NodeState>,
     notifications: Vec<Arc<Notification>>,
     metadata: GraphMetadata,
     config: SimulationConfig,
-    time: FrameworkTime,
+    pub(crate) time: FrameworkTime,
     step_count: Saturating<usize>,
-    failed: bool,
+    pub(crate) failed: bool,
     actions: BTreeMap<(FrameworkTime, usize), Action<'graph_storage>>,
     action_sequence: usize,
     #[cfg(feature = "iceoryx2")]
-    pub(crate) events: Vec<callback::iox2::Iox2EventRegistration<'graph_storage>>,
+    pub(crate) sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    /// Notifications queued for playback at their recorded time.
     #[cfg(feature = "iceoryx2")]
-    pub(crate) event_targets: BTreeMap<(String, usize), EventTarget<'graph_storage>>,
+    pub(crate) pending_events:
+        BTreeMap<(FrameworkTime, usize), (callback::ChannelName, callback::iox2::EventRecord)>,
+    #[cfg(feature = "iceoryx2")]
+    pub(crate) pending_event_sequence: usize,
 }
 
 impl<'graph_storage> SimulationState<'graph_storage> {
@@ -117,7 +118,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 "at least one virtual pool and a valid start time are required".into(),
             ));
         }
-        let (callbacks, metadata) = graph.into_parts();
+        let parts = graph.into_parts();
         let mut state = Self {
             timers: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             callbacks: Vec::new(),
@@ -125,7 +126,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             schedules: Vec::new(),
             nodes: Vec::new(),
             notifications: Vec::new(),
-            metadata,
+            metadata: parts.metadata,
             time: config.start_time,
             config,
             step_count: Saturating(0),
@@ -133,11 +134,13 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             actions: BTreeMap::new(),
             action_sequence: 0,
             #[cfg(feature = "iceoryx2")]
-            events: Vec::new(),
+            sources: parts.sources,
             #[cfg(feature = "iceoryx2")]
-            event_targets: BTreeMap::new(),
+            pending_events: BTreeMap::new(),
+            #[cfg(feature = "iceoryx2")]
+            pending_event_sequence: 0,
         };
-        for mut node in callbacks {
+        for mut node in parts.callbacks {
             if node.schedule.period.is_some_and(|period| period.is_zero()) {
                 return Err(StepError::InvalidConfig(format!(
                     "callback '{}' has a zero period",
@@ -170,25 +173,6 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             }
             let notification = Arc::new(Notification(AtomicU8::new(0)));
             node.callback.set_waker(notification.clone());
-            #[cfg(feature = "iceoryx2")]
-            {
-                let mut registrations = Vec::new();
-                node.callback
-                    .take_iox2_events(&mut |registration| registrations.push(registration));
-                let targets = callback::iox2::event_targets(
-                    &registrations,
-                    node.callback.recording_endpoints(),
-                )
-                .map_err(|error| {
-                    StepError::InvalidConfig(format!("callback '{}': {error}", node.name))
-                })?;
-                state.event_targets.extend(
-                    targets
-                        .into_iter()
-                        .map(|(ordinal, target)| ((node.name.to_string(), ordinal), target)),
-                );
-                state.events.extend(registrations);
-            }
             let input_requested = node.callback.has_pending_inputs();
             let requested = node.schedule.run_on_start || input_requested;
             let next = if node.schedule.run_on_start {
@@ -295,29 +279,49 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         Err(StepError::StepLimitExceeded)
     }
 
-    fn poll_events(&self) -> Result<(), StepError> {
+    fn poll_events(&mut self) -> Result<(), StepError> {
         #[cfg(feature = "iceoryx2")]
         if self.config.poll_external_events {
-            for event in &self.events {
+            let now = self.time;
+            for source in &mut self.sources {
                 let mut observed = false;
-                event
+                source
                     .listener
                     .try_wait(|activation| {
-                        let record = callback::iox2::EventRecord {
+                        let _ = source.sink.publish(callback::iox2::EventRecord {
                             event_id: activation.id,
                             count: activation.count,
-                        };
-                        if let Some(observer) = &event.observer {
-                            observer(self.time, record);
-                        }
-                        event.staging.push(record);
+                        });
                         observed = true;
                     })
                     .map_err(|e| StepError::Iox2Event(e.to_string()))?;
                 if observed {
-                    event.wake.wake();
+                    source.sink.flush(now);
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// Play back notifications queued by `schedule_event` at their due time.
+    #[cfg(feature = "iceoryx2")]
+    fn inject_due_events(&mut self) -> Result<(), StepError> {
+        while self
+            .pending_events
+            .first_key_value()
+            .is_some_and(|((at, _), _)| *at <= self.time)
+        {
+            let ((at, _), (channel, record)) = self
+                .pending_events
+                .pop_first()
+                .expect("checked a pending event exists");
+            let source = self
+                .sources
+                .iter_mut()
+                .find(|source| source.mirror == channel)
+                .ok_or_else(|| StepError::UnknownEventChannel(channel.to_string()))?;
+            let _ = source.sink.publish(record);
+            source.sink.flush(at);
         }
         Ok(())
     }
@@ -381,6 +385,8 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 }
             }
         }
+        #[cfg(feature = "iceoryx2")]
+        self.inject_due_events()?;
         self.poll_events()?;
         self.refresh();
         let mut candidates: Vec<_> = self

@@ -1,6 +1,6 @@
 //! Name tables are the first artifact in a logging stream. Array positions are IDs.
 use crate::{BoxedLogError, LogFileWriter};
-use callback::execution_log_schema::{EXECUTION_LOG_CHANNEL, IOX2_EVENT_RECORD_CHANNEL};
+use callback::execution_log_schema::EXECUTION_LOG_CHANNEL;
 pub use callback::execution_log_schema::{INTERN_TABLES_ARTIFACT, InternTables};
 use std::sync::{Arc, Mutex};
 
@@ -67,7 +67,6 @@ impl Registry {
                 state.tables.channels.intern(channel);
             }
             state.tables.channels.intern(EXECUTION_LOG_CHANNEL);
-            state.tables.channels.intern(IOX2_EVENT_RECORD_CHANNEL);
         }
         registry
     }

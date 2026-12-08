@@ -109,8 +109,8 @@ impl GraphPlan {
                 requirements.insert(name.clone(), config);
             }
         }
-        for (name, (plan, _)) in &self.events {
-            let events = plan.required_config()?;
+        for (name, event) in &self.events {
+            let events = event.plan.required_config()?;
             match requirements.entry(name.clone()) {
                 Entry::Vacant(entry) => {
                     entry.insert(events);
@@ -228,7 +228,7 @@ impl GraphPlan {
         self.channels.get_mut(name).unwrap().subscribers += 1;
         Ok(key)
     }
-    fn event_plan(&mut self, name: &str) -> Result<&mut (Iox2ChannelPlan<()>, usize), BuildError> {
+    fn event_plan(&mut self, name: &str) -> Result<&mut EventChannelPlan, BuildError> {
         if self.channels.get(name).is_some_and(|c| !c.plan.is_iox2()) {
             return Err(BuildError(format!(
                 "channel '{name}': mixes native and IPC transports"
@@ -238,23 +238,77 @@ impl GraphPlan {
         Ok(self
             .events
             .entry(name.into())
-            .or_insert_with(|| (Iox2ChannelPlan::new(name, &runtime), 0)))
+            .or_insert_with(|| EventChannelPlan::new(name, &runtime)))
     }
+
+    /// Declare one callback event input.
+    ///
+    /// The event service gets a single listener per channel. Callbacks consume the
+    /// notifications through a native mirror channel named by
+    /// [`callback::iox2::event_mirror_channel`], which lets logging, replay and
+    /// simulation treat them like any other native message.
     pub fn event(&mut self, name: &str, capacity: usize) -> Result<Iox2EventKey, BuildError> {
         let entry = self.event_plan(name)?;
-        entry.1 += 1;
-        let key = entry.0.events(capacity);
-        self.endpoints.push(endpoints::PlannedEndpoint::new::<()>(
-            name,
-            callback::Direction::Received,
-            callback::Transport::Iox2Event,
-            key.index(),
-            capacity,
-        ));
-        Ok(key)
+        if !entry.listener {
+            entry.plan.listener();
+            entry.listener = true;
+        }
+        entry.endpoints += 1;
+
+        let mirror_name = callback::iox2::event_mirror_channel(name);
+        let declare_bridge = self
+            .channels
+            .get(mirror_name.as_str())
+            .is_none_or(|channel| channel.publishers == 0);
+        if declare_bridge {
+            self.native::<callback::iox2::EventRecord>(mirror_name.as_str())?
+                .publisher(capacity);
+            self.channels
+                .get_mut(mirror_name.as_str())
+                .expect("mirror channel was just declared")
+                .publishers += 1;
+            crate::capture::CaptureProbe::<callback::iox2::EventRecord>::default()
+                .register_native(self, mirror_name.as_str())?;
+            crate::replay::DecodeProbe::<callback::iox2::EventRecord>::default()
+                .register_native(self, mirror_name.as_str())?;
+        }
+
+        let subscriber = self
+            .native::<callback::iox2::EventRecord>(mirror_name.as_str())?
+            .subscriber_with_policy(
+                capacity,
+                callback::SubscriberPolicy {
+                    trigger: true,
+                    keep_across_runs: false,
+                },
+            );
+        self.channels
+            .get_mut(mirror_name.as_str())
+            .expect("mirror channel was just declared")
+            .subscribers += 1;
+        self.endpoints.push(
+            endpoints::PlannedEndpoint::new::<callback::iox2::EventRecord>(
+                mirror_name.as_str(),
+                callback::Direction::Received,
+                callback::Transport::Native,
+                subscriber.index(),
+                capacity,
+            ),
+        );
+        Ok(Iox2EventKey::new(name.into(), subscriber))
     }
+
     pub fn notifier(&mut self, name: &str) -> Result<Iox2NotifierKey, BuildError> {
-        let key = self.event_plan(name)?.0.notifier();
+        self.notifier_with_id(name, 0)
+    }
+
+    pub fn notifier_with_id(
+        &mut self,
+        name: &str,
+        event_id: usize,
+    ) -> Result<Iox2NotifierKey, BuildError> {
+        let entry = self.event_plan(name)?;
+        let key = entry.plan.notifier_with_id(event_id);
         self.endpoints.push(endpoints::PlannedEndpoint::new::<()>(
             name,
             callback::Direction::Published,
@@ -264,8 +318,13 @@ impl GraphPlan {
         ));
         Ok(key)
     }
+
     pub fn require_event(&self, name: &str) -> Result<(), BuildError> {
-        if self.events.get(name).is_some_and(|(_, count)| *count > 0) {
+        if self
+            .events
+            .get(name)
+            .is_some_and(|event| event.endpoints > 0)
+        {
             Ok(())
         } else {
             Err(BuildError(format!(
@@ -274,7 +333,26 @@ impl GraphPlan {
         }
     }
 }
-impl GraphBindings<'_> {
+
+/// Planning state for one iceoryx2 event service.
+pub(crate) struct EventChannelPlan {
+    pub(crate) plan: Iox2ChannelPlan<()>,
+    /// Number of callback event inputs, used by `require_event`.
+    pub(crate) endpoints: usize,
+    /// Whether the single service listener has been declared.
+    pub(crate) listener: bool,
+}
+
+impl EventChannelPlan {
+    fn new(name: &str, runtime: &Arc<Iox2Runtime>) -> Self {
+        Self {
+            plan: Iox2ChannelPlan::new(name, runtime),
+            endpoints: 0,
+            listener: false,
+        }
+    }
+}
+impl<'a> GraphBindings<'a> {
     pub fn ipc<T: Debug + ZeroCopySend + Send + Sync + 'static>(
         &self,
         name: &str,
@@ -285,11 +363,32 @@ impl GraphBindings<'_> {
             .and_then(|a| a.downcast_ref())
             .ok_or_else(|| BuildError(format!("channel '{name}': IPC type/transport mismatch")))
     }
-    pub fn events(&self, name: &str) -> Result<&Iox2Bindings<()>, BuildError> {
-        self.events
+    /// Take the listener and mirror publisher for every event channel that has
+    /// callbacks consuming its notifications.
+    pub fn take_event_sources(&self) -> Result<Vec<Iox2EventSource<'a>>, BuildError> {
+        let mut sources = Vec::new();
+        for name in self.events.keys() {
+            let mirror = callback::iox2::event_mirror_channel(name.as_str());
+            if self.channels.contains_key(&mirror) {
+                sources.push(self.events(name.as_str())?.take_source(name.clone())?);
+            }
+        }
+        Ok(sources)
+    }
+
+    pub fn events(&self, name: &str) -> Result<Iox2EventBindings<'_, 'a>, BuildError> {
+        let service = self
+            .events
             .get(name)
             .and_then(|b| b.iox2_any())
-            .and_then(|a| a.downcast_ref())
-            .ok_or_else(|| BuildError(format!("channel '{name}': no event bindings")))
+            .and_then(|a| a.downcast_ref::<Iox2Bindings<()>>())
+            .ok_or_else(|| BuildError(format!("channel '{name}': no event bindings")))?;
+        let mirror_name = callback::iox2::event_mirror_channel(name);
+        let mirror = if self.channels.contains_key(&mirror_name) {
+            Some(self.native::<callback::iox2::EventRecord>(mirror_name.as_str())?)
+        } else {
+            None
+        };
+        Ok(Iox2EventBindings::new(service, mirror))
     }
 }

@@ -1,15 +1,15 @@
 #![cfg(feature = "iceoryx2")]
 use callback::iox2::{
-    Iox2ChannelConfig, Iox2ChannelPlan, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output,
-    Iox2Runtime, Iox2SpanInput,
+    EventRecord, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output, Iox2Runtime,
+    Iox2SpanInput,
 };
-use callback::{Callback, message::MessageHeader, time::FrameworkTime};
-use callback_graph::GraphBuilder;
+use callback::time::FrameworkTime;
+use callback_graph::{GraphBuilder, GraphPlan};
 use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, OutputCapture, ReplayBindings, ReplayLog};
 use iceoryx2::prelude::ZeroCopySend;
 use logging::{
-    Capture, ExecutionLogOptions, ExecutionLogPlan, LogFileWriter, LogSession, ReplaySource,
+    Capture, CapturePlan, ExecutionLogOptions, ExecutionLogPlan, LogSession, ReplaySource,
 };
 use std::{
     io::Write,
@@ -29,13 +29,6 @@ impl Write for Bytes {
 }
 fn at(n: i64) -> FrameworkTime {
     FrameworkTime::from_nanos(n)
-}
-fn input_header(publisher_index: u32, batch_index: u32) -> MessageHeader {
-    MessageHeader {
-        published_at: at(1),
-        publisher_index,
-        batch_index,
-    }
 }
 #[repr(C)]
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize, ZeroCopySend)]
@@ -57,13 +50,12 @@ impl Observe {
             event.records().collect::<Vec<_>>(),
             [(iceoryx2::prelude::EventId::new(9), 5)]
         );
-        assert_eq!(*first.header().unwrap(), input_header(3, 0));
-        assert_eq!(*second.header().unwrap(), input_header(4, 1));
         output.value = first.value().unwrap() + second.value().unwrap() + event.count();
         output.send();
         notify.send();
     }
 }
+
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
 fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local() {
@@ -72,99 +64,147 @@ fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local
     let input_name = format!("exact_input_{}", std::process::id());
     let output_name = format!("exact_output_{}", std::process::id());
     let notify_name = format!("exact_notify_{}", std::process::id());
+    let mirror = callback::iox2::event_mirror_channel(&input_name);
     {
-        let mut input = Iox2ChannelPlan::new(&input_name, &runtime);
-        let mut output = Iox2ChannelPlan::new(&output_name, &runtime);
-        output.publisher(1); // Unused storage precedes the recorded output endpoint.
-        let mut notify =
-            Iox2ChannelPlan::<()>::new(&notify_name, &runtime).with_config(Iox2ChannelConfig {
-                event_id_max_value: 17,
-                ..Default::default()
-            });
-        let declaration = ObserveDeclaration::from_keys(
-            input.subscriber(1),
-            input.subscriber(1),
-            input.events(4),
-            output.publisher(1),
-            notify.notifier_with_id(17),
-        );
-        let capture_input = input.subscriber(1);
-        let capture_output = output.subscriber(1);
-        let storage = (
-            input.allocate().unwrap(),
-            output.allocate().unwrap(),
-            notify.allocate().unwrap(),
-        );
-        let input = storage.0.bind().unwrap();
-        let output = storage.1.bind().unwrap();
-        let notify = storage.2.bind().unwrap();
-        input
-            .replay_input(declaration.first_key())
+        let mut plan = GraphPlan::with_iox2_runtime(runtime.clone());
+        let first = plan.ipc_subscriber::<u64>(&input_name, 1).unwrap();
+        let second = plan.ipc_subscriber::<u64>(&input_name, 1).unwrap();
+        let first_source = plan
+            .iox2::<u64>(&input_name)
             .unwrap()
-            .inject(input_header(3, 0), 7)
-            .unwrap();
-        input
-            .replay_input(declaration.second_key())
+            .publisher_with_notification(1, callback::iox2::Iox2Notification::Silent);
+        let second_source = plan
+            .iox2::<u64>(&input_name)
             .unwrap()
-            .inject(input_header(4, 1), 11)
-            .unwrap();
-        let mut callback = Observe
-            .bind(declaration, &input, &input, &input, &output, &notify)
-            .unwrap();
-        callback.stage_iox2_event(2, 9, 5).unwrap();
+            .publisher_with_notification(1, callback::iox2::Iox2Notification::Silent);
+        let event = plan.event(&input_name, 4).unwrap();
+        let event_injection = plan.native::<EventRecord>(&mirror).unwrap().publisher(1);
+        let output = plan.ipc_publisher::<Value>(&output_name, 1).unwrap();
+        let notify = plan.notifier_with_id(&notify_name, 17).unwrap();
+        let capture_input = plan.ipc_subscriber::<u64>(&input_name, 2).unwrap();
+        let capture_output = plan.ipc_subscriber::<Value>(&output_name, 1).unwrap();
+        let capture_mirror = CapturePlan::declare(plan.native::<EventRecord>(&mirror).unwrap(), 4);
+        let storage = plan.allocate().unwrap();
+        let bindings = storage.bind().unwrap();
+        let first_source = Arc::new(Mutex::new(
+            bindings
+                .ipc::<u64>(&input_name)
+                .unwrap()
+                .take_publisher(&first_source)
+                .unwrap(),
+        ));
+        let second_source = Arc::new(Mutex::new(
+            bindings
+                .ipc::<u64>(&input_name)
+                .unwrap()
+                .take_publisher(&second_source)
+                .unwrap(),
+        ));
+        let event_source = Arc::new(Mutex::new(
+            bindings
+                .native::<EventRecord>(&mirror)
+                .unwrap()
+                .take_publisher(&event_injection)
+                .unwrap(),
+        ));
         let mut graph = GraphBuilder::with_channel_names([
-            storage.0.name(),
-            storage.1.name(),
-            storage.2.name(),
+            input_name.as_str(),
+            output_name.as_str(),
+            notify_name.as_str(),
+            mirror.as_str(),
         ]);
-        graph.add_callback("observe", || Ok(callback));
-        let graph = graph.build().unwrap();
-        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(2, 4)).unwrap();
+        graph.add_scheduled_callback(
+            "observe",
+            callback_graph::CallbackSchedule::on_start()
+                .with_execution_duration(std::time::Duration::ZERO),
+            || {
+                let declaration = ObserveDeclaration::from_keys(
+                    first.clone(),
+                    second.clone(),
+                    event.clone(),
+                    output.clone(),
+                    notify.clone(),
+                );
+                Ok(Observe.bind(
+                    declaration,
+                    bindings.ipc::<u64>(&input_name)?,
+                    bindings.ipc::<u64>(&input_name)?,
+                    bindings.events(&input_name)?,
+                    bindings.ipc::<Value>(&output_name)?,
+                    bindings.events(&notify_name)?,
+                )?)
+            },
+        );
+        let graph = graph
+            .build()
+            .unwrap()
+            .with_sources(bindings.take_event_sources().unwrap());
+        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(4)).unwrap();
         let log_storage = log_plan.allocate().unwrap();
-        let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
-        graph.configure_schedules(|_, schedule| {
-            *schedule = callback_graph::CallbackSchedule::on_start()
-                .with_execution_duration(std::time::Duration::ZERO);
-        });
-        let mut graph = testing::UnitTestExecutor::new_with_graph(
+        let (graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
+        let mut simulation = testing::UnitTestExecutor::new_with_graph(
             graph,
             testing::UnitTestExecutorConfig {
-                start_time: at(10),
+                start_time: at(1),
                 ..Default::default()
             },
         );
-        let mut writer = logging::log_file_json::JsonLogFileWriter::new(bytes.clone());
-        writer
-            .store_message(&input_name, &input_header(3, 0), b"7")
+        simulation
+            .schedule_at(at(1), move |time| {
+                let mut publisher = first_source.lock().map_err(|e| e.to_string())?;
+                publisher.loan(7).map_err(|e| format!("{e:?}"))?.send();
+                publisher.flush(time);
+                Ok(())
+            })
             .unwrap();
-        writer
-            .store_message(&input_name, &input_header(4, 1), b"11")
+        simulation
+            .schedule_at(at(1), move |time| {
+                let mut publisher = second_source.lock().map_err(|e| e.to_string())?;
+                publisher.loan(11).map_err(|e| format!("{e:?}"))?.send();
+                publisher.flush(time);
+                Ok(())
+            })
             .unwrap();
-        let observed = callback::execution_log_schema::Iox2EventRecord {
-            callback_id: callback::string_interner::CallbackId::from_index(0).unwrap(),
-            observed_at: at(5),
-            iox2_event: callback::execution_log_schema::LoggedIox2Event {
-                ordinal: 2,
-                event_id: 9,
-                count: 5,
-            },
-        };
-        writer
-            .store_message(
-                callback::execution_log_schema::IOX2_EVENT_RECORD_CHANNEL,
-                &MessageHeader::new(at(5)),
-                &serde_json::to_vec(&observed).unwrap(),
-            )
+        simulation
+            .schedule_at(at(1), move |time| {
+                let mut publisher = event_source.lock().map_err(|e| e.to_string())?;
+                publisher
+                    .publish(EventRecord {
+                        event_id: iceoryx2::prelude::EventId::new(9),
+                        count: 5,
+                    })
+                    .map_err(|e| format!("{e:?}"))?;
+                publisher.flush(time);
+                Ok(())
+            })
             .unwrap();
+        simulation.run_until_idle(8).unwrap();
         let mut captures = vec![
-            Capture::ipc(input.take_subscriber(&capture_input).unwrap()),
-            Capture::ipc(output.take_subscriber(&capture_output).unwrap()),
+            Capture::ipc(
+                bindings
+                    .ipc::<u64>(&input_name)
+                    .unwrap()
+                    .take_subscriber(&capture_input)
+                    .unwrap(),
+            ),
+            Capture::ipc(
+                bindings
+                    .ipc::<Value>(&output_name)
+                    .unwrap()
+                    .take_subscriber(&capture_output)
+                    .unwrap(),
+            ),
+            capture_mirror
+                .bind(bindings.native::<EventRecord>(&mirror).unwrap())
+                .unwrap(),
         ];
         captures.extend(log_captures);
-        let log = LogSession::new(writer, captures)
-            .with_execution_log(metadata)
-            .unwrap();
-        graph.run_until_idle(8).unwrap();
+        let log = LogSession::new(
+            logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
+            captures,
+        )
+        .with_execution_log(metadata)
+        .unwrap();
         log.finish().unwrap();
     }
     let log = ReplayLog::from_reader(
@@ -172,64 +212,105 @@ fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local
             .unwrap(),
     )
     .unwrap();
-    let mut input = Iox2ChannelPlan::new(&input_name, &runtime);
-    let mut output = Iox2ChannelPlan::new(&output_name, &runtime);
-    let mut notify =
-        Iox2ChannelPlan::<()>::new(&notify_name, &runtime).with_config(Iox2ChannelConfig {
-            event_id_max_value: 17,
-            ..Default::default()
-        });
-    let declaration = ObserveDeclaration::from_keys(
-        input.subscriber(1),
-        input.subscriber(1),
-        input.events(4),
-        output.publisher(1),
-        notify.notifier_with_id(17),
-    );
-    let probe = output.subscriber(1);
-    let storage = (
-        input.allocate().unwrap(),
-        output.allocate().unwrap(),
-        notify.allocate().unwrap(),
-    );
-    let input = storage.0.bind().unwrap();
-    let output = storage
-        .1
-        .bind_with_delivery(callback::iox2::OutputDelivery::Local)
+    let mut plan = GraphPlan::with_iox2_runtime(runtime);
+    let first = plan.ipc_subscriber::<u64>(&input_name, 1).unwrap();
+    let second = plan.ipc_subscriber::<u64>(&input_name, 1).unwrap();
+    let event = plan.event(&input_name, 4).unwrap();
+    let output = plan.ipc_publisher::<Value>(&output_name, 1).unwrap();
+    let notify = plan.notifier_with_id(&notify_name, 17).unwrap();
+    let replay_event = plan.native::<EventRecord>(&mirror).unwrap().publisher(1);
+    let probe_key = plan.ipc_subscriber::<Value>(&output_name, 1).unwrap();
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    bindings
+        .set_ipc_output_delivery(
+            &output_name,
+            0,
+            false,
+            callback::iox2::OutputDelivery::Local,
+        )
         .unwrap();
-    let notify = storage
-        .2
-        .bind_with_delivery(callback::iox2::OutputDelivery::Local)
+    bindings
+        .set_ipc_output_delivery(&notify_name, 0, true, callback::iox2::OutputDelivery::Local)
         .unwrap();
-    let probe = output.take_subscriber(&probe).unwrap();
     let mut endpoints = ReplayBindings::new();
     endpoints
         .add_input(
             "observe",
             0,
-            ReplaySource::iox2_input(input.replay_input(declaration.first_key()).unwrap()),
+            ReplaySource::iox2_input(
+                bindings
+                    .ipc::<u64>(&input_name)
+                    .unwrap()
+                    .replay_input(&first)
+                    .unwrap(),
+            ),
         )
         .unwrap();
     endpoints
         .add_input(
             "observe",
             1,
-            ReplaySource::iox2_input(input.replay_input(declaration.second_key()).unwrap()),
+            ReplaySource::iox2_input(
+                bindings
+                    .ipc::<u64>(&input_name)
+                    .unwrap()
+                    .replay_input(&second)
+                    .unwrap(),
+            ),
+        )
+        .unwrap();
+    endpoints
+        .add_input(
+            "observe",
+            2,
+            ReplaySource::native(
+                bindings
+                    .native::<EventRecord>(&mirror)
+                    .unwrap()
+                    .take_publisher(&replay_event)
+                    .unwrap(),
+            ),
         )
         .unwrap();
     endpoints
         .add_output(
             "observe",
             0,
-            output
-                .configure_publisher(declaration.output_key(), |p| OutputCapture::ipc(p, 2))
+            bindings
+                .ipc::<Value>(&output_name)
+                .unwrap()
+                .configure_publisher(&output, |p| OutputCapture::ipc(p, 2))
                 .unwrap(),
         )
         .unwrap();
-    let mut graph =
-        GraphBuilder::with_channel_names([storage.0.name(), storage.1.name(), storage.2.name()]);
+    let probe = bindings
+        .ipc::<Value>(&output_name)
+        .unwrap()
+        .take_subscriber(&probe_key)
+        .unwrap();
+    let mut graph = GraphBuilder::with_channel_names([
+        input_name.as_str(),
+        output_name.as_str(),
+        notify_name.as_str(),
+        mirror.as_str(),
+    ]);
     graph.add_callback("observe", || {
-        Ok(Observe.bind(declaration, &input, &input, &input, &output, &notify)?)
+        let declaration = ObserveDeclaration::from_keys(
+            first.clone(),
+            second.clone(),
+            event.clone(),
+            output.clone(),
+            notify.clone(),
+        );
+        Ok(Observe.bind(
+            declaration,
+            bindings.ipc::<u64>(&input_name)?,
+            bindings.ipc::<u64>(&input_name)?,
+            bindings.events(&input_name)?,
+            bindings.ipc::<Value>(&output_name)?,
+            bindings.events(&notify_name)?,
+        )?)
     });
     assert!(
         ExactReplayExecutor::new(graph.build().unwrap(), log, endpoints)

@@ -1,7 +1,7 @@
 use alloc::vec::Vec;
 use core::fmt::Debug;
 
-use crate::execution_log_schema::{LoggedIox2Event, LoggedMessage};
+use crate::execution_log_schema::LoggedMessage;
 use crate::time::FrameworkTime;
 use crate::{Context, LoanError};
 mod endpoints;
@@ -9,22 +9,16 @@ mod node;
 pub use endpoints::*;
 pub use node::CallbackNode;
 
-/// Failure while resetting callback inputs or staging recorded events.
+/// Failure while resetting callback inputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallbackError {
     /// The callback cannot discard its buffered inputs.
     ResetUnsupported,
-    /// No IPC event endpoint exists at the requested ordinal.
-    UnknownEventEndpoint,
-    /// The endpoint rejected the staged event.
-    EventStaging(LoanError),
 }
 impl core::fmt::Display for CallbackError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ResetUnsupported => f.write_str("callback cannot reset buffered inputs"),
-            Self::UnknownEventEndpoint => f.write_str("unknown IPC event endpoint"),
-            Self::EventStaging(error) => write!(f, "event staging failed: {error:?}"),
         }
     }
 }
@@ -41,15 +35,6 @@ pub trait Callback: Send {
     /// Discard prepared and buffered inputs so an external snapshot can be injected.
     fn reset_inputs(&mut self) -> Result<(), CallbackError> {
         Err(CallbackError::ResetUnsupported)
-    }
-    /// Stage a counted IPC event on the endpoint at `ordinal`.
-    fn stage_iox2_event(
-        &mut self,
-        _ordinal: usize,
-        _event_id: usize,
-        _count: u64,
-    ) -> Result<(), CallbackError> {
-        Err(CallbackError::UnknownEventEndpoint)
     }
     /// Whether this callback has endpoints on a non-native transport.
     fn has_iox2_endpoints(&self) -> bool {
@@ -71,24 +56,6 @@ pub trait Callback: Send {
         &self,
         _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
     ) {
-    }
-    fn visit_prepared_iox2_events(
-        &self,
-        _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedIox2Event),
-    ) {
-    }
-    fn visit_pending_iox2_events(
-        &self,
-        _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedIox2Event),
-    ) {
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn take_iox2_events<'a>(
-        &mut self,
-        _visit: &mut dyn FnMut(crate::iox2::Iox2EventRegistration<'a>),
-    ) where
-        Self: 'a,
-    {
     }
     fn set_waker(&mut self, _wake: crate::wake::WakeHandle) {}
     fn has_pending_inputs(&self) -> bool {
@@ -130,15 +97,6 @@ where
     fn reset_inputs(&mut self) -> Result<(), CallbackError> {
         Err(CallbackError::ResetUnsupported)
     }
-    /// Stage a counted IPC event on the endpoint at `ordinal`.
-    fn stage_iox2_event(
-        &mut self,
-        _ordinal: usize,
-        _event_id: usize,
-        _count: u64,
-    ) -> Result<(), CallbackError> {
-        Err(CallbackError::UnknownEventEndpoint)
-    }
     /// Whether this callback has endpoints on a non-native transport.
     fn has_iox2_endpoints(&self) -> bool {
         false
@@ -155,24 +113,6 @@ where
         &self,
         _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
     ) {
-    }
-    fn visit_prepared_iox2_events(
-        &self,
-        _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedIox2Event),
-    ) {
-    }
-    fn visit_pending_iox2_events(
-        &self,
-        _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedIox2Event),
-    ) {
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn take_iox2_events<'a>(
-        &mut self,
-        _visit: &mut dyn FnMut(crate::iox2::Iox2EventRegistration<'a>),
-    ) where
-        Self: 'a,
-    {
     }
     fn set_waker(&mut self, _wake: crate::wake::WakeHandle) {}
     fn has_pending_inputs(&self) -> bool {
@@ -259,9 +199,6 @@ impl PreparedCallback<'_> {
     pub fn visit_prepared_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
         self.0.callback.visit_prepared_messages(visit);
     }
-    pub fn visit_prepared_iox2_events(&self, visit: &mut dyn FnMut(LoggedIox2Event)) {
-        self.0.callback.visit_prepared_iox2_events(visit);
-    }
     pub fn required_inputs_ready(&self) -> bool {
         self.0.callback.required_inputs_ready()
     }
@@ -277,9 +214,6 @@ impl<'a> PreparedCallback<'a> {
     }
 }
 impl CompletedCallback<'_> {
-    pub fn visit_pending_iox2_events(&self, visit: &mut dyn FnMut(LoggedIox2Event)) {
-        self.invocation.callback.visit_pending_iox2_events(visit);
-    }
     pub fn commit(self) {
         self.invocation.callback.flush_outputs(self.timestamp);
     }

@@ -16,7 +16,7 @@ pub use application::ApplicationBuilder;
 pub use callback::ChannelName;
 pub use graph::{
     BuiltGraph, CallbackSchedule, FactoryError, GraphBuildError, GraphBuilder, GraphMetadata,
-    ScheduledCallback, TimingError,
+    GraphParts, ScheduledCallback, TimingError,
 };
 pub use plan::{
     BuildError, CallbackBinding, CallbackDefinition, CallbackRegistration, ChannelOverrides,

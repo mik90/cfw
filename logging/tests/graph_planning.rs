@@ -357,8 +357,7 @@ fn log_driven_source_selection_carries_exclusions_into_replay_feed() {
     let bindings = storage.bind().unwrap();
     let mut captures = captures.bind(&bindings).unwrap();
     let mut feed = replay.bind_feed(&bindings, reader).unwrap();
-    feed.inject_due_while(header.published_at, |_, _, _| Ok(()), || true)
-        .unwrap();
+    feed.inject_due_while(header.published_at, || true).unwrap();
     assert!(feed.exhausted());
     assert_eq!(
         captures[0].drain_to_vec().unwrap(),
@@ -443,7 +442,7 @@ fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
         let storage = plan.allocate().unwrap();
         let bindings = storage.bind().unwrap();
         let graph = storage.build_with(&bindings).unwrap();
-        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1, 1)).unwrap();
+        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1)).unwrap();
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         graph.configure_schedules(|_, schedule| {

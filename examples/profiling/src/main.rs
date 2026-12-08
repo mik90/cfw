@@ -153,7 +153,7 @@ fn main() {
     let graph = storage.build().expect("build profiling graph");
 
     if args.print {
-        for node in graph.into_parts().0 {
+        for node in graph.into_parts().callbacks {
             println!("{}: {:?}", node.name, node.schedule);
         }
         return;

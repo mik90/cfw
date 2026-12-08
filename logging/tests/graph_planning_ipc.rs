@@ -13,13 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[test]
 #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
 fn automatic_ipc_replay_injects_full_headers_without_notifications() {
-    use callback::iox2::Iox2EventBindings;
     use logging::{GraphReplayPlan, ReplayOptions};
-    struct NoWake;
-    impl callback::wake::Wake for NoWake {
-        fn wake(&self) {}
-        fn readiness_changed(&self) {}
-    }
     let (data, event) = names();
     let mut plan = GraphPlan::default();
     let mut registration =
@@ -32,18 +26,12 @@ fn automatic_ipc_replay_injects_full_headers_without_notifications() {
         plan.replayable_channels().collect::<Vec<_>>(),
         [data.as_str()]
     );
-    let events = plan.iox2::<Wire>(&data).unwrap().events(4);
+    let events = plan.event(&data, 4).unwrap();
     let captures = GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(2)).unwrap();
     let replay = GraphReplayPlan::declare(&mut plan, [&data], &ReplayOptions::new(1)).unwrap();
     let storage = plan.allocate().unwrap();
     let bindings = storage.bind().unwrap();
-    let mut listener = bindings
-        .ipc::<Wire>(&data)
-        .unwrap()
-        .take_event(&events)
-        .unwrap();
-    listener.set_waker(std::sync::Arc::new(NoWake));
-    let registration = listener.take_registration().unwrap();
+    let listener = bindings.events(&data).unwrap().take_event(&events).unwrap();
     let mut sources = replay.bind(&bindings).unwrap();
     let mut captures = captures.bind(&bindings).unwrap();
     let header = callback::message::MessageHeader {
@@ -56,12 +44,7 @@ fn automatic_ipc_replay_injects_full_headers_without_notifications() {
         captures[0].drain_to_vec().unwrap(),
         [(header, 42_u64.to_le_bytes().to_vec())]
     );
-    let mut events = Vec::new();
-    registration
-        .listener
-        .try_wait(|event| events.push(event.id.as_value()))
-        .unwrap();
-    assert!(events.is_empty());
+    assert!(!listener.has_pending());
 }
 
 #[repr(C)]

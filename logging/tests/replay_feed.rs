@@ -71,7 +71,7 @@ fn paused_batch_preserves_cursor_without_claiming_eof_or_duplicating_inputs() {
     let reader = SortedLogStreamReader::from_entries(entries, HashMap::new()).unwrap();
     let mut feed = ReplayFeed::new(reader, [source], HashSet::from(["ignored".into()])).unwrap();
     assert!(
-        feed.inject_due_while(time, |_, _, _| Ok(()), || running.load(Ordering::Acquire))
+        feed.inject_due_while(time, || running.load(Ordering::Acquire))
             .unwrap()
             .is_none()
     );
@@ -79,7 +79,7 @@ fn paused_batch_preserves_cursor_without_claiming_eof_or_duplicating_inputs() {
     let mut capture = capture.bind(&bindings).unwrap();
     assert_eq!(capture.drain_to_vec().unwrap()[0].1, b"1");
     running.store(true, Ordering::Release);
-    feed.inject_due_while(time, |_, _, _| Ok(()), || running.load(Ordering::Acquire))
+    feed.inject_due_while(time, || running.load(Ordering::Acquire))
         .unwrap();
     assert!(feed.exhausted());
     let messages = capture.drain_to_vec().unwrap();

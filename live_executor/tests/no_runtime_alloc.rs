@@ -76,7 +76,7 @@ fn wait<T>(receiver: &Receiver<T>) -> T {
 
 /// Wait until the scheduler has no queued/running callbacks. This ensures the
 /// producer recorded its next deadline before the clock advances again.
-fn wait_idle(stop: &live_executor::StopSignal<'_>) {
+fn wait_idle(stop: &live_executor::StopSignal) {
     let deadline = std::time::Instant::now() + Duration::from_secs(20);
     while !stop.is_idle() {
         assert!(

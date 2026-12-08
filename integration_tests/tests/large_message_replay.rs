@@ -208,7 +208,7 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
     let storage = plan.allocate().unwrap();
     let (graph, bindings) = storage.bind_and_build().unwrap();
     let execution_log =
-        ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(EXECUTION_LOG_CAPACITY, 4))
+        ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(EXECUTION_LOG_CAPACITY))
             .unwrap();
     let log_storage = execution_log.allocate().unwrap();
     let (graph, metadata, execution_captures) = log_storage.attach(graph).unwrap();
