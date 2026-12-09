@@ -411,6 +411,37 @@ impl GraphPlan {
         self.channels.get_mut(name).unwrap().publishers += 1;
         Ok(key)
     }
+
+    /// Declare a native input channel fed by code outside the graph.
+    ///
+    /// Callbacks consume the channel as an ordinary [`Input`](callback::Input).
+    /// The returned key belongs to the external producer, which takes the
+    /// publisher from the bindings:
+    ///
+    /// ```
+    /// # use callback_graph::GraphPlan;
+    /// # let mut plan = GraphPlan::default();
+    /// let key = plan.foreign_input::<u64>("wakeups", 8).unwrap();
+    /// # let _ = key;
+    /// ```
+    ///
+    /// Live graphs declare the publisher here. Simulation and replay graphs
+    /// omit this call and declare their own publisher on the same channel
+    /// instead, so one graph never carries two publishers for one foreign
+    /// input.
+    pub fn foreign_input<T: Send + Sync + 'static>(
+        &mut self,
+        name: impl Into<ChannelName>,
+        capacity: usize,
+    ) -> Result<callback::PublisherKey<T>, BuildError> {
+        let name = name.into();
+        let key = self.native::<T>(name.as_str())?.publisher(capacity);
+        self.channels
+            .get_mut(&name)
+            .expect("channel was just declared")
+            .publishers += 1;
+        Ok(key)
+    }
     pub fn subscriber<T: Send + Sync + 'static>(
         &mut self,
         name: &str,

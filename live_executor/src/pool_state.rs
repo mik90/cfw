@@ -32,8 +32,10 @@ pub(crate) struct Scheduler {
     pub(crate) poll_requested: AtomicUsize,
     #[cfg(feature = "iceoryx2")]
     pub(crate) poll_completed: AtomicUsize,
-    #[cfg(feature = "iceoryx2")]
+    /// Wakes the shared readiness waitset for poll requests and shutdown.
     pub(crate) external_stop: std::sync::OnceLock<WakeHandle>,
+    /// Extra shutdown wakeups registered by foreign input sources.
+    stop_wakers: Mutex<Vec<WakeHandle>>,
     pub pools: Vec<PoolState>,
     nodes: Vec<NodeState>,
     stopped: AtomicBool,
@@ -69,8 +71,8 @@ impl Scheduler {
             poll_requested: AtomicUsize::new(0),
             #[cfg(feature = "iceoryx2")]
             poll_completed: AtomicUsize::new(0),
-            #[cfg(feature = "iceoryx2")]
             external_stop: std::sync::OnceLock::new(),
+            stop_wakers: Mutex::new(Vec::new()),
             pools,
             nodes: schedules
                 .iter()
@@ -167,9 +169,39 @@ impl Scheduler {
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take();
-        #[cfg(feature = "iceoryx2")]
         if let Some(wake) = self.external_stop.get() {
             wake.wake();
+        }
+        let wakers: Vec<_> = self
+            .stop_wakers
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .drain(..)
+            .collect();
+        for wake in wakers {
+            wake.wake();
+        }
+    }
+
+    /// Register a wakeup invoked when shutdown is requested. Registering after
+    /// shutdown wakes immediately.
+    pub fn on_stop(&self, wake: WakeHandle) {
+        let mut wakers = self.stop_wakers.lock().unwrap_or_else(|p| p.into_inner());
+        if self.is_stopped() {
+            drop(wakers);
+            wake.wake();
+        } else {
+            wakers.push(wake);
+        }
+    }
+
+    /// Install the wake used to interrupt the shared readiness waitset.
+    /// Can be set at most once.
+    #[cfg(feature = "iceoryx2")]
+    pub fn set_external_stop(&self, wake: WakeHandle) {
+        assert!(self.external_stop.set(wake).is_ok());
+        if self.is_stopped() {
+            self.external_stop.get().unwrap().wake();
         }
     }
 

@@ -87,6 +87,11 @@ impl<C: TimeSource> ReplayControl<C> {
     pub fn request_stop(&self) {
         self.stop.request_stop();
     }
+    /// Register a wakeup invoked when shutdown is requested, for foreign input
+    /// sources that block on their own file descriptors.
+    pub fn on_stop(&self, wake: callback::wake::WakeHandle) {
+        self.stop.on_stop(wake);
+    }
     pub fn is_stopped(&self) -> bool {
         self.stop.is_stopped()
     }

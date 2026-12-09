@@ -1,6 +1,5 @@
 //! iceoryx2 readiness polling and external-stop scheduling.
 use crate::pool_state::Scheduler;
-use callback::wake::WakeHandle;
 use std::sync::atomic::Ordering;
 
 impl Scheduler {
@@ -25,13 +24,5 @@ impl Scheduler {
     #[cfg(feature = "iceoryx2")]
     pub fn polled(&self, ticket: usize) -> bool {
         self.poll_completed.load(Ordering::Acquire) >= ticket
-    }
-
-    #[cfg(feature = "iceoryx2")]
-    pub fn set_external_stop(&self, wake: WakeHandle) {
-        assert!(self.external_stop.set(wake).is_ok());
-        if self.is_stopped() {
-            self.external_stop.get().unwrap().wake();
-        }
     }
 }

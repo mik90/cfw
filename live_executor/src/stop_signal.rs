@@ -1,4 +1,5 @@
 use crate::pool_state::Scheduler;
+use callback::wake::WakeHandle;
 use crossbeam::channel::Receiver;
 use std::sync::Arc;
 
@@ -52,6 +53,13 @@ impl StopSignal {
 
     pub fn request_stop(&self) {
         self.scheduler.request_stop();
+    }
+
+    /// Register a wakeup invoked when shutdown is requested. Foreign input
+    /// sources that block on a file descriptor can use this to unblock without
+    /// polling. Registering after shutdown wakes immediately.
+    pub fn on_stop(&self, wake: WakeHandle) {
+        self.scheduler.on_stop(wake);
     }
 
     pub fn is_stopped(&self) -> bool {
