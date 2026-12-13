@@ -111,6 +111,7 @@ impl<'output, 'graph_storage, T: Unpin> pinned_init::InPlaceWrite<T>
 
 /// Exclusive initialized output. Sending transfers it into the pending batch;
 /// dropping without sending destroys the payload and releases its slot.
+#[must_use = "this is an initialized output and if you don't intend on calling send(), you should explicity discard it"]
 pub struct OutputInit<'output, 'graph_storage, T> {
     publisher: &'output mut Publisher<'graph_storage, T>,
     ptr: ArenaPtr<'graph_storage, Message<T>>,
@@ -305,6 +306,7 @@ impl<'span, 'output, 'graph_storage, T> OutputSpanEntryUninit<'span, 'output, 'g
 
 /// Exclusive initialized reservation. Sending enqueues it in send order;
 /// dropping it without sending destroys the payload and returns its quota.
+#[must_use = "this is an initialized output and if you don't intend on calling send(), you should explicity discard it"]
 pub struct OutputSpanEntry<'span, 'output, 'graph_storage, T> {
     ptr: ArenaPtr<'graph_storage, Message<T>>,
     reservation: Reservation<'span, 'output, 'graph_storage, T>,
