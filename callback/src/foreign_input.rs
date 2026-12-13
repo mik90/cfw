@@ -46,8 +46,7 @@ impl<'graph_storage, T> ForeignInputPublisher<'graph_storage, T> {
     }
 
     /// Publish one value and flush it with an explicit timestamp.
-    // Only exposed if we're on a non-std platform or unit testing.
-    #[cfg(any(not(feature = "std"), test))]
+    // TODO expose wall-clock callback on publisher to avoid pulling in std here
     pub fn send_with_time(&mut self, value: T, at: FrameworkTime) -> Result<(), LoanError> {
         self.publisher.publish(value)?;
         self.publisher.flush(at);
