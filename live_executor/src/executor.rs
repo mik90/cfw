@@ -20,6 +20,7 @@ pub struct LiveExecutor<'graph_storage, T: TimeSource = WallClock> {
     scheduler: Arc<Scheduler>,
     #[cfg(feature = "iceoryx2")]
     sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    foreign_sources: Vec<Box<dyn callback::ForeignInputSource + 'graph_storage>>,
     clock: T,
 }
 
@@ -58,6 +59,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
         let parts = graph.into_parts();
         #[cfg(feature = "iceoryx2")]
         let sources = parts.sources;
+        let foreign_sources = parts.foreign_sources;
         let nodes = parts.callbacks;
         let metadata = parts.metadata;
         if let Some(node) = nodes
@@ -88,6 +90,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             scheduler,
             #[cfg(feature = "iceoryx2")]
             sources,
+            foreign_sources,
             clock,
         })
     }
@@ -123,6 +126,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             scheduler,
             #[cfg(feature = "iceoryx2")]
             sources,
+            foreign_sources,
             clock,
         } = self;
         let stop = StopSignal::new(scheduler.clone());
@@ -246,6 +250,42 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
                 match spawn {
                     Ok(handle) => handles.push(("cfw_periodic".into(), handle)),
                     Err(error) => startup_error = Some(error),
+                }
+            }
+            if startup_error.is_none() {
+                for source in foreign_sources {
+                    let thread_name = format!("cfw_foreign_{}", source.name());
+                    let handle_name = thread_name.clone();
+                    let stop = stop.clone();
+                    let spawn = before_spawn(spawn_index).and_then(|()| {
+                        thread::Builder::new()
+                            .name(thread_name.clone())
+                            .spawn_scoped(scope, move || {
+                                let _stop_on_exit = StopOnExit(stop.clone());
+                                let mut source = source;
+                                let run = source.run(&stop);
+                                let stopped = source.stop();
+                                match (run, stopped) {
+                                    (Err(error), _) => Err(ThreadFailure::ForeignInput {
+                                        thread: thread_name,
+                                        reason: error.to_string(),
+                                    }),
+                                    (Ok(()), Err(error)) => Err(ThreadFailure::ForeignInputStop {
+                                        thread: thread_name,
+                                        reason: error.to_string(),
+                                    }),
+                                    (Ok(()), Ok(())) => Ok(()),
+                                }
+                            })
+                    });
+                    match spawn {
+                        Ok(handle) => handles.push((handle_name, handle)),
+                        Err(error) => {
+                            startup_error = Some(error);
+                            break;
+                        }
+                    }
+                    spawn_index += 1;
                 }
             }
             let result = if startup_error.is_none() {

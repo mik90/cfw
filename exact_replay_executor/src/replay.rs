@@ -118,6 +118,12 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         config: ExactReplayConfig,
     ) -> Result<Self, ExactReplayStepError> {
         let parts = graph.into_parts();
+        if !parts.foreign_sources.is_empty() {
+            return Err(ExactReplayStepError::Setup(
+                "graph declares live foreign input sources; build a replay graph with injection publishers instead"
+                    .into(),
+            ));
+        }
         let nodes = parts.callbacks;
         let mut metadata = parts.metadata;
         let mut callback_names = callback::string_interner::CallbackNameInterner::new();

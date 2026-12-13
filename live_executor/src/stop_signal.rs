@@ -2,6 +2,7 @@ use crate::pool_state::Scheduler;
 use callback::wake::WakeHandle;
 use crossbeam::channel::Receiver;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// Stop and drain controls shared with the running executor.
 #[derive(Clone)]
@@ -86,5 +87,24 @@ impl StopSignal {
 impl callback::executor::ExecutorStopSignal for StopSignal {
     fn request_stop(&self) {
         StopSignal::request_stop(self);
+    }
+}
+
+impl callback::executor::ExecutorStopToken for StopSignal {
+    fn is_stopped(&self) -> bool {
+        StopSignal::is_stopped(self)
+    }
+
+    fn on_stop(&self, wake: WakeHandle) {
+        StopSignal::on_stop(self, wake);
+    }
+
+    fn wait(&self) {
+        StopSignal::wait(self);
+    }
+
+    fn wait_timeout(&self, timeout: Duration) -> bool {
+        let _ = self.scheduler.stop_rx.recv_timeout(timeout);
+        self.is_stopped()
     }
 }

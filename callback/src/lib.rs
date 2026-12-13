@@ -9,6 +9,7 @@ pub mod channel_name;
 pub mod context;
 pub mod execution_log_schema;
 pub mod executor;
+pub mod foreign_input;
 pub mod forwarded_message;
 pub mod input;
 #[cfg(feature = "iceoryx2")]
@@ -41,6 +42,7 @@ pub use channel::{
 pub use channel_name::ChannelName;
 pub use context::Context;
 pub use execution_log_schema::{Direction, Transport};
+pub use foreign_input::{ForeignInputPublisher, ForeignInputSource};
 pub use forwarded_message::{Forwarded, ForwardedSources};
 pub use input::{Forwardable, Input, InputSpan, OptionalInput, ReadOnly, RequiredInput};
 pub use output::{

@@ -20,7 +20,7 @@ pub use graph::{
 };
 pub use plan::{
     BuildError, CallbackBinding, CallbackDefinition, CallbackRegistration, ChannelOverrides,
-    EndpointDirection, GraphBindings, GraphPlan, GraphStorage,
+    EndpointDirection, ForeignInputKey, GraphBindings, GraphPlan, GraphStorage,
 };
 pub use pool::{PoolIndex, ThreadPoolConfig, ThreadPoolConfigList};
 pub use topology::Topology;

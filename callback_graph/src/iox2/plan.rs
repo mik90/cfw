@@ -367,7 +367,7 @@ impl<'a> GraphBindings<'a> {
     /// callbacks consuming its notifications.
     pub fn take_event_sources(&self) -> Result<Vec<Iox2EventSource<'a>>, BuildError> {
         let mut sources = Vec::new();
-        for name in self.events.keys() {
+        for name in self.iox2_events.keys() {
             let mirror = callback::iox2::event_mirror_channel(name.as_str());
             if self.channels.contains_key(&mirror) {
                 sources.push(self.events(name.as_str())?.take_source(name.clone())?);
@@ -378,7 +378,7 @@ impl<'a> GraphBindings<'a> {
 
     pub fn events(&self, name: &str) -> Result<Iox2EventBindings<'_, 'a>, BuildError> {
         let service = self
-            .events
+            .iox2_events
             .get(name)
             .and_then(|b| b.iox2_any())
             .and_then(|a| a.downcast_ref::<Iox2Bindings<()>>())

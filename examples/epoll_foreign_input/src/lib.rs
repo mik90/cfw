@@ -1,13 +1,15 @@
 //! Feed a graph from a POSIX file descriptor with a user-owned foreign input.
 //!
-//! The graph declares a native channel with [`GraphPlan::foreign_input`] and the
-//! producer takes its `Publisher` from the bindings. Nothing in the executor
-//! knows the source exists: publishing a value wakes the callback through the
-//! ordinary native path.
+//! The graph declares a native channel with [`GraphPlan::foreign_input`]. The
+//! source takes its [`ForeignInputPublisher`] from the bindings, implements
+//! [`ForeignInputSource`], and is attached to the graph with
+//! [`BuiltGraph::with_foreign_input_source`]. The live executor owns the
+//! source thread and joins it with the workers.
 //!
 //! Large payloads can be published as cheap handles (`Arc<[u8]>`, a sample
 //! guard) so the framework moves only the handle, not the payload. Use
-//! `Publisher::loan_uninit` to build such a value directly in arena storage.
+//! `ForeignInputPublisher::publisher` to access `Publisher::loan_uninit` and
+//! build such a value directly in arena storage.
 use std::io::{self, Read, Write};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::UnixStream;
@@ -15,13 +17,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use callback::Input;
+use callback::executor::ExecutorStopToken;
+use callback::foreign_input::{ForeignInputError, ForeignInputPublisher, ForeignInputSource};
 use callback::wake::Wake;
-use callback::{Input, Publisher, time::FrameworkTime};
-use callback_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
+use callback_graph::{ApplicationBuilder, BuildError, CallbackSchedule, ThreadPoolConfig};
 use callback_macros::callback;
 use live_executor::LiveExecutor;
 
-pub const WAKEUPS: &str = "wakeups";
+pub const WAKEUPS_CHANNEL: &str = "wakeups";
 pub const ACCUMULATOR: &str = "accumulator";
 
 const CAPACITY: usize = 16;
@@ -43,7 +47,7 @@ impl Accumulator {
 impl Accumulator {
     fn run(
         &self,
-        #[channel(WAKEUPS)]
+        #[channel(WAKEUPS_CHANNEL)]
         #[capacity(CAPACITY)]
         #[trigger(true)]
         wakeups: Input<u64>,
@@ -56,19 +60,20 @@ impl Accumulator {
 
 /// A source that owns the foreign input publisher and waits on POSIX fds.
 struct EpollSource<'graph_storage> {
-    publisher: Publisher<'graph_storage, u64>,
+    publisher: ForeignInputPublisher<'graph_storage, u64>,
     epoll: RawFd,
     wakeups: UnixStream,
     stop: UnixStream,
+    stop_wake: Option<UnixStream>,
 }
 
 impl<'graph_storage> EpollSource<'graph_storage> {
-    /// Build the source and return the write ends used by the test driver and
-    /// by the executor's shutdown wake.
+    /// Arm the wake and stop fds. The caller keeps the wake write end to drive
+    /// the source.
     fn new(
-        publisher: Publisher<'graph_storage, u64>,
-    ) -> io::Result<(Self, UnixStream, UnixStream)> {
-        let (wakeups, wakeups_driver) = UnixStream::pair()?;
+        publisher: ForeignInputPublisher<'graph_storage, u64>,
+        wakeups: UnixStream,
+    ) -> io::Result<Self> {
         let (stop, stop_wake) = UnixStream::pair()?;
 
         // SAFETY: epoll_create1 returns a fresh file descriptor owned by the
@@ -83,10 +88,11 @@ impl<'graph_storage> EpollSource<'graph_storage> {
             epoll,
             wakeups,
             stop,
+            stop_wake: Some(stop_wake),
         };
         source.arm(&source.wakeups, WAKE_TOKEN)?;
         source.arm(&source.stop, STOP_TOKEN)?;
-        Ok((source, wakeups_driver, stop_wake))
+        Ok(source)
     }
 
     fn arm(&self, stream: &UnixStream, token: u64) -> io::Result<()> {
@@ -111,7 +117,17 @@ impl<'graph_storage> EpollSource<'graph_storage> {
         }
     }
 
-    fn run(mut self) -> io::Result<()> {
+    fn publish_wakeup(&mut self) -> io::Result<()> {
+        let mut bytes = [0_u8; 8];
+        self.wakeups.read_exact(&mut bytes)?;
+        let count = u64::from_le_bytes(bytes);
+        self.publisher
+            .send(count)
+            .map_err(|error| io::Error::other(format!("publish failed: {error:?}")))?;
+        Ok(())
+    }
+
+    fn epoll_loop(&mut self) -> io::Result<()> {
         let mut events = [libc::epoll_event { events: 0, u64: 0 }; 2];
         loop {
             // SAFETY: `events` is a valid buffer of `events.len()` entries.
@@ -139,25 +155,44 @@ impl<'graph_storage> EpollSource<'graph_storage> {
         }
     }
 
-    fn publish_wakeup(&mut self) -> io::Result<()> {
-        let mut bytes = [0_u8; 8];
-        self.wakeups.read_exact(&mut bytes)?;
-        let count = u64::from_le_bytes(bytes);
-        self.publisher
-            .publish(count)
-            .map_err(|error| io::Error::other(format!("publish failed: {error:?}")))?;
-        self.publisher.flush(FrameworkTime::from_wall_clock());
+    fn close_epoll(&mut self) -> io::Result<()> {
+        if self.epoll >= 0 {
+            // SAFETY: `epoll` was created by `epoll_create1` and is owned by
+            // this source.
+            let result = unsafe { libc::close(self.epoll) };
+            self.epoll = -1;
+            if result < 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
         Ok(())
+    }
+}
+
+impl ForeignInputSource for EpollSource<'_> {
+    fn name(&self) -> &str {
+        "epoll_wakeups"
+    }
+
+    fn run(&mut self, stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError> {
+        let stop_wake = self
+            .stop_wake
+            .take()
+            .expect("foreign input sources run once");
+        stop.on_stop(Arc::new(StopWake {
+            writer: Mutex::new(stop_wake),
+        }));
+        Ok(self.epoll_loop()?)
+    }
+
+    fn stop(&mut self) -> Result<(), callback::foreign_input::ForeignInputStopError> {
+        Ok(self.close_epoll()?)
     }
 }
 
 impl Drop for EpollSource<'_> {
     fn drop(&mut self) {
-        // SAFETY: `epoll` was created by `epoll_create1` and is owned by this
-        // source.
-        unsafe {
-            libc::close(self.epoll);
-        }
+        let _ = self.close_epoll();
     }
 }
 
@@ -191,31 +226,33 @@ pub fn run(counts: &[u64]) -> Result<u64, Box<dyn std::error::Error + Send + Syn
     );
 
     let mut plan = app.plan()?;
-    let key = plan.foreign_input::<u64>(WAKEUPS, CAPACITY)?;
+    let input = plan.foreign_input::<u64>(WAKEUPS_CHANNEL, CAPACITY)?;
     let storage = plan.allocate()?;
     let (graph, bindings) = storage.bind_and_build()?;
-    let publisher = bindings.native::<u64>(WAKEUPS)?.take_publisher(&key)?;
 
-    let (source, mut wakeups, stop_wake) = EpollSource::new(publisher)?;
+    let (mut driver, wake_read) = UnixStream::pair()?;
+    let graph = graph.with_foreign_input_source(&bindings, move |b| {
+        let publisher = b.foreign_input(&input)?;
+        EpollSource::new(publisher, wake_read).map_err(|error| BuildError(error.to_string()))
+    })?;
+
     let executor = LiveExecutor::new(ThreadPoolConfig::try_from(1)?, graph)?;
     let stop = executor.stop_signal();
-    stop.on_stop(Arc::new(StopWake {
-        writer: Mutex::new(stop_wake),
-    }));
-
     let expected: u64 = counts.iter().sum();
+
     std::thread::scope(
         |scope| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-            let source = scope.spawn(move || source.run());
-            executor.run_with(
-                |stop| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+            let driver_stop = stop.clone();
+            let driver_total = Arc::clone(&total);
+            let driver = scope.spawn(move || {
+                let result = (|| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     for count in counts {
-                        wakeups.write_all(&count.to_le_bytes())?;
-                        wakeups.flush()?;
+                        driver.write_all(&count.to_le_bytes())?;
+                        driver.flush()?;
                     }
                     let deadline = Instant::now() + Duration::from_secs(5);
-                    while total.load(Ordering::Relaxed) < expected {
-                        if stop.is_stopped() {
+                    while driver_total.load(Ordering::Relaxed) < expected {
+                        if driver_stop.is_stopped() {
                             return Err("executor stopped before every wakeup arrived".into());
                         }
                         if Instant::now() >= deadline {
@@ -224,12 +261,17 @@ pub fn run(counts: &[u64]) -> Result<u64, Box<dyn std::error::Error + Send + Syn
                         std::thread::sleep(Duration::from_millis(1));
                     }
                     Ok(())
-                },
-            )??;
+                })();
+                driver_stop.request_stop();
+                result
+            });
 
-            match source.join() {
+            let run_result = executor.run();
+            let driver_result = driver.join();
+            run_result?;
+            match driver_result {
                 Ok(Ok(())) => Ok(()),
-                Ok(Err(error)) => Err(error.into()),
+                Ok(Err(error)) => Err(error),
                 Err(payload) => std::panic::resume_unwind(payload),
             }
         },

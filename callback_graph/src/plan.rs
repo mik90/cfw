@@ -9,6 +9,7 @@ use std::{
     any::{Any, TypeId},
     cell::RefCell,
     collections::BTreeMap,
+    marker::PhantomData,
     ops::Range,
     sync::Arc,
 };
@@ -277,6 +278,16 @@ pub(crate) struct Channel {
     pub(crate) publishers: usize,
     pub(crate) subscribers: usize,
 }
+/// Handle for a foreign input publisher declared by [`GraphPlan::foreign_input`].
+///
+/// The key carries the channel name and publisher index so callers never need
+/// to look either up.
+pub struct ForeignInputKey<T> {
+    channel: ChannelName,
+    publisher: usize,
+    _payload: PhantomData<fn(T) -> T>,
+}
+
 #[derive(Default)]
 pub struct GraphPlan {
     pub(crate) forwarding_edges: Vec<bundle::ForwardingEdge>,
@@ -415,8 +426,8 @@ impl GraphPlan {
     /// Declare a native input channel fed by code outside the graph.
     ///
     /// Callbacks consume the channel as an ordinary [`Input`](callback::Input).
-    /// The returned key belongs to the external producer, which takes the
-    /// publisher from the bindings:
+    /// The returned key belongs to the external producer; after binding, take
+    /// its publisher with [`GraphBindings::foreign_input`]:
     ///
     /// ```
     /// # use callback_graph::GraphPlan;
@@ -433,14 +444,18 @@ impl GraphPlan {
         &mut self,
         name: impl Into<ChannelName>,
         capacity: usize,
-    ) -> Result<callback::PublisherKey<T>, BuildError> {
-        let name = name.into();
-        let key = self.native::<T>(name.as_str())?.publisher(capacity);
+    ) -> Result<ForeignInputKey<T>, BuildError> {
+        let channel = name.into();
+        let key = self.native::<T>(channel.as_str())?.publisher(capacity);
         self.channels
-            .get_mut(&name)
+            .get_mut(&channel)
             .expect("channel was just declared")
             .publishers += 1;
-        Ok(key)
+        Ok(ForeignInputKey {
+            channel,
+            publisher: key.index(),
+            _payload: PhantomData,
+        })
     }
     pub fn subscriber<T: Send + Sync + 'static>(
         &mut self,
@@ -564,7 +579,7 @@ impl GraphStorage {
                 .map(|(name, storage)| Ok((name.clone(), storage.bind()?)))
                 .collect::<Result<_, BuildError>>()?,
             #[cfg(feature = "iceoryx2")]
-            events: self
+            iox2_events: self
                 .events
                 .iter()
                 .map(|(name, storage)| Ok((name.clone(), storage.bind()?)))
@@ -619,7 +634,7 @@ impl GraphStorage {
 pub struct GraphBindings<'a> {
     pub(crate) channels: BTreeMap<ChannelName, Box<dyn Binding<'a> + 'a>>,
     #[cfg(feature = "iceoryx2")]
-    pub(crate) events: BTreeMap<ChannelName, Box<dyn Binding<'a> + 'a>>,
+    pub(crate) iox2_events: BTreeMap<ChannelName, Box<dyn Binding<'a> + 'a>>,
 }
 impl<'a> GraphBindings<'a> {
     /// Select delivery for one IPC output before its endpoint is taken by a callback.
@@ -632,7 +647,7 @@ impl<'a> GraphBindings<'a> {
         delivery: callback::iox2::OutputDelivery,
     ) -> Result<(), BuildError> {
         let binding = if notifier {
-            self.events
+            self.iox2_events
                 .get(channel)
                 .or_else(|| self.channels.get(channel))
         } else {
@@ -657,6 +672,17 @@ impl<'a> GraphBindings<'a> {
         // owns the boxed value, and this reference borrows the map. 'a is preserved
         // from Stored::bind through the map; no reference is extended to 'static.
         Ok(unsafe { &*pointer.cast::<ChannelBindings<'a, T>>() })
+    }
+
+    /// Take the publisher declared by [`GraphPlan::foreign_input`].
+    pub fn foreign_input<T: 'static>(
+        &self,
+        key: &ForeignInputKey<T>,
+    ) -> Result<callback::ForeignInputPublisher<'a, T>, BuildError> {
+        let publisher = self
+            .native::<T>(key.channel.as_str())?
+            .take_publisher_at(key.publisher)?;
+        Ok(callback::ForeignInputPublisher::new(publisher))
     }
 }
 

@@ -4,9 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use callback::time::FrameworkTime;
-use callback::{Callback, CallbackName, ChannelName, Context};
+use callback::{Callback, CallbackName, ChannelName, Context, ForeignInputSource};
 
-use crate::PoolIndex;
+use crate::{BuildError, GraphBindings, PoolIndex};
 
 pub type FactoryError = Box<dyn std::error::Error + Send + Sync>;
 type StoredCallback<'graph_storage> = Box<dyn Callback + 'graph_storage>;
@@ -161,6 +161,8 @@ pub struct BuiltGraph<'graph_storage> {
     /// (live or simulated) takes them.
     #[cfg(feature = "iceoryx2")]
     sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    /// Live producers for foreign input channels, run by the live executor.
+    foreign_sources: Vec<Box<dyn ForeignInputSource + 'graph_storage>>,
 }
 
 /// Detached graph contents. Event sources are present only with iceoryx2.
@@ -169,6 +171,7 @@ pub struct GraphParts<'graph_storage> {
     pub metadata: GraphMetadata,
     #[cfg(feature = "iceoryx2")]
     pub sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    pub foreign_sources: Vec<Box<dyn ForeignInputSource + 'graph_storage>>,
 }
 
 impl<'graph_storage> BuiltGraph<'graph_storage> {
@@ -185,6 +188,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
             },
             #[cfg(feature = "iceoryx2")]
             sources: Vec::new(),
+            foreign_sources: Vec::new(),
         };
         graph.extend(callbacks);
         Arc::make_mut(&mut graph.metadata.callback_names).shrink_to_fit();
@@ -260,6 +264,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
             metadata: self.metadata,
             #[cfg(feature = "iceoryx2")]
             sources: self.sources,
+            foreign_sources: self.foreign_sources,
         })
     }
     /// Attach event listeners and mirror sinks to a graph built without storage.
@@ -270,6 +275,20 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     ) -> Self {
         self.sources = sources;
         self
+    }
+    /// Attach one live foreign input source.
+    /// Bindings are provides so that the closure can create as many publishers as needed.
+    pub fn with_foreign_input_source<S>(
+        mut self,
+        bindings: &GraphBindings<'graph_storage>,
+        make: impl FnOnce(&GraphBindings<'graph_storage>) -> Result<S, BuildError>,
+    ) -> Result<Self, BuildError>
+    where
+        S: ForeignInputSource + 'graph_storage,
+    {
+        let source = make(bindings)?;
+        self.foreign_sources.push(Box::new(source));
+        Ok(self)
     }
     pub fn metadata(&self) -> &GraphMetadata {
         &self.metadata
@@ -286,6 +305,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
             metadata: self.metadata,
             #[cfg(feature = "iceoryx2")]
             sources: self.sources,
+            foreign_sources: self.foreign_sources,
         }
     }
 }

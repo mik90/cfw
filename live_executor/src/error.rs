@@ -14,6 +14,14 @@ pub enum ThreadFailure {
     Readiness {
         reason: String,
     },
+    ForeignInput {
+        thread: String,
+        reason: String,
+    },
+    ForeignInputStop {
+        thread: String,
+        reason: String,
+    },
     Callback {
         worker: usize,
         callback: CallbackName,

@@ -119,6 +119,12 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             ));
         }
         let parts = graph.into_parts();
+        if !parts.foreign_sources.is_empty() {
+            return Err(StepError::InvalidConfig(
+                "graph declares live foreign input sources; build a simulation graph with an injection publisher instead"
+                    .into(),
+            ));
+        }
         let mut state = Self {
             timers: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             callbacks: Vec::new(),
