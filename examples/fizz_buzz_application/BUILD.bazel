@@ -10,20 +10,8 @@ rust_library(
 )
 
 rust_binary(
-    name = "live",
-    srcs = ["src/bin/live.rs"],
-    deps = [":fizz_buzz_application"] + all_crate_deps(normal = True),
-)
-
-rust_binary(
-    name = "live-replay",
-    srcs = ["src/bin/live_replay.rs"],
-    deps = [":fizz_buzz_application"] + all_crate_deps(normal = True),
-)
-
-rust_binary(
-    name = "exact-replay",
-    srcs = ["src/bin/exact_replay.rs"],
+    name = "fizz_buzz_bin",
+    srcs = ["src/main.rs"],
     deps = [":fizz_buzz_application"] + all_crate_deps(normal = True),
 )
 
