@@ -12,13 +12,16 @@ use std::{
 
 #[derive(Parser, Debug)]
 struct CliArgs {
+    /// Path to read log from
     #[arg(short, long)]
     log_path: PathBuf,
+    /// Replay speed multiplier relative to realtime.
     #[arg(short, long, default_value_t = 1.0)]
     speed: f64,
     /// Replay recorded strings directly (also supports logs with unlogged integers).
     #[arg(long)]
     strings_only: bool,
+    /// Print graph and exit
     #[arg(long)]
     print: bool,
 }

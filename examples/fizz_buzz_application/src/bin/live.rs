@@ -11,6 +11,7 @@ use std::{
 
 #[derive(Parser, Debug)]
 struct CliArgs {
+    /// Path to write logs
     #[arg(short, long, default_value = "./tmp/log.ndjson")]
     log_path: PathBuf,
     /// Reproduce integers during exact replay instead of recording their payloads.
@@ -19,6 +20,7 @@ struct CliArgs {
     /// Stop after this many collected strings; otherwise run until interrupted.
     #[arg(long)]
     count: Option<usize>,
+    /// Print graph and exit
     #[arg(long)]
     print: bool,
 }

@@ -11,10 +11,13 @@ use std::{
 
 #[derive(Parser, Debug)]
 struct CliArgs {
+    /// Path to examples/fizz_buzz_application/resources/fizz-buzz-log-integer-unlogged.ndjson
     #[arg(short, long)]
     log_path: PathBuf,
-    #[arg(long)]
+    /// Whether to keep trying to run if divergence occurs
+    #[arg(long, default_value_t = false)]
     best_effort: bool,
+    /// Print graph and exit
     #[arg(long)]
     print: bool,
 }
