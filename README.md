@@ -23,7 +23,7 @@ cfw provides a pub/sub messaging framework that is combined with callback execut
 It's useful to delegate concurrency to a framework in some domains (robotics, automotive, etc) so that it can be modelled consistently between onboard execution and simulation. 
 There are other benefits to structured concurrency of course, (less likely to hit data races) but there's a difference between avoiding a race at runtime and trying to reproduce exactly what happened in concurrent execution. The former we consider a feature we get for free, but the latter encompasses more and should be the main goal of a concurrent robotics framework.
 
-A callback is one unit of execution, and is unsurprisingly the same as a callback.
+A callback is one unit of execution.
 A task is a group of one or more callbacks.
 cfw currently registers callbacks individually, and task-level grouping is not yet modeled in code. 
 Tasks are not processes, we can have multiple tasks in a given process.
