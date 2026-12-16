@@ -92,7 +92,7 @@ impl FlushEventPlan {
 
 pub struct FlushTrigger<'a>(pub(crate) Box<dyn FlushBackend + 'a>);
 
-pub(crate) trait FlushBackend: Send {
+pub trait FlushBackend: Send {
     fn channel(&self) -> &str;
     fn pending(&self) -> bool;
     fn ready(&self) -> bool;
@@ -125,6 +125,9 @@ impl FlushBackend for Subscriber<'_, ()> {
 impl<'a> FlushTrigger<'a> {
     pub fn native(subscriber: Subscriber<'a, ()>) -> Self {
         Self(Box::new(subscriber))
+    }
+    pub fn from_backend(backend: Box<dyn FlushBackend + 'a>) -> Self {
+        Self(backend)
     }
     fn channel(&self) -> &str {
         self.0.channel()

@@ -6,15 +6,10 @@ rust-version = "1.100"
 
 [lib]
 
-[features]
-default = ["iceoryx2"]
-iceoryx2 = ["callback/iceoryx2", "callback_graph/iceoryx2", "dep:iceoryx2"]
-
 [dependencies]
 callback = { path = "../callback", default-features = false }
 callback_graph = { path = "../callback_graph", default-features = false }
 crossbeam = "0.8"
-iceoryx2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 callback_macros = { path = "../callback_macros" }

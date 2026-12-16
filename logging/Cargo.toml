@@ -8,12 +8,10 @@ callback = { path = "../callback", default-features = false }
 callback_graph = { path = "../callback_graph", default-features = false }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true }
-iceoryx2 = { workspace = true, optional = true }
 
 [features]
-default = ["serde", "iceoryx2"]
+default = ["serde"]
 serde = ["dep:serde", "dep:serde_json", "callback/serde"]
-iceoryx2 = ["callback/iceoryx2", "callback_graph/iceoryx2", "dep:iceoryx2"]
 # Test-only utilities (e.g. `InMemoryWriter`) for external test crates like
 # `logging_test`. Kept behind a feature so they stay out of the public API
 # for normal consumers.

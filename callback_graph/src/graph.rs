@@ -157,20 +157,17 @@ pub(crate) fn validate_callbacks<'a>(
 pub struct BuiltGraph<'graph_storage> {
     callbacks: Vec<ScheduledCallback<'graph_storage>>,
     metadata: GraphMetadata,
-    /// Event listeners and mirror sinks owned by the graph until an executor
-    /// (live or simulated) takes them.
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    /// Runtime resources owned by the graph until an executor takes them.
+    runtimes: Vec<Box<dyn crate::plugin::RuntimeResource + 'graph_storage>>,
     /// Live producers for foreign input channels, run by the live executor.
     foreign_sources: Vec<Box<dyn ForeignInputSource + 'graph_storage>>,
 }
 
-/// Detached graph contents. Event sources are present only with iceoryx2.
+/// Detached graph contents.
 pub struct GraphParts<'graph_storage> {
     pub callbacks: Vec<ScheduledCallback<'graph_storage>>,
     pub metadata: GraphMetadata,
-    #[cfg(feature = "iceoryx2")]
-    pub sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    pub runtimes: Vec<Box<dyn crate::plugin::RuntimeResource + 'graph_storage>>,
     pub foreign_sources: Vec<Box<dyn ForeignInputSource + 'graph_storage>>,
 }
 
@@ -186,8 +183,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
                 channel_names,
                 callback_names: Arc::new(CallbackNameInterner::new()),
             },
-            #[cfg(feature = "iceoryx2")]
-            sources: Vec::new(),
+            runtimes: Vec::new(),
             foreign_sources: Vec::new(),
         };
         graph.extend(callbacks);
@@ -262,8 +258,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         Ok(Self {
             callbacks,
             metadata: self.metadata,
-            #[cfg(feature = "iceoryx2")]
-            sources: self.sources,
+            runtimes: self.runtimes,
             foreign_sources: self.foreign_sources,
         })
     }
@@ -284,6 +279,15 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     pub fn metadata(&self) -> &GraphMetadata {
         &self.metadata
     }
+    pub fn push_runtime(
+        &mut self,
+        runtime: Box<dyn crate::plugin::RuntimeResource + 'graph_storage>,
+    ) {
+        self.runtimes.push(runtime);
+    }
+    pub fn runtimes(&self) -> &[Box<dyn crate::plugin::RuntimeResource + 'graph_storage>] {
+        &self.runtimes
+    }
     /// Override scheduling policy by callback name before handing off to an executor.
     pub fn configure_schedules(&mut self, mut configure: impl FnMut(&str, &mut CallbackSchedule)) {
         for callback in &mut self.callbacks {
@@ -294,8 +298,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         GraphParts {
             callbacks: self.callbacks,
             metadata: self.metadata,
-            #[cfg(feature = "iceoryx2")]
-            sources: self.sources,
+            runtimes: self.runtimes,
             foreign_sources: self.foreign_sources,
         }
     }

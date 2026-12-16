@@ -86,7 +86,7 @@ pub struct ChannelTopology {
     pub forwarding_retention_per_publisher: usize,
     pub name: ChannelName,
     pub payload_type: &'static str,
-    pub transport: crate::execution_log_schema::Transport,
+    pub transport: crate::execution_log_schema::TransportId,
     /// Per-publisher loan capacities, in declaration order.
     pub publishers: Vec<usize>,
     /// Per-subscriber retained window capacities, in declaration order.
@@ -117,7 +117,7 @@ impl<T> ChannelPlan<T> {
             forwarding_retention_per_publisher: self.forwarding_retention,
             name: self.name.as_ref().clone(),
             payload_type: core::any::type_name::<T>(),
-            transport: crate::execution_log_schema::Transport::Native,
+            transport: crate::execution_log_schema::TransportId::NATIVE,
             publishers: self
                 .publishers
                 .iter()

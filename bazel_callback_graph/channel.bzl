@@ -91,9 +91,6 @@ pub type Payload<'a> =
     else:
         fail("channel '%s': kind must be data, forwarded, or iox2_event" % name)
 
-    if transport == "iceoryx2":
-        deps = deps + ["@crates//:iceoryx2"]
-
     endpoint_reexport_src(
         name = name + "_src",
         content = content,

@@ -1,6 +1,4 @@
 use crate::time::FrameworkTime;
-#[cfg(feature = "iceoryx2")]
-use iceoryx2::prelude::ZeroCopySend;
 /// Metadata attached to every message as it passes through the pub/sub system.
 /// Set by the executor at flush time — the executor is the sole source of time.
 /// Within a channel, publications are keyed by timestamp, publisher index and
@@ -8,7 +6,7 @@ use iceoryx2::prelude::ZeroCopySend;
 /// collide and are rejected by exact replay.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "iceoryx2", repr(C), derive(iceoryx2::prelude::ZeroCopySend))]
+#[repr(C)]
 pub struct MessageHeader {
     pub published_at: FrameworkTime,
     /// Declaration-order index within the channel's publisher storage.
@@ -40,7 +38,7 @@ impl Default for MessageHeader {
 /// Meant for allocation in arenas
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-#[cfg_attr(feature = "iceoryx2", repr(C))]
+#[repr(C)]
 pub struct Message<T> {
     pub header: MessageHeader,
     pub message: T,

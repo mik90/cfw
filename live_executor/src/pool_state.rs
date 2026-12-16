@@ -30,8 +30,8 @@ pub(crate) struct Scheduler {
     timers_enabled: Mutex<bool>,
     /// Wakes the shared readiness waitset for poll requests and shutdown.
     pub(crate) external_stop: std::sync::OnceLock<WakeHandle>,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) iox2: crate::iox2::SchedulerState,
+    pub(crate) poll_requested: AtomicUsize,
+    pub(crate) poll_completed: AtomicUsize,
     /// Extra shutdown wakeups registered by foreign input sources.
     stop_wakers: Mutex<Vec<WakeHandle>>,
     pub pools: Vec<PoolState>,
@@ -66,8 +66,8 @@ impl Scheduler {
             completed: AtomicUsize::new(0),
             timers_enabled: Mutex::new(true),
             external_stop: std::sync::OnceLock::new(),
-            #[cfg(feature = "iceoryx2")]
-            iox2: Default::default(),
+            poll_requested: AtomicUsize::new(0),
+            poll_completed: AtomicUsize::new(0),
             stop_wakers: Mutex::new(Vec::new()),
             pools,
             nodes: schedules
@@ -90,6 +90,32 @@ impl Scheduler {
 
     pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
+    }
+    pub fn request_poll(&self) -> usize {
+        let ticket = self.poll_requested.fetch_add(1, Ordering::AcqRel) + 1;
+        if let Some(wake) = self.external_stop.get() {
+            wake.wake();
+        } else {
+            self.poll_completed.fetch_max(ticket, Ordering::Release);
+        }
+        ticket
+    }
+    pub fn poll_request(&self) -> usize {
+        self.poll_requested.load(Ordering::Acquire)
+    }
+    pub fn acknowledge_poll(&self, ticket: usize) {
+        self.poll_completed.fetch_max(ticket, Ordering::Release);
+    }
+    pub fn polled(&self, ticket: usize) -> bool {
+        self.poll_completed.load(Ordering::Acquire) >= ticket
+    }
+    /// Install the wake used to interrupt the shared readiness waitset.
+    /// Can be set at most once.
+    pub fn set_external_stop(&self, wake: WakeHandle) {
+        assert!(self.external_stop.set(wake).is_ok());
+        if self.is_stopped() {
+            self.external_stop.get().unwrap().wake();
+        }
     }
     pub fn is_idle(&self) -> bool {
         self.active.load(Ordering::Acquire) == 0

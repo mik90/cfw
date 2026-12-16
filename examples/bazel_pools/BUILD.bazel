@@ -26,6 +26,7 @@ rust_library(
         ":pulse_api",
         "//callback",
         "//callback_graph",
+        "//callback_iox2",
         "//examples/bazel_pools/messages",
     ],
 )
@@ -128,6 +129,7 @@ cfw_custom_schedule(
 
 cfw_callback(
     name = "counter",
+    iox2 = True,
     publishers = [
         ":counter_output",
         ":counter_notify",
@@ -139,6 +141,7 @@ cfw_callback(
 
 cfw_callback(
     name = "doubler",
+    iox2 = True,
     publishers = [":doubler_output"],
     rust_type = "callback_impls::Doubler",
     schedule = ":doubler_interval",
@@ -158,6 +161,7 @@ cfw_callback(
 
 cfw_callback(
     name = "pulse",
+    iox2 = True,
     rust_type = "callback_impls::Pulse",
     subscribers = [":pulse_input"],
     implementation = ":callback_impls",

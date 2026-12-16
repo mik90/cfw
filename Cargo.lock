@@ -173,7 +173,6 @@ dependencies = [
  "base",
  "criterion",
  "googletest",
- "iceoryx2",
  "libc",
  "pinned-init",
  "serde",
@@ -229,7 +228,27 @@ name = "callback_graph"
 version = "0.1.0"
 dependencies = [
  "callback",
+ "testing",
+]
+
+[[package]]
+name = "callback_iox2"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_macros",
+ "crossbeam",
+ "exact_replay_executor",
+ "googletest",
  "iceoryx2",
+ "live_executor",
+ "live_replay_executor",
+ "logging",
+ "serde",
+ "serde_json",
+ "simulation_executor",
+ "test_callbacks",
  "testing",
 ]
 
@@ -666,7 +685,6 @@ dependencies = [
  "callback",
  "callback_graph",
  "callback_macros",
- "iceoryx2",
  "logging",
  "serde",
  "serde_json",
@@ -1246,6 +1264,7 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
+ "callback_iox2",
  "callback_macros",
  "clap",
  "live_executor",
@@ -1388,7 +1407,6 @@ dependencies = [
  "callback_graph",
  "callback_macros",
  "crossbeam",
- "iceoryx2",
 ]
 
 [[package]]
@@ -1416,7 +1434,6 @@ dependencies = [
  "callback",
  "callback_graph",
  "callback_macros",
- "iceoryx2",
  "live_executor",
  "serde",
  "serde_json",
@@ -1818,7 +1835,6 @@ dependencies = [
  "callback",
  "callback_graph",
  "callback_macros",
- "iceoryx2",
  "logging",
  "serde_json",
 ]
@@ -1878,6 +1894,7 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
+ "callback_iox2",
  "callback_macros",
  "testing",
 ]
@@ -1890,7 +1907,6 @@ dependencies = [
  "callback_graph",
  "callback_macros",
  "googletest",
- "iceoryx2",
  "logging",
  "serde_json",
  "simulation_executor",

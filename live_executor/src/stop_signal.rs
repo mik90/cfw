@@ -28,7 +28,6 @@ impl StopSignal {
             }
             let generation = self.scheduler.completion_epoch();
             if self.scheduler.is_idle() {
-                #[cfg(feature = "iceoryx2")]
                 {
                     let ticket = self.scheduler.request_poll();
                     while !self.scheduler.polled(ticket) {

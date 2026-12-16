@@ -22,7 +22,7 @@ pub struct OutputCapture {
 }
 
 impl OutputCapture {
-    pub(crate) fn new(
+    pub fn new(
         channel: impl Into<callback::ChannelName>,
         payload_type: String,
         capacity: usize,
@@ -52,7 +52,7 @@ impl OutputCapture {
         capture
     }
 
-    pub(crate) fn sink(&self) -> Box<dyn OutputSink> {
+    pub fn sink(&self) -> Box<dyn OutputSink> {
         Box::new(CaptureSink {
             state: self.state.clone(),
         })

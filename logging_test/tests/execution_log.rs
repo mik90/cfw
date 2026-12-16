@@ -2,7 +2,8 @@ use callback::{
     Callback, ChannelPlan, Context, LoanError, OutputDefault, Publisher,
     execution_log_schema::{
         Direction, EXECUTION_LOG_CHANNEL, EndpointDescriptor, ExecutionDescriptor,
-        ExecutionLogMode, ExecutionLogModes, ExecutionRecord, LoggedMessage, Outcome, Transport,
+        ExecutionLogMode, ExecutionLogModes, ExecutionRecord, LoggedMessage, Outcome, TransportId,
+        TransportKind,
     },
     testing::FakeCallback,
     time::FrameworkTime,
@@ -235,7 +236,8 @@ impl Callback for CommitPanic<'_> {
             ordinal: 0,
             channel: "output".into(),
             direction: Direction::Published,
-            transport: Transport::Native,
+            transport: TransportId::NATIVE,
+            kind: TransportKind::Message,
             payload_type: std::any::type_name::<u64>().into(),
             publisher_index: Some(self.output.publisher_index()),
         }])

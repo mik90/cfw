@@ -167,7 +167,8 @@ mod tests {
             ordinal: 0,
             channel: "missing".into(),
             direction: Direction::Received,
-            transport: Transport::Native,
+            transport: callback::execution_log_schema::TransportId::NATIVE,
+            kind: callback::execution_log_schema::TransportKind::Message,
             payload_type: "u64".into(),
             publisher_index: None,
         });

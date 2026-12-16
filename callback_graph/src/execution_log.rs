@@ -8,7 +8,7 @@ use callback::{
     execution_log_schema::{
         CallbackDescriptor, Direction, EndpointDescriptor, ExecutionDescriptor, ExecutionLogMode,
         ExecutionLogModes, ExecutionRecord, InternTables, LoggedMessage, MAX_RECORDED_MESSAGES,
-        Outcome, Transport,
+        Outcome, TransportKind,
     },
     message::MessageHeader,
     time::FrameworkTime,
@@ -123,7 +123,7 @@ fn validate_record_capacity(name: &str, endpoints: &[EndpointDescriptor]) -> Res
         endpoints
             .iter()
             .filter(|endpoint| {
-                endpoint.direction == direction && endpoint.transport != Transport::Iox2Event
+                endpoint.direction == direction && endpoint.kind != TransportKind::ForeignTrigger
             })
             .count()
     };
@@ -183,10 +183,6 @@ impl Callback for ExecutionLogRecorded<'_> {
         &self,
     ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
         self.callback.recording_endpoints()
-    }
-
-    fn has_iox2_endpoints(&self) -> bool {
-        self.callback.has_iox2_endpoints()
     }
 
     fn has_triggering_inputs(&self) -> bool {

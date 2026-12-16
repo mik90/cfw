@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 callback = { path = "../callback" }
 callback_graph = { path = "../callback_graph" }
+callback_iox2 = { path = "../callback_iox2" }
 callback_macros = { path = "../callback_macros" }
 
 [dev-dependencies]

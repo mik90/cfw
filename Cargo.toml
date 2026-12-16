@@ -5,6 +5,7 @@ members = [
     
     "callback",
     "callback_graph",
+    "callback_iox2",
     
     "callback_macros",
     "callback_macro_common",

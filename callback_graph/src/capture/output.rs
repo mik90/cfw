@@ -20,7 +20,7 @@ type AttachFn =
 pub struct OutputBinding(Box<AttachFn>);
 
 impl OutputBinding {
-    pub(crate) fn new<F>(attach: F) -> Self
+    pub fn new<F>(attach: F) -> Self
     where
         F: for<'a> FnOnce(&GraphBindings<'a>, Box<dyn OutputSink>) -> Result<(), BuildError>
             + 'static,
@@ -46,13 +46,10 @@ pub fn observe_native<'a, T: Loggable + Send + Sync + 'a>(
     publisher.observe(move |message| forward(sink.as_mut(), message));
 }
 
-pub(crate) fn forward<T: Loggable>(sink: &mut dyn OutputSink, message: &Message<T>) {
+pub fn forward<T: Loggable>(sink: &mut dyn OutputSink, message: &Message<T>) {
     let mut payload = Vec::new();
     match message.message.serialize(&mut payload) {
         Ok(()) => sink.captured(message.header, payload),
         Err(error) => sink.failed(error),
     }
 }
-
-#[cfg(feature = "iceoryx2")]
-pub use crate::iox2::capture::observe_ipc;

@@ -76,7 +76,7 @@ impl ReplayLog {
             let mut endpoints = HashSet::new();
             for endpoint in &callback.endpoints {
                 let data_output = endpoint.direction == Direction::Published
-                    && endpoint.transport != Transport::Iox2Event;
+                    && endpoint.kind != TransportKind::ForeignTrigger;
                 if data_output != endpoint.publisher_index.is_some() {
                     return Err(ExactReplayStepError::InvalidLog(
                         "publisher index must identify a data output endpoint".into(),

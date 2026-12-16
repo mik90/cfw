@@ -29,7 +29,7 @@ impl std::fmt::Display for CaptureFailure {
     }
 }
 impl std::error::Error for CaptureFailure {}
-pub(crate) fn failure(
+pub fn failure(
     kind: CaptureFailureKind,
     header: Option<MessageHeader>,
     error: impl ToString,
@@ -99,12 +99,12 @@ impl<T: Loggable + Send + Sync> SerializedCapture for NativeCapture<'_, T> {
     }
 }
 
-pub(crate) type CaptureBinding = Box<
+pub type CaptureBinding = Box<
     dyn for<'a> FnOnce(&GraphBindings<'a>) -> Result<Box<dyn SerializedCapture + 'a>, BuildError>,
 >;
 
 #[derive(Clone, Copy)]
-pub(crate) struct CaptureDeclaration {
+pub struct CaptureDeclaration {
     pub declare_output:
         fn(&mut GraphPlan, &super::endpoints::PlannedEndpoint) -> Result<OutputBinding, BuildError>,
     pub declare: fn(&mut GraphPlan, &str, usize) -> Result<CaptureBinding, BuildError>,
@@ -178,15 +178,13 @@ impl GraphPlan {
             return Err(BuildError(format!("unknown channel '{channel}'")));
         }
         self.native::<T>(channel)?;
-        self.channels
-            .get_mut(channel)
-            .unwrap()
-            .capture
-            .get_or_insert(CaptureDeclaration {
+        self.register_capture_declaration(
+            channel,
+            CaptureDeclaration {
                 declare: native::<T>,
                 declare_output: native_output::<T>,
-            });
-        Ok(())
+            },
+        )
     }
     pub fn loggable_channels(&self) -> impl Iterator<Item = &str> {
         self.channels
@@ -237,9 +235,6 @@ pub trait MaybeCapture {
     fn register_native(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
         Ok(())
     }
-    fn register_iox2(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
-        Ok(())
-    }
 }
 impl<T> MaybeCapture for CaptureProbe<T> {}
 impl<T: Loggable + Send + Sync + 'static> CaptureProbe<T> {
@@ -247,6 +242,3 @@ impl<T: Loggable + Send + Sync + 'static> CaptureProbe<T> {
         plan.register_loggable_native::<T>(channel)
     }
 }
-
-#[cfg(feature = "iceoryx2")]
-pub use crate::iox2::capture::IpcCapture;

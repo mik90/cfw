@@ -1,5 +1,5 @@
 //! Owned, deterministic graph inspection before or after storage allocation.
-use callback::{CallbackName, ChannelName, execution_log_schema::Transport};
+use callback::{CallbackName, ChannelName, execution_log_schema::TransportId};
 
 pub use callback::channel::ChannelTopology;
 #[derive(Clone, Debug)]
@@ -10,7 +10,7 @@ pub struct EndpointTopology {
     pub ordinal: usize,
     pub output: bool,
     pub channel: ChannelName,
-    pub transport: Transport,
+    pub transport: TransportId,
     /// Rust type of the payload
     pub payload_type: &'static str,
     pub capacity: usize,

@@ -40,7 +40,7 @@ impl<'a> Capture<'a> {
             subscriber,
         )))
     }
-    pub(crate) fn from_serialized(
+    pub fn from_serialized(
         drain: Box<dyn callback_graph::capture::SerializedCapture + 'a>,
     ) -> Self {
         Self { drain }

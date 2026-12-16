@@ -10,8 +10,6 @@
 //! Real worker batches are scoped to individual steps. A single real worker runs
 //! inline, independently of how many virtual threads the simulation models.
 pub mod callback_execution;
-#[cfg(feature = "iceoryx2")]
-mod iox2;
 #[cfg(feature = "log_simulation")]
 pub mod log_simulation;
 pub mod state;

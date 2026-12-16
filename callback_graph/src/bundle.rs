@@ -1,5 +1,6 @@
 //! Heterogeneous forwarding families and explicit retention dependencies.
-use crate::plan::{Binding, Channel, Plan, Stored};
+use crate::plan::Channel;
+use crate::plugin::{ChannelBindingExt, ChannelPlanExt, ChannelStorageExt};
 use crate::{BuildError, GraphBindings, GraphPlan, capture, endpoints, topology};
 use callback::{ChannelBindings, ChannelPlan, ChannelStorage, SubscriberPolicy};
 use callback::{Forwarded, ForwardedSources, PublisherKey, SubscriberKey};
@@ -17,14 +18,14 @@ struct BundleBinding<'a, M, S: ForwardedSources>(ChannelBindings<'a, Value<'a, M
 
 pub use callback::forwarded_message::{publisher_key, subscriber_key};
 
-impl<M: Send + Sync + 'static, S: ForwardedSources> Plan for BundlePlan<M, S> {
+impl<M: Send + Sync + 'static, S: ForwardedSources> ChannelPlanExt for BundlePlan<M, S> {
     fn payload_type(&self) -> &'static str {
         std::any::type_name::<Value<'static, M, S>>()
     }
     fn topology(&self) -> topology::ChannelTopology {
         self.0.topology()
     }
-    fn any_mut(&mut self) -> &mut dyn Any {
+    fn as_any_mut(&mut self) -> &mut dyn Any {
         self
     }
     fn validate(&self) -> Result<(), BuildError> {
@@ -37,12 +38,12 @@ impl<M: Send + Sync + 'static, S: ForwardedSources> Plan for BundlePlan<M, S> {
         self.0.set_forwarding_retention(capacity);
         Ok(())
     }
-    fn allocate(self: Box<Self>) -> Result<Box<dyn Stored>, BuildError> {
+    fn allocate(self: Box<Self>) -> Result<Box<dyn ChannelStorageExt>, BuildError> {
         Ok(Box::new(BundleStorage::<M, S>(self.0.allocate()?)))
     }
 }
-impl<M: Send + Sync + 'static, S: ForwardedSources> Stored for BundleStorage<M, S> {
-    fn bind(&self) -> Result<Box<dyn Binding<'_> + '_>, BuildError> {
+impl<M: Send + Sync + 'static, S: ForwardedSources> ChannelStorageExt for BundleStorage<M, S> {
+    fn bind(&self) -> Result<Box<dyn ChannelBindingExt + '_>, BuildError> {
         fn bind<'a, M: 'static, S: ForwardedSources>(
             storage: &'a ChannelStorage<Value<'static, M, S>>,
         ) -> ChannelBindings<'a, Value<'a, M, S>> {
@@ -61,7 +62,7 @@ impl<M: Send + Sync + 'static, S: ForwardedSources> Stored for BundleStorage<M, 
         Ok(Box::new(BundleBinding::<M, S>(bind::<M, S>(&self.0))))
     }
 }
-impl<'a, M: 'static, S: ForwardedSources> Binding<'a> for BundleBinding<'a, M, S> {
+impl<'a, M: 'static, S: ForwardedSources> ChannelBindingExt for BundleBinding<'a, M, S> {
     fn payload(&self) -> TypeId {
         TypeId::of::<Family<M, S>>()
     }
@@ -96,9 +97,9 @@ impl GraphPlan {
         &mut self,
         name: &str,
     ) -> Result<&mut ChannelPlan<Value<'static, M, S>>, BuildError> {
-        if self.transports.is_event(name) {
+        if self.transports.has_foreign_trigger(name) {
             return Err(BuildError(format!(
-                "channel '{name}' mixes forwarding and IPC"
+                "channel '{name}' mixes forwarding and event transports"
             )));
         }
         let entry = self.channels.entry(name.into()).or_insert_with(|| Channel {
@@ -111,7 +112,7 @@ impl GraphPlan {
         });
         let plan = entry
             .plan
-            .any_mut()
+            .as_any_mut()
             .downcast_mut::<BundlePlan<M, S>>()
             .map(|plan| &mut plan.0)
             .ok_or_else(|| {
@@ -123,7 +124,7 @@ impl GraphPlan {
         self.transports.insert(
             name.into(),
             crate::transport::ChannelKind::Data,
-            crate::transport::ChannelTransport::Native,
+            callback::TransportId::NATIVE,
         );
         Ok(plan)
     }
@@ -137,7 +138,7 @@ impl GraphPlan {
             .push(endpoints::PlannedEndpoint::new::<Value<'static, M, S>>(
                 name,
                 callback::Direction::Published,
-                callback::Transport::Native,
+                callback::TransportId::NATIVE,
                 key.index(),
                 capacity,
             ));
@@ -157,7 +158,7 @@ impl GraphPlan {
             .push(endpoints::PlannedEndpoint::new::<Value<'static, M, S>>(
                 name,
                 callback::Direction::Received,
-                callback::Transport::Native,
+                callback::TransportId::NATIVE,
                 key.index(),
                 capacity,
             ));
@@ -294,14 +295,13 @@ where
 {
     pub fn register(&self, plan: &mut GraphPlan, channel: &str) -> Result<(), BuildError> {
         plan.bundle::<M, S>(channel)?;
-        plan.channels
-            .get_mut(channel)
-            .unwrap()
-            .capture
-            .get_or_insert(capture::CaptureDeclaration {
+        plan.register_capture_declaration(
+            channel,
+            capture::CaptureDeclaration {
                 declare: declare_capture::<M, S>,
                 declare_output: declare_output::<M, S>,
-            });
+            },
+        )?;
         Ok(())
     }
 }

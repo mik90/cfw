@@ -3,6 +3,7 @@ use crate::{
     LoanError, StaticVec, callback_name::CallbackName, channel_name::ChannelName,
     message::MessageHeader, time::FrameworkTime,
 };
+use alloc::borrow::Cow;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -65,12 +66,47 @@ pub enum Direction {
     Received,
     Published,
 }
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Stable transport identifier owned by the transport plugin.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TransportId(Cow<'static, str>);
+
+impl TransportId {
+    pub const NATIVE: Self = Self(Cow::Borrowed("Native"));
+
+    pub const fn from_static(id: &'static str) -> Self {
+        Self(Cow::Borrowed(id))
+    }
+
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(Cow::Owned(id.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_ref()
+    }
+}
+
+#[cfg(feature = "serde")]
+impl serde::Serialize for TransportId {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+#[cfg(feature = "serde")]
+impl<'de> serde::Deserialize<'de> for TransportId {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        String::deserialize(deserializer).map(Self::new)
+    }
+}
+
+/// Whether an endpoint carries framework messages or triggers a foreign system.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
-pub enum Transport {
-    Native,
-    Iox2Data,
-    Iox2Event,
+pub enum TransportKind {
+    #[default]
+    Message,
+    ForeignTrigger,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
@@ -78,9 +114,11 @@ pub struct EndpointDescriptor {
     pub ordinal: usize,
     pub channel: ChannelName,
     pub direction: Direction,
-    pub transport: Transport,
+    pub transport: TransportId,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub kind: TransportKind,
     pub payload_type: String,
-    /// Channel-local publisher storage index; absent on input/event endpoints.
+    /// Channel-local publisher storage index; absent on input and foreign-trigger endpoints.
     pub publisher_index: Option<u32>,
 }
 #[derive(Debug, Clone)]

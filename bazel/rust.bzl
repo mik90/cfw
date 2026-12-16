@@ -67,9 +67,8 @@ def render_rust_source(ctx, content, edition = "2024"):
     return output
 
 # Bazel does not inherit Cargo's default features. Match the Cargo defaults for
-# first-party targets so IPC-capable crates do not silently lose iceoryx2 code.
-# Pass include_default_features = False to opt out for a native-only target.
-DEFAULT_CRATE_FEATURES = ["iceoryx2", "cxx"]
+# first-party targets. Pass include_default_features = False to opt out.
+DEFAULT_CRATE_FEATURES = ["cxx"]
 
 def _crate_features(kwargs):
     include_defaults = kwargs.pop("include_default_features", True)

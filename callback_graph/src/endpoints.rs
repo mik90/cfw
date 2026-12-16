@@ -1,6 +1,6 @@
 //! Registered endpoint metadata and wiring.
 use crate::{BuildError, GraphPlan};
-use callback::{Direction, Transport};
+use callback::{Direction, TransportId, TransportKind};
 
 #[derive(Clone)]
 pub struct PlannedEndpoint {
@@ -9,7 +9,8 @@ pub struct PlannedEndpoint {
     pub name: Option<String>,
     pub channel: callback::ChannelName,
     pub direction: Direction,
-    pub transport: Transport,
+    pub transport: TransportId,
+    pub kind: TransportKind,
     /// Rust type of the payload
     pub payload_type: &'static str,
     pub index: usize,
@@ -19,7 +20,7 @@ impl PlannedEndpoint {
     pub fn new<T>(
         channel: &str,
         direction: Direction,
-        transport: Transport,
+        transport: TransportId,
         index: usize,
         capacity: usize,
     ) -> Self {
@@ -30,6 +31,7 @@ impl PlannedEndpoint {
             channel: channel.into(),
             direction,
             transport,
+            kind: TransportKind::Message,
             payload_type: std::any::type_name::<T>(),
             index,
             capacity,
@@ -38,6 +40,10 @@ impl PlannedEndpoint {
 
     pub fn is_output(&self) -> bool {
         self.direction == Direction::Published
+    }
+    pub fn with_kind(mut self, kind: TransportKind) -> Self {
+        self.kind = kind;
+        self
     }
 }
 impl GraphPlan {
@@ -193,7 +199,7 @@ impl GraphPlan {
         ordinal: usize,
     ) -> Result<callback::SubscriberKey<T>, BuildError> {
         let endpoint = self.endpoint(callback, ordinal, false)?;
-        if endpoint.transport != Transport::Native {
+        if endpoint.transport != TransportId::NATIVE {
             return Err(BuildError("expected native data input".into()));
         }
         Ok(self
@@ -206,7 +212,7 @@ impl GraphPlan {
         ordinal: usize,
     ) -> Result<callback::PublisherKey<T>, BuildError> {
         let endpoint = self.endpoint(callback, ordinal, true)?;
-        if endpoint.transport != Transport::Native {
+        if endpoint.transport != TransportId::NATIVE {
             return Err(BuildError("expected native data output".into()));
         }
         Ok(self

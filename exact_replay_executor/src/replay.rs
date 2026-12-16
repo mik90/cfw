@@ -6,7 +6,7 @@ use crate::{
 use callback::{
     Callback,
     execution_log_schema::{
-        Direction, EndpointDescriptor, ExecutionRecord, LoggedMessage, Transport,
+        Direction, EndpointDescriptor, ExecutionRecord, LoggedMessage, TransportKind,
     },
 };
 use callback_graph::{BuiltGraph, GraphMetadata};
@@ -180,7 +180,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             }
             for endpoint in &descriptor.endpoints {
                 let key = (descriptor.name.clone(), endpoint.ordinal);
-                if endpoint.transport == Transport::Iox2Event {
+                if endpoint.kind == TransportKind::ForeignTrigger {
                     continue;
                 }
                 match endpoint.direction {
@@ -431,11 +431,9 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                 reason: format!("{e:?}"),
             })?;
         completed.commit();
-        for endpoint in descriptor
-            .endpoints
-            .iter()
-            .filter(|p| p.direction == Direction::Published && p.transport != Transport::Iox2Event)
-        {
+        for endpoint in descriptor.endpoints.iter().filter(|p| {
+            p.direction == Direction::Published && p.kind != TransportKind::ForeignTrigger
+        }) {
             self.detail_endpoint = Some((Direction::Published, endpoint.ordinal));
             self.detail_header = None;
             let mut actual = self

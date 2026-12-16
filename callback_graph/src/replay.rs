@@ -48,6 +48,17 @@ impl<'a> ReplaySource<'a> {
             }),
         }
     }
+    pub fn from_injection(
+        channel: callback::ChannelName,
+        payload_type: &'static str,
+        inject: impl FnMut(MessageHeader, &[u8]) -> Result<(), ReplayError> + Send + 'a,
+    ) -> Self {
+        Self {
+            channel,
+            payload_type,
+            inject: Box::new(inject),
+        }
+    }
     pub fn channel(&self) -> &str {
         &self.channel
     }
@@ -63,7 +74,7 @@ pub type SourceBinding =
     Box<dyn for<'a> FnOnce(&GraphBindings<'a>) -> Result<ReplaySource<'a>, BuildError>>;
 
 #[derive(Clone, Copy)]
-pub(crate) struct SourceDeclaration {
+pub struct SourceDeclaration {
     pub declare: fn(&mut GraphPlan, &str, usize) -> Result<SourceBinding, BuildError>,
     pub inject_input:
         fn(&mut GraphPlan, &PlannedEndpoint, usize) -> Result<SourceBinding, BuildError>,
@@ -136,15 +147,13 @@ impl GraphPlan {
             return Err(BuildError(format!("unknown channel '{channel}'")));
         }
         self.native::<T>(channel)?;
-        self.channels
-            .get_mut(channel)
-            .unwrap()
-            .replay
-            .get_or_insert(SourceDeclaration {
+        self.register_replay_declaration(
+            channel,
+            SourceDeclaration {
                 declare: native::<T>,
                 inject_input: native_input::<T>,
-            });
-        Ok(())
+            },
+        )
     }
     pub fn replayable_channels(&self) -> impl Iterator<Item = &str> {
         self.channels
@@ -203,9 +212,6 @@ impl<T> Default for DecodeProbe<T> {
 }
 pub trait MaybeDecode {
     fn register_native(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
-        Ok(())
-    }
-    fn register_iox2(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
         Ok(())
     }
 }

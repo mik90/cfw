@@ -12,8 +12,6 @@ pub mod executor;
 pub mod foreign_input;
 pub mod forwarded_message;
 pub mod input;
-#[cfg(feature = "iceoryx2")]
-pub mod iox2;
 pub mod loggable;
 pub mod message;
 mod once;
@@ -30,9 +28,9 @@ pub mod wake;
 
 pub use base::{ArenaReaderPtr, StaticVec};
 pub use callback::{
-    Callback, CallbackError, CallbackNode, CompletedCallback, InputEndpoint, InputVisitor,
-    InputVisitorMut, Inputs, OutputEndpoint, OutputVisitor, OutputVisitorMut, Outputs,
-    PreparedCallback, Required, execute_callback, prepare_callback,
+    Callback, CallbackError, CallbackNode, CompletedCallback, Endpoint, InputEndpoint,
+    InputVisitor, InputVisitorMut, Inputs, OutputEndpoint, OutputVisitor, OutputVisitorMut,
+    Outputs, PreparedCallback, Required, execute_callback, prepare_callback,
 };
 pub use callback_name::CallbackName;
 pub use channel::{
@@ -41,7 +39,7 @@ pub use channel::{
 };
 pub use channel_name::ChannelName;
 pub use context::Context;
-pub use execution_log_schema::{Direction, Transport};
+pub use execution_log_schema::{Direction, TransportId, TransportKind};
 pub use foreign_input::{ForeignInputPublisher, ForeignInputSource};
 pub use forwarded_message::{Forwarded, ForwardedSources};
 pub use input::{Forwardable, Input, InputSpan, OptionalInput, ReadOnly, RequiredInput};

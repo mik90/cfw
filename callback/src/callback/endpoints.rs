@@ -1,13 +1,19 @@
 //! Statically dispatched traversal of heterogeneous callback endpoints.
 use crate::{
-    Publisher, Subscriber, execution_log_schema::Transport, message::MessageHeader,
-    time::FrameworkTime, wake::WakeHandle,
+    Publisher, Subscriber,
+    execution_log_schema::{TransportId, TransportKind},
+    message::MessageHeader,
+    time::FrameworkTime,
+    wake::WakeHandle,
 };
 
 pub trait Endpoint {
     type Payload;
     fn channel_name(&self) -> &str;
-    fn transport(&self) -> Transport;
+    fn transport(&self) -> TransportId;
+    fn transport_kind(&self) -> TransportKind {
+        TransportKind::Message
+    }
     fn publisher_index(&self) -> Option<u32>;
 }
 
@@ -120,8 +126,8 @@ impl<T> Endpoint for Subscriber<'_, T> {
     fn channel_name(&self) -> &str {
         self.channel_name()
     }
-    fn transport(&self) -> Transport {
-        Transport::Native
+    fn transport(&self) -> TransportId {
+        TransportId::NATIVE
     }
     fn publisher_index(&self) -> Option<u32> {
         None
@@ -158,8 +164,8 @@ impl<T> Endpoint for Required<Subscriber<'_, T>> {
     fn channel_name(&self) -> &str {
         self.0.channel_name()
     }
-    fn transport(&self) -> Transport {
-        Transport::Native
+    fn transport(&self) -> TransportId {
+        TransportId::NATIVE
     }
     fn publisher_index(&self) -> Option<u32> {
         None
@@ -202,8 +208,8 @@ impl<T> Endpoint for Publisher<'_, T> {
     fn channel_name(&self) -> &str {
         self.channel_name()
     }
-    fn transport(&self) -> Transport {
-        Transport::Native
+    fn transport(&self) -> TransportId {
+        TransportId::NATIVE
     }
     fn publisher_index(&self) -> Option<u32> {
         Some(self.publisher_index())

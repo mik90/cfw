@@ -7,7 +7,6 @@ rust_library(
     name = "logging",
     srcs = glob(["src/**/*.rs"]),
     crate_features = [
-        "iceoryx2",
         "serde",
         "testing",
     ],
@@ -18,7 +17,6 @@ rust_test(
     name = "logging_unit_tests",
     crate = ":logging",
     crate_features = [
-        "iceoryx2",
         "serde",
         "testing",
     ],

@@ -1,7 +1,7 @@
 use super::{Callback, endpoints::*};
 use crate::{
     CallbackError, Context, LoanError,
-    execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage, Transport},
+    execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage},
     time::FrameworkTime,
     wake::WakeHandle,
 };
@@ -53,12 +53,6 @@ where
         let mut pending = Pending(false);
         self.inputs.visit(&mut pending);
         pending.0
-    }
-    fn has_iox2_endpoints(&self) -> bool {
-        let mut visitor = HasIpc(false);
-        self.inputs.visit(&mut visitor);
-        self.outputs.visit(&mut visitor);
-        visitor.0
     }
     fn has_triggering_inputs(&self) -> bool {
         let mut visitor = Triggers(false);
@@ -196,21 +190,10 @@ impl OutputVisitor for LocalOutputs {
         self.0 &= endpoint.is_local();
     }
 }
-struct HasIpc(bool);
-impl InputVisitor for HasIpc {
-    fn visit(&mut self, endpoint: &impl InputEndpoint) {
-        self.0 |= !matches!(endpoint.transport(), Transport::Native);
-    }
-}
 struct Triggers(bool);
 impl InputVisitor for Triggers {
     fn visit(&mut self, endpoint: &impl InputEndpoint) {
         self.0 |= endpoint.triggers_execution();
-    }
-}
-impl OutputVisitor for HasIpc {
-    fn visit(&mut self, endpoint: &impl OutputEndpoint) {
-        self.0 |= !matches!(endpoint.transport(), Transport::Native);
     }
 }
 struct Names<'a>(&'a mut dyn FnMut(&str));
@@ -235,6 +218,7 @@ impl Descriptors {
             direction,
             channel: endpoint.channel_name().into(),
             transport: endpoint.transport(),
+            kind: endpoint.transport_kind(),
             payload_type: core::any::type_name::<P::Payload>().into(),
             publisher_index: endpoint.publisher_index(),
         });

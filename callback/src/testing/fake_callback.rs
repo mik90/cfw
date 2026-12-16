@@ -1,6 +1,6 @@
 //! Test doubles for callbacks.
 
-use crate::execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage, Transport};
+use crate::execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage, TransportKind};
 use crate::publisher::Publisher;
 use crate::time::FrameworkTime;
 use crate::wake::WakeHandle;
@@ -128,7 +128,8 @@ impl<T: Send + Sync> Callback for FakePublisherCallback<'_, T> {
             ordinal: self.ordinal,
             channel: self.publisher.channel_name().into(),
             direction: Direction::Published,
-            transport: Transport::Native,
+            transport: crate::execution_log_schema::TransportId::NATIVE,
+            kind: TransportKind::Message,
             payload_type: core::any::type_name::<T>().into(),
             publisher_index: Some(self.publisher.publisher_index()),
         }])

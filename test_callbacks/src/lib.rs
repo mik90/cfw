@@ -102,13 +102,13 @@ pub struct Iox2MacroDemo;
 impl Iox2MacroDemo {
     fn run(
         &self,
-        #[channel("macro_sensor")] sensor: callback::iox2::Iox2OptionalInput<u64>,
+        #[channel("macro_sensor")] sensor: callback_iox2::Iox2OptionalInput<u64>,
         #[channel("macro_history")]
         #[capacity(4)]
-        history: callback::iox2::Iox2SpanInput<u64>,
-        #[channel("macro_events")] events: callback::iox2::Iox2Event,
-        #[channel("macro_output")] mut output: callback::iox2::Iox2Output<u64>,
-        #[channel("macro_signal")] signal: callback::iox2::Iox2NotifyOutput,
+        history: callback_iox2::Iox2SpanInput<u64>,
+        #[channel("macro_events")] events: callback_iox2::Iox2Event,
+        #[channel("macro_output")] mut output: callback_iox2::Iox2Output<u64>,
+        #[channel("macro_signal")] signal: callback_iox2::Iox2NotifyOutput,
         #[trigger(true)]
         #[channel("macro_required")]
         required: RequiredInput<u64>,

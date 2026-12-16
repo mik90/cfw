@@ -90,20 +90,20 @@ pub fn generate_registration(
         } else {
             match endpoint.kind {
                 EndpointKind::IoxInput | EndpointKind::IoxSpan => (
-                    quote!(__cfw_plan.ipc_subscriber_with_keep::<#payload>(&__cfw_names[#index], #capacity, #keep)),
-                    quote!(__cfw_bindings.ipc::<#payload>(&__cfw_names[#index])?),
+                    quote!(::callback_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, &__cfw_names[#index], #capacity, #keep)),
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, &__cfw_names[#index])?),
                 ),
                 EndpointKind::IoxOutput => (
-                    quote!(__cfw_plan.ipc_publisher::<#payload>(&__cfw_names[#index], #capacity)),
-                    quote!(__cfw_bindings.ipc::<#payload>(&__cfw_names[#index])?),
+                    quote!(::callback_iox2::Iox2GraphPlanExt::ipc_publisher::<#payload>(__cfw_plan, &__cfw_names[#index], #capacity)),
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, &__cfw_names[#index])?),
                 ),
                 EndpointKind::IoxEvent => (
-                    quote!(__cfw_plan.event(&__cfw_names[#index], #capacity)),
-                    quote!(__cfw_bindings.events(&__cfw_names[#index])?),
+                    quote!(::callback_iox2::Iox2GraphPlanExt::event(__cfw_plan, &__cfw_names[#index], #capacity)),
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, &__cfw_names[#index])?),
                 ),
                 EndpointKind::IoxNotifier => (
-                    quote!(__cfw_plan.notifier(&__cfw_names[#index])),
-                    quote!(__cfw_bindings.events(&__cfw_names[#index])?),
+                    quote!(::callback_iox2::Iox2GraphPlanExt::notifier(__cfw_plan, &__cfw_names[#index])),
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, &__cfw_names[#index])?),
                 ),
                 EndpointKind::Input | EndpointKind::Required => (
                     quote!(__cfw_plan.subscriber::<#payload>(&__cfw_names[#index], #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep })),
@@ -134,20 +134,40 @@ pub fn generate_registration(
             key
         }));
         bindings.push(binding);
-        let capture_method = match endpoint.kind {
+        let capture_kind = match endpoint.kind {
             EndpointKind::IoxEvent | EndpointKind::IoxNotifier => None,
-            EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
-                Some(quote!(register_iox2))
-            }
-            _ => Some(quote!(register_native)),
+            EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => Some(true),
+            _ => Some(false),
         };
         if let Some(ForwardedFamily { message, sources }) = family {
             captures.push(quote!(::callback_graph::bundle::CaptureProbe::<#message,#sources>::default().register(__cfw_plan, &__cfw_names[#index])?;));
-        } else if let Some(method) = capture_method {
-            captures.push(quote!(::callback_graph::capture::CaptureProbe::<#payload>::default().#method(__cfw_plan, &__cfw_names[#index])?;));
-            captures.push(quote!(::callback_graph::replay::DecodeProbe::<#payload>::default().#method(__cfw_plan, &__cfw_names[#index])?;));
+        } else if let Some(iox2) = capture_kind {
+            if iox2 {
+                captures.push(quote!(::callback_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, &__cfw_names[#index])?;));
+                captures.push(quote!(::callback_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, &__cfw_names[#index])?;));
+            } else {
+                captures.push(quote!(::callback_graph::capture::CaptureProbe::<#payload>::default().register_native(__cfw_plan, &__cfw_names[#index])?;));
+                captures.push(quote!(::callback_graph::replay::DecodeProbe::<#payload>::default().register_native(__cfw_plan, &__cfw_names[#index])?;));
+            }
         }
     }
+    let iox2_imports = if endpoints.iter().any(|endpoint| {
+        matches!(
+            endpoint.kind,
+            EndpointKind::IoxInput
+                | EndpointKind::IoxSpan
+                | EndpointKind::IoxOutput
+                | EndpointKind::IoxEvent
+                | EndpointKind::IoxNotifier
+        )
+    }) {
+        quote! {
+            use ::callback_iox2::capture::MaybeCapture as _;
+            use ::callback_iox2::MaybeDecode as _;
+        }
+    } else {
+        quote!()
+    };
     quote! {
         impl ::callback_graph::CallbackDefinition for #self_ty {
             fn register(self: Box<Self>, __cfw_plan: &mut ::callback_graph::GraphPlan, __cfw_overrides: &::callback_graph::ChannelOverrides) -> Result<::callback_graph::CallbackBinding, ::callback_graph::BuildError> {
@@ -157,6 +177,7 @@ pub fn generate_registration(
                 use ::callback_graph::capture::MaybeCapture as _;
                 use ::callback_graph::replay::MaybeDecode as _;
                 use ::callback_graph::bundle::MaybeCapture as _;
+                #iox2_imports
                 #(#captures)*
                 #(#mappings)*
                 Ok(Box::new(move |__cfw_bindings| {

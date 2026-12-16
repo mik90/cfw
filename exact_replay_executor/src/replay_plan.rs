@@ -19,7 +19,7 @@
 use crate::{
     ExactReplayStepError, OutputCapture, ReplayBindings, ReplayLog, SourceCache, SourceCachePlan,
 };
-use callback::execution_log_schema::{Direction, Transport};
+use callback::execution_log_schema::{Direction, TransportId, TransportKind};
 use callback_graph::{GraphBindings, GraphPlan, capture::OutputBinding, replay::SourceBinding};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -130,20 +130,21 @@ impl ExactReplayPlan {
                 if endpoint.channel != expected.channel.as_str()
                     || endpoint.payload_type != expected.payload_type
                     || endpoint.transport != expected.transport
+                    || endpoint.kind != expected.kind
                 {
                     return Err(ExactReplayStepError::Setup(format!(
                         "endpoint layout differs for '{}' ordinal {}",
                         callback.name, expected.ordinal
                     )));
                 }
-                if output && endpoint.transport != Transport::Native {
+                if output && endpoint.transport != TransportId::NATIVE {
                     local_outputs.push((
                         endpoint.channel.clone(),
                         endpoint.index,
-                        endpoint.transport == Transport::Iox2Event,
+                        endpoint.kind == TransportKind::ForeignTrigger,
                     ));
                 }
-                if endpoint.transport == Transport::Iox2Event {
+                if endpoint.kind == TransportKind::ForeignTrigger {
                     continue;
                 }
                 if remaining.remove(&ExplicitReplayEndpoint {
@@ -247,15 +248,9 @@ impl ExactReplayPlan {
         self,
         bindings: &GraphBindings<'a>,
     ) -> Result<ReplayBindings<'a>, ExactReplayStepError> {
-        #[cfg(feature = "iceoryx2")]
         for (channel, index, notifier) in self.local_outputs {
             bindings
-                .set_ipc_output_delivery(
-                    &channel,
-                    index,
-                    notifier,
-                    callback::iox2::OutputDelivery::Local,
-                )
+                .set_output_local(channel.as_str(), index, notifier)
                 .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
         }
         let mut replay = ReplayBindings::new();

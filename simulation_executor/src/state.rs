@@ -38,7 +38,7 @@ pub enum StepError {
     Action(String),
     PastAction,
     UnknownEventChannel(String),
-    Iox2Event(String),
+    Plugin(String),
     StepLimitExceeded,
 }
 impl std::fmt::Display for StepError {
@@ -94,8 +94,7 @@ pub struct SimulationState<'graph_storage> {
     pub(crate) failed: bool,
     actions: BTreeMap<(FrameworkTime, usize), Action<'graph_storage>>,
     action_sequence: usize,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) iox2: crate::iox2::State<'graph_storage>,
+    extensions: Vec<Box<dyn callback_graph::plugin::RuntimeResource + 'graph_storage>>,
 }
 
 impl<'graph_storage> SimulationState<'graph_storage> {
@@ -119,6 +118,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                     .into(),
             ));
         }
+        let extensions = parts.runtimes;
         let mut state = Self {
             timers: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             callbacks: Vec::new(),
@@ -133,8 +133,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             failed: false,
             actions: BTreeMap::new(),
             action_sequence: 0,
-            #[cfg(feature = "iceoryx2")]
-            iox2: crate::iox2::State::new(parts.sources),
+            extensions,
         };
         for mut node in parts.callbacks {
             if node.schedule.period.is_some_and(|period| period.is_zero()) {
@@ -280,10 +279,46 @@ impl<'graph_storage> SimulationState<'graph_storage> {
     }
 
     fn process_events(&mut self, inject_due: bool) -> Result<(), StepError> {
-        #[cfg(feature = "iceoryx2")]
-        self.process_iox2_events(inject_due)?;
-        let _ = inject_due;
+        let now = self.time;
+        if inject_due {
+            for resource in &mut self.extensions {
+                if let Some(extension) = resource.simulation() {
+                    extension.inject_due(now).map_err(StepError::Plugin)?;
+                }
+            }
+        }
+        if self.polls_external_events() {
+            for resource in &mut self.extensions {
+                if let Some(extension) = resource.simulation() {
+                    extension.poll_external(now).map_err(StepError::Plugin)?;
+                }
+            }
+        }
         Ok(())
+    }
+
+    /// Access a transport plugin's simulation state by its key.
+    pub fn extension_mut_by_key<'a>(
+        &'a mut self,
+        key: &'static str,
+    ) -> Option<&'a mut dyn callback_graph::plugin::SimulationExtension> {
+        self.extensions
+            .iter_mut()
+            .filter_map(|resource| resource.simulation())
+            .find(|extension| extension.key() == key)
+    }
+
+    /// Endpoint descriptors recorded by a callback, for plugin test helpers.
+    pub fn callback_endpoints(
+        &self,
+        callback: &str,
+    ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
+        let index = self.names.iter().position(|name| name == callback)?;
+        self.callbacks[index].recording_endpoints()
+    }
+
+    pub fn is_failed(&self) -> bool {
+        self.failed
     }
 
     fn refresh(&mut self) {

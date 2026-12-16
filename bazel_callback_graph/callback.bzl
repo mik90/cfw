@@ -277,6 +277,7 @@ def _callback_impl(
         input_channels,
         output_channels,
         callback_name,
+        iox2,
         **kwargs):
     api_crate = name.replace("-", "_") + "_api"
     payloads_module = "__cfw_payloads_" + field_name(name)
@@ -292,10 +293,13 @@ def _callback_impl(
         subscribers = subscriber_info,
         rust_name = _rust_ident(name),
     )
+    endpoint_deps = subscribers + publishers + ["//callback:callback"]
+    if iox2:
+        endpoint_deps.append("//callback_iox2")
     rust_library(
         name = name + "_api",
         srcs = [":" + name + "_api_src"],
-        deps = subscribers + publishers + ["//callback:callback"],
+        deps = endpoint_deps,
         proc_macro_deps = ["//callback_macros:callback_macros"],
         visibility = visibility,
         **kwargs
@@ -359,6 +363,11 @@ cfw_callback = macro(
             default = "",
             configurable = False,
             doc = "Override the callback name used by ApplicationBuilder.",
+        ),
+        "iox2": attr.bool(
+            default = False,
+            configurable = False,
+            doc = "Whether the implementation expands iceoryx2 endpoint types.",
         ),
     },
     implementation = _callback_impl,

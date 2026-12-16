@@ -3,15 +3,6 @@ name = "exact_replay_executor"
 version = "0.1.0"
 edition = "2024"
 
-[features]
-default = ["iceoryx2"]
-iceoryx2 = [
-    "callback/iceoryx2",
-    "callback_graph/iceoryx2",
-    "logging/iceoryx2",
-    "dep:iceoryx2",
-]
-
 [dependencies]
 base = { path = "../base", features = ["serde"] }
 callback = { path = "../callback", default-features = false, features = ["serde"] }
@@ -19,7 +10,6 @@ callback_graph = { path = "../callback_graph", default-features = false }
 logging = { path = "../logging", default-features = false, features = [
     "serde",
 ] }
-iceoryx2 = { workspace = true, optional = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 

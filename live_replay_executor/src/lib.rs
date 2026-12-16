@@ -130,7 +130,7 @@ impl Drop for StopOnDrop {
         self.0.request_stop();
     }
 }
-impl<'graph_storage, C: TimeSource> LiveReplayExecutor<'graph_storage, C> {
+impl<'graph_storage, C: TimeSource + 'static> LiveReplayExecutor<'graph_storage, C> {
     pub fn with_clock(
         graph: BuiltGraph<'graph_storage>,
         reader: SortedLogStreamReader,

@@ -20,11 +20,6 @@ use std::{
     time::Duration,
 };
 
-#[cfg(feature = "iceoryx2")]
-mod iox2;
-#[cfg(feature = "iceoryx2")]
-pub use iox2::{DEFAULT_IPC_TEST_SUBSCRIBER_CAPACITY, TestNotifier};
-
 /// Required modeled duration. Zero is supported only when explicitly supplied.
 pub enum ExecutionDuration {
     Fixed(Duration),
@@ -79,7 +74,7 @@ impl Drop for SessionGuard {
         self.close();
     }
 }
-pub(crate) type Queue<T> = Arc<Mutex<VecDeque<(FrameworkTime, T)>>>;
+pub type Queue<T> = Arc<Mutex<VecDeque<(FrameworkTime, T)>>>;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CaptureSources {
     #[default]
@@ -190,13 +185,13 @@ impl<T: 'static> TestOutput<T> {
         self.capture(executor).message_count()
     }
 }
-pub(crate) trait InputPump<'graph_storage>: Send {
+pub trait InputPump<'graph_storage>: Send {
     fn schedule(
         &mut self,
         simulation: &mut simulation_executor::SimulationState<'graph_storage>,
     ) -> Result<(), simulation_executor::StepError>;
 }
-pub(crate) trait Capture: Send {
+pub trait Capture: Send {
     /// Move the next batch out of the backend reader and report it. Dropped
     /// counts are returned instead of asserted so callers choose the policy.
     fn try_consume(&self, inspect: &mut dyn FnMut(usize, &dyn Any)) -> (usize, DroppedMessages);
@@ -249,10 +244,19 @@ impl<T> Drop for NativePump<'_, T> {
     }
 }
 
-type FixtureDeclaration = Box<dyn FnOnce(&mut GraphPlan) -> Result<FixtureBinding, BuildError>>;
-type FixtureBinding = Box<
+pub type FixtureDeclaration = Box<dyn FnOnce(&mut GraphPlan) -> Result<FixtureBinding, BuildError>>;
+pub type FixtureBinding = Box<
     dyn for<'a> FnOnce(&GraphBindings<'a>, &mut UnitTestExecutor<'a>) -> Result<(), BuildError>,
 >;
+
+/// Plugin-owned builder state applied during graph planning.
+pub trait TestPlugin: Any {
+    fn as_any(&self) -> &dyn Any;
+    fn as_any_mut(&mut self) -> &mut dyn Any;
+    fn configure_plan(&self, _plan: &mut GraphPlan) -> Result<(), BuildError> {
+        Ok(())
+    }
+}
 
 fn input_fixture<T: Send + Sync + 'static>(channel: String, queue: Queue<T>) -> FixtureDeclaration {
     Box::new(move |plan| {
@@ -304,8 +308,7 @@ pub struct UnitTestExecutorBuilder {
     captures: usize,
     config: UnitTestExecutorConfig,
     session: SessionGuard,
-    #[cfg(feature = "iceoryx2")]
-    iox2: iox2::BuilderState,
+    plugins: Vec<Box<dyn TestPlugin>>,
 }
 impl Default for UnitTestExecutorBuilder {
     fn default() -> Self {
@@ -323,8 +326,7 @@ impl UnitTestExecutorBuilder {
             captures: 0,
             config,
             session: SessionGuard(Session::new()),
-            #[cfg(feature = "iceoryx2")]
-            iox2: Default::default(),
+            plugins: Vec::new(),
         }
     }
     /// Register an input-triggered callback with an explicit modeled duration.
@@ -363,6 +365,42 @@ impl UnitTestExecutorBuilder {
     ) -> &mut callback_graph::CallbackRegistration {
         self.callbacks
             .add_callback(name.into(), callback, duration.into().apply(schedule))
+    }
+    pub fn install_plugin<P: TestPlugin>(&mut self, plugin: P) {
+        self.plugins.push(Box::new(plugin));
+    }
+    pub fn plugin_mut<P: TestPlugin + Default>(&mut self) -> &mut P {
+        if !self.plugins.iter().any(|plugin| plugin.as_any().is::<P>()) {
+            self.plugins.push(Box::new(P::default()));
+        }
+        self.plugins
+            .iter_mut()
+            .find(|plugin| plugin.as_any().is::<P>())
+            .unwrap()
+            .as_any_mut()
+            .downcast_mut::<P>()
+            .unwrap()
+    }
+    pub fn register_test_input<T>(
+        &mut self,
+        queue: Queue<T>,
+        fixture: FixtureDeclaration,
+    ) -> TestInput<T> {
+        self.fixtures.push(fixture);
+        TestInput {
+            queue,
+            session: self.session.0.clone(),
+        }
+    }
+    pub fn register_test_output<T>(&mut self, fixture: FixtureDeclaration) -> TestOutput<T> {
+        let index = self.captures;
+        self.captures += 1;
+        self.fixtures.push(fixture);
+        TestOutput {
+            index,
+            session: self.session.0.clone(),
+            payload: PhantomData,
+        }
     }
     pub fn add_test_publisher<T: Send + Sync + 'static>(&mut self, channel: &str) -> TestInput<T> {
         let queue = Arc::new(Mutex::new(VecDeque::new()));
@@ -407,9 +445,10 @@ impl UnitTestExecutorBuilder {
         self.try_allocate().expect("could not allocate unit test")
     }
     pub fn try_allocate(self) -> Result<UnitTestStorage, BuildError> {
-        let plan = GraphPlan::default();
-        #[cfg(feature = "iceoryx2")]
-        let plan = self.iox2.configure_plan(plan);
+        let mut plan = GraphPlan::default();
+        for plugin in &self.plugins {
+            plugin.configure_plan(&mut plan)?;
+        }
         let mut plan = self.callbacks.plan_with(plan)?;
         let fixtures = self
             .fixtures

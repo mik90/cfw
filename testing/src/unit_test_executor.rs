@@ -57,13 +57,6 @@ impl<T> TestPublisher<'_, T> {
     }
 }
 
-#[cfg(feature = "iceoryx2")]
-mod iox2;
-#[cfg(feature = "iceoryx2")]
-pub use iox2::{Iox2TestNotifier, Iox2TestPublisher, Iox2TestSubscriber};
-
-pub(crate) type PendingEvents = Arc<Mutex<Vec<(String, usize, u64)>>>;
-
 /// Deterministic callback testing over externally owned graph storage.
 /// Fixture endpoints must be reserved in channel plans before storage allocation.
 /// Fixtures and retained native messages can outlive this executor, but not storage.
@@ -74,7 +67,6 @@ pub struct UnitTestExecutor<'graph_storage> {
     pub(crate) captures: Vec<Box<dyn crate::builder::Capture + 'graph_storage>>,
     pub(crate) session: Option<crate::builder::SessionGuard>,
     failed: bool,
-    pub(crate) events: PendingEvents,
 }
 
 impl<'graph_storage> UnitTestExecutor<'graph_storage> {
@@ -97,7 +89,6 @@ impl<'graph_storage> UnitTestExecutor<'graph_storage> {
             inputs: Vec::new(),
             captures: Vec::new(),
             session: None,
-            events: Default::default(),
         })
     }
     /// Attach an endpoint reserved before storage allocation. The returned handle
@@ -152,16 +143,22 @@ impl<'graph_storage> UnitTestExecutor<'graph_storage> {
         for input in &mut self.inputs {
             input.schedule(&mut self.simulation)?;
         }
-        #[cfg(feature = "iceoryx2")]
-        for (channel, id, count) in std::mem::take(&mut *self.events.lock().unwrap()) {
-            self.simulation.schedule_event(
-                self.current_time(),
-                &channel,
-                iceoryx2::prelude::EventId::new(id),
-                count,
-            )?;
-        }
         self.simulation.step()
+    }
+
+    pub fn push_input(
+        &mut self,
+        input: Box<dyn crate::builder::InputPump<'graph_storage> + 'graph_storage>,
+    ) {
+        self.inputs.push(input);
+    }
+
+    pub fn push_capture(&mut self, capture: Box<dyn crate::builder::Capture + 'graph_storage>) {
+        self.captures.push(capture);
+    }
+
+    pub fn time_source(&self) -> Arc<crate::TimeSource> {
+        self.time.clone()
     }
     pub fn step_count(&self) -> Saturating<usize> {
         self.simulation.step_count()

@@ -1,7 +1,7 @@
 //! Graph planning for owned payloads and storage-borrowing Forwarded source bundles.
 //! Storage remains externally owned; only the construction metadata is erased.
 use crate::{
-    BuiltGraph, ScheduledCallback, bundle, capture, endpoints, replay, topology, transport,
+    BuiltGraph, ScheduledCallback, bundle, capture, endpoints, plugin, replay, topology, transport,
 };
 use callback::{
     Callback, CallbackName, ChannelBindings, ChannelName, ChannelPlan, ChannelStorage,
@@ -191,46 +191,7 @@ impl CallbackRegistration {
 
 type PendingCallback = (CallbackName, crate::CallbackSchedule, CallbackBinding);
 
-pub(crate) trait Plan {
-    fn forwarding_slots(&self) -> Result<usize, BuildError>;
-    fn reserve_forwarding(&mut self, _: usize) -> Result<(), BuildError>;
-    fn topology(&self) -> topology::ChannelTopology;
-    fn validate(&self) -> Result<(), BuildError>;
-    fn payload_type(&self) -> &'static str;
-    fn any_mut(&mut self) -> &mut dyn Any;
-    fn allocate(self: Box<Self>) -> Result<Box<dyn Stored>, BuildError>;
-    #[cfg(feature = "iceoryx2")]
-    fn iox2_requirements(&self) -> Result<Option<callback::iox2::Iox2ChannelConfig>, BuildError> {
-        Ok(None)
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn set_iox2_config(&mut self, _: callback::iox2::Iox2ChannelConfig) {}
-}
-pub(crate) trait Stored {
-    fn bind(&self) -> Result<Box<dyn Binding<'_> + '_>, BuildError>;
-}
-// This private, closed family provides lifetime-preserving type erasure. Any is
-// used for payload identity, never for borrowed endpoints or lifetime extension.
-pub(crate) trait Binding<'a> {
-    fn payload(&self) -> TypeId;
-    fn pointer(&self) -> Option<*const ()> {
-        None
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn iox2_any(&self) -> Option<&dyn Any> {
-        None
-    }
-    #[cfg(feature = "iceoryx2")]
-    fn set_output_delivery(
-        &self,
-        _index: usize,
-        _notifier: bool,
-        _delivery: callback::iox2::OutputDelivery,
-    ) -> Result<(), BuildError> {
-        Err(BuildError("expected IPC output binding".into()))
-    }
-}
-impl<T: Send + Sync + 'static> Plan for ChannelPlan<T> {
+impl<T: Send + Sync + 'static> plugin::ChannelPlanExt for ChannelPlan<T> {
     fn forwarding_slots(&self) -> Result<usize, BuildError> {
         self.total_publisher_capacity().map_err(Into::into)
     }
@@ -247,19 +208,19 @@ impl<T: Send + Sync + 'static> Plan for ChannelPlan<T> {
     fn payload_type(&self) -> &'static str {
         std::any::type_name::<T>()
     }
-    fn any_mut(&mut self) -> &mut dyn Any {
-        self
-    }
-    fn allocate(self: Box<Self>) -> Result<Box<dyn Stored>, BuildError> {
+    fn allocate(self: Box<Self>) -> Result<Box<dyn plugin::ChannelStorageExt>, BuildError> {
         Ok(Box::new(ChannelPlan::allocate(*self)?))
     }
+    fn as_any_mut(&mut self) -> &mut dyn Any {
+        self
+    }
 }
-impl<T: Send + Sync + 'static> Stored for ChannelStorage<T> {
-    fn bind(&self) -> Result<Box<dyn Binding<'_> + '_>, BuildError> {
+impl<T: Send + Sync + 'static> plugin::ChannelStorageExt for ChannelStorage<T> {
+    fn bind(&self) -> Result<Box<dyn plugin::ChannelBindingExt + '_>, BuildError> {
         Ok(Box::new(self.bind()))
     }
 }
-impl<'a, T: 'static> Binding<'a> for ChannelBindings<'a, T> {
+impl<'a, T: 'static> plugin::ChannelBindingExt for ChannelBindings<'a, T> {
     fn payload(&self) -> TypeId {
         TypeId::of::<T>()
     }
@@ -272,7 +233,7 @@ pub(crate) struct Channel {
     pub(crate) capture: Option<capture::CaptureDeclaration>,
     pub(crate) replay: Option<replay::SourceDeclaration>,
     pub(crate) origin: Option<CallbackName>,
-    pub(crate) plan: Box<dyn Plan>,
+    pub(crate) plan: Box<dyn plugin::ChannelPlanExt>,
     pub(crate) publishers: usize,
     pub(crate) subscribers: usize,
 }
@@ -295,8 +256,7 @@ pub struct GraphPlan {
     pub(crate) callbacks_to_endpoints: BTreeMap<CallbackName, Range<usize>>,
     pending_callbacks: Vec<PendingCallback>,
     pub(crate) transports: transport::TransportTable,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) iox2: crate::iox2::PlanState,
+    pub(crate) plugins: Vec<Box<dyn plugin::GraphPlugin>>,
 }
 impl GraphPlan {
     /// Generated registration annotates each endpoint after its checked declaration.
@@ -309,6 +269,149 @@ impl GraphPlan {
         endpoint.name = Some(name.into());
         endpoint.forwardable = forwardable;
     }
+    pub fn install_plugin<P: plugin::GraphPlugin>(&mut self, plugin: P) -> &mut Self {
+        self.plugins.push(Box::new(plugin));
+        self
+    }
+    pub fn has_plugin<P: plugin::GraphPlugin>(&mut self) -> bool {
+        self.plugins.iter().any(|plugin| plugin.as_any().is::<P>())
+    }
+    pub fn plugin<P: plugin::GraphPlugin>(&self) -> Option<&P> {
+        self.plugins
+            .iter()
+            .find_map(|plugin| plugin.as_any().downcast_ref::<P>())
+    }
+    pub fn plugin_mut<P: plugin::GraphPlugin>(&mut self) -> Option<&mut P> {
+        self.plugins
+            .iter_mut()
+            .find_map(|plugin| plugin.as_any_mut().downcast_mut::<P>())
+    }
+    pub fn channel_plan_or_insert<P: plugin::ChannelPlanExt>(
+        &mut self,
+        name: &str,
+        create: impl FnOnce() -> P,
+    ) -> Result<&mut P, BuildError> {
+        let entry = self.channels.entry(name.into()).or_insert_with(|| Channel {
+            capture: None,
+            replay: None,
+            origin: self.active_callback.clone(),
+            plan: Box::new(create()),
+            publishers: 0,
+            subscribers: 0,
+        });
+        let existing = entry.plan.payload_type();
+        let origin = entry
+            .origin
+            .as_ref()
+            .map(|callback| callback.as_str())
+            .unwrap_or("direct declaration");
+        entry
+            .plan
+            .as_any_mut()
+            .downcast_mut::<P>()
+            .ok_or_else(|| {
+                BuildError(format!(
+                    "channel '{name}': incompatible payload type or transport (first declared by '{origin}' as {existing}, requested {})",
+                    std::any::type_name::<P>()
+                ))
+            })
+    }
+    pub fn channel_plan_mut<P: plugin::ChannelPlanExt>(
+        &mut self,
+        name: &str,
+    ) -> Result<&mut P, BuildError> {
+        self.channels
+            .get_mut(name)
+            .ok_or_else(|| BuildError(format!("unknown channel '{name}'")))?
+            .plan
+            .as_any_mut()
+            .downcast_mut::<P>()
+            .ok_or_else(|| BuildError(format!("channel '{name}': incompatible plan type")))
+    }
+    pub fn channel_exists(&self, name: &str) -> bool {
+        self.channels.contains_key(name)
+    }
+    pub fn channel_publishers(&self, name: &str) -> usize {
+        self.channels
+            .get(name)
+            .map_or(0, |channel| channel.publishers)
+    }
+    pub fn note_publisher(&mut self, name: &str) {
+        if let Some(channel) = self.channels.get_mut(name) {
+            channel.publishers += 1;
+        }
+    }
+    pub fn note_subscriber(&mut self, name: &str) {
+        if let Some(channel) = self.channels.get_mut(name) {
+            channel.subscribers += 1;
+        }
+    }
+    pub fn push_endpoint(&mut self, endpoint: endpoints::PlannedEndpoint) {
+        self.endpoints.push(endpoint);
+    }
+    pub fn endpoints(&self) -> &[endpoints::PlannedEndpoint] {
+        &self.endpoints
+    }
+    pub fn set_transport(
+        &mut self,
+        channel: &ChannelName,
+        kind: transport::ChannelKind,
+        transport: callback::execution_log_schema::TransportId,
+    ) {
+        self.transports.insert(channel.clone(), kind, transport);
+    }
+    pub fn transport(
+        &self,
+        channel: &str,
+        kind: transport::ChannelKind,
+    ) -> Option<&callback::execution_log_schema::TransportId> {
+        self.transports.get(channel, kind)
+    }
+    pub fn is_native_channel(&self, channel: &str) -> bool {
+        self.transports.is_native(channel)
+    }
+    pub fn has_foreign_trigger_channel(&self, channel: &str) -> bool {
+        self.transports.has_foreign_trigger(channel)
+    }
+    pub fn channel_requirements(&self) -> Result<Vec<plugin::ChannelRequirement>, BuildError> {
+        let mut requirements = Vec::new();
+        for (name, channel) in &self.channels {
+            if let Some(requirement) = channel.plan.requirements()? {
+                requirements.push((name.clone(), requirement));
+            }
+        }
+        Ok(requirements)
+    }
+    pub fn apply_prepared_to_channels(&mut self, prepared: &dyn Any) -> Result<(), BuildError> {
+        for channel in self.channels.values_mut() {
+            channel.plan.apply_prepared(prepared)?;
+        }
+        Ok(())
+    }
+    pub fn register_capture_declaration(
+        &mut self,
+        channel: &str,
+        declaration: capture::CaptureDeclaration,
+    ) -> Result<(), BuildError> {
+        self.channels
+            .get_mut(channel)
+            .ok_or_else(|| BuildError(format!("unknown channel '{channel}'")))?
+            .capture
+            .get_or_insert(declaration);
+        Ok(())
+    }
+    pub fn register_replay_declaration(
+        &mut self,
+        channel: &str,
+        declaration: replay::SourceDeclaration,
+    ) -> Result<(), BuildError> {
+        self.channels
+            .get_mut(channel)
+            .ok_or_else(|| BuildError(format!("unknown channel '{channel}'")))?
+            .replay
+            .get_or_insert(declaration);
+        Ok(())
+    }
     pub fn topology(&self) -> Topology {
         let mut snapshot = Topology {
             forwarding: self.forwarding_edges.clone(),
@@ -320,12 +423,11 @@ impl GraphPlan {
                 .collect(),
             endpoints: vec![],
         };
-        #[cfg(feature = "iceoryx2")]
-        for (name, event) in &self.iox2.events {
-            if !self.channels.contains_key(name) {
-                let mut channel = event.plan.topology();
-                channel.transport = callback::execution_log_schema::Transport::Iox2Event;
-                snapshot.channels.push(channel);
+        for plugin in &self.plugins {
+            for channel in plugin.topology(self) {
+                if !self.channels.contains_key(&channel.name) {
+                    snapshot.channels.push(channel);
+                }
             }
         }
         snapshot.channels.sort_by(|a, b| a.name.cmp(&b.name));
@@ -341,7 +443,7 @@ impl GraphPlan {
                     ordinal,
                     output: endpoint.is_output(),
                     channel: endpoint.channel.clone(),
-                    transport: endpoint.transport,
+                    transport: endpoint.transport.clone(),
                     payload_type: endpoint.payload_type,
                     capacity: endpoint.capacity,
                     endpoint_index: endpoint.index,
@@ -360,7 +462,7 @@ impl GraphPlan {
             .filter(|endpoint| {
                 endpoint.channel == name
                     && endpoint.is_output()
-                    && endpoint.transport == callback::execution_log_schema::Transport::Native
+                    && endpoint.transport == callback::execution_log_schema::TransportId::NATIVE
             })
             .map(|endpoint| endpoint.index)
             .collect();
@@ -374,9 +476,9 @@ impl GraphPlan {
         &mut self,
         name: &str,
     ) -> Result<&mut ChannelPlan<T>, BuildError> {
-        if self.transports.is_event(name) {
+        if self.transports.has_foreign_trigger(name) {
             return Err(BuildError(format!(
-                "channel '{name}': mixes native and IPC transports"
+                "channel '{name}': mixes native and event transports"
             )));
         }
         let entry = self.channels.entry(name.into()).or_insert_with(|| Channel {
@@ -393,7 +495,7 @@ impl GraphPlan {
             .as_ref()
             .map(|callback| callback.as_str())
             .unwrap_or("direct declaration");
-        let plan = entry.plan.any_mut().downcast_mut().ok_or_else(|| {
+        let plan = entry.plan.as_any_mut().downcast_mut().ok_or_else(|| {
             BuildError(format!(
                 "channel '{name}': incompatible payload type or transport (first declared by '{origin}' as {existing}, requested native {})",
                 std::any::type_name::<T>()
@@ -402,7 +504,7 @@ impl GraphPlan {
         self.transports.insert(
             name.into(),
             transport::ChannelKind::Data,
-            transport::ChannelTransport::Native,
+            callback::TransportId::NATIVE,
         );
         Ok(plan)
     }
@@ -415,7 +517,7 @@ impl GraphPlan {
         self.endpoints.push(endpoints::PlannedEndpoint::new::<T>(
             name,
             callback::Direction::Published,
-            callback::Transport::Native,
+            callback::TransportId::NATIVE,
             key.index(),
             capacity,
         ));
@@ -470,7 +572,7 @@ impl GraphPlan {
         self.endpoints.push(endpoints::PlannedEndpoint::new::<T>(
             name,
             callback::Direction::Received,
-            callback::Transport::Native,
+            callback::TransportId::NATIVE,
             key.index(),
             capacity,
         ));
@@ -497,20 +599,24 @@ impl GraphPlan {
         self.prepare()?;
         let topology = self.topology();
         let mut names = callback::ChannelNameInterner::new();
-        let mut channels: BTreeMap<ChannelName, Box<dyn Stored>> = BTreeMap::new();
+        let mut channels: BTreeMap<ChannelName, Box<dyn plugin::ChannelStorageExt>> =
+            BTreeMap::new();
         for (name, channel) in std::mem::take(&mut self.channels) {
-            names.intern(&name);
+            names.intern(name.as_str());
             channels.insert(name, channel.plan.allocate()?);
         }
-        #[cfg(feature = "iceoryx2")]
-        let iox2 = std::mem::take(&mut self.iox2).allocate(&mut names)?;
+        let mut ctx = plugin::AllocateContext { names: &mut names };
+        let plugins = self
+            .plugins
+            .into_iter()
+            .map(|plugin| plugin.allocate(&mut ctx))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(GraphStorage {
             pending_callbacks: RefCell::new(Some(std::mem::take(&mut self.pending_callbacks))),
             topology,
             channels,
             names: Arc::new(names),
-            #[cfg(feature = "iceoryx2")]
-            iox2,
+            plugins,
         })
     }
     /// Validate and finalize service budgets before any channel allocation.
@@ -522,8 +628,19 @@ impl GraphPlan {
         )
         .map_err(|error| BuildError(format!("{error:?}")))?;
         self.prepare_forwarding()?;
-        #[cfg(feature = "iceoryx2")]
-        self.prepare_iox2()?;
+        let mut plugins = std::mem::take(&mut self.plugins);
+        {
+            let mut ctx = plugin::PlanContext {
+                plugins: &mut plugins,
+            };
+            for channel in self.channels.values_mut() {
+                channel.plan.prepare(&mut ctx)?;
+            }
+        }
+        for plugin in &mut plugins {
+            plugin.prepare(self)?;
+        }
+        self.plugins = plugins;
         for (name, channel) in &self.channels {
             channel
                 .plan
@@ -547,10 +664,9 @@ impl GraphPlan {
 pub struct GraphStorage {
     pending_callbacks: RefCell<Option<Vec<PendingCallback>>>,
     topology: Topology,
-    channels: BTreeMap<callback::ChannelName, Box<dyn Stored>>,
+    channels: BTreeMap<callback::ChannelName, Box<dyn plugin::ChannelStorageExt>>,
     names: Arc<callback::ChannelNameInterner>,
-    #[cfg(feature = "iceoryx2")]
-    iox2: crate::iox2::StorageState,
+    plugins: Vec<Box<dyn plugin::PluginStorage>>,
 }
 impl GraphStorage {
     pub fn topology(&self) -> &Topology {
@@ -563,8 +679,11 @@ impl GraphStorage {
                 .iter()
                 .map(|(name, storage)| Ok((name.clone(), storage.bind()?)))
                 .collect::<Result<_, BuildError>>()?,
-            #[cfg(feature = "iceoryx2")]
-            iox2: self.iox2.bind()?,
+            plugins: self
+                .plugins
+                .iter()
+                .map(|plugin| plugin.bind())
+                .collect::<Result<_, BuildError>>()?,
         })
     }
     pub fn build(&self) -> Result<BuiltGraph<'_>, BuildError> {
@@ -597,16 +716,14 @@ impl GraphStorage {
                 })
             })
             .collect::<Result<_, BuildError>>()?;
-        let graph = BuiltGraph::from_callbacks(callbacks, self.names.clone());
-        #[cfg(feature = "iceoryx2")]
-        let graph = crate::iox2::attach_event_sources(bindings, graph)?;
+        let mut graph = BuiltGraph::from_callbacks(callbacks, self.names.clone());
+        bindings.build_plugin_runtimes(&mut graph)?;
         Ok(graph)
     }
 }
 pub struct GraphBindings<'a> {
-    pub(crate) channels: BTreeMap<ChannelName, Box<dyn Binding<'a> + 'a>>,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) iox2: crate::iox2::BindingsState<'a>,
+    pub(crate) channels: BTreeMap<ChannelName, Box<dyn plugin::ChannelBindingExt + 'a>>,
+    pub(crate) plugins: Vec<Box<dyn plugin::PluginBindings>>,
 }
 impl<'a> GraphBindings<'a> {
     pub fn native<T: 'static>(&self, name: &str) -> Result<&ChannelBindings<'a, T>, BuildError> {
@@ -636,6 +753,46 @@ impl<'a> GraphBindings<'a> {
             .native::<T>(key.channel.as_str())?
             .take_publisher_at(key.publisher)?;
         Ok(callback::ForeignInputPublisher::new(publisher))
+    }
+    pub fn channel_binding(
+        &self,
+        name: &str,
+    ) -> Result<&(dyn plugin::ChannelBindingExt + 'a), BuildError> {
+        self.channels
+            .get(name)
+            .map(|binding| binding.as_ref())
+            .ok_or_else(|| BuildError(format!("unknown channel '{name}'")))
+    }
+    pub fn plugin_bindings<P: Any>(&self) -> Result<&P, BuildError> {
+        self.plugins
+            .iter()
+            .find_map(|plugin| plugin.as_any().and_then(|any| any.downcast_ref::<P>()))
+            .ok_or_else(|| {
+                BuildError(format!(
+                    "transport plugin '{}' is not bound",
+                    std::any::type_name::<P>()
+                ))
+            })
+    }
+    pub fn set_output_local(
+        &self,
+        channel: &str,
+        index: usize,
+        notifier: bool,
+    ) -> Result<(), BuildError> {
+        for plugin in &self.plugins {
+            if plugin.set_output_local(channel, index, notifier)? {
+                return Ok(());
+            }
+        }
+        self.channel_binding(channel)?
+            .set_output_local(index, notifier)
+    }
+    pub fn build_plugin_runtimes(&self, graph: &mut BuiltGraph<'a>) -> Result<(), BuildError> {
+        for plugin in &self.plugins {
+            plugin.build(self, graph)?;
+        }
+        Ok(())
     }
 }
 

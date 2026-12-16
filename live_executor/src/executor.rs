@@ -1,5 +1,7 @@
 use crate::clock::WallClock;
 use callback::executor::TimeSource;
+use callback::wake::WakeHandle;
+use callback_graph::plugin::{LiveRuntimeHost, LiveScheduler, RuntimeResource};
 use callback_graph::{
     BuiltGraph, GraphMetadata, ScheduledCallback, ThreadPoolConfig, ThreadPoolConfigList,
 };
@@ -18,8 +20,7 @@ pub struct LiveExecutor<'graph_storage, T: TimeSource = WallClock> {
     nodes: Vec<ScheduledCallback<'graph_storage>>,
     metadata: GraphMetadata,
     scheduler: Arc<Scheduler>,
-    #[cfg(feature = "iceoryx2")]
-    iox2: crate::iox2::ExecutorState<'graph_storage>,
+    runtimes: Vec<Box<dyn RuntimeResource + 'graph_storage>>,
     foreign_sources: Vec<Box<dyn callback::ForeignInputSource + 'graph_storage>>,
     clock: T,
 }
@@ -40,7 +41,7 @@ impl<'graph_storage> LiveExecutor<'graph_storage, WallClock> {
     }
 }
 
-impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
+impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
     pub fn new_multi_pool_with_time(
         pools: ThreadPoolConfigList,
         graph: BuiltGraph<'graph_storage>,
@@ -71,23 +72,13 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
                 ),
             });
         }
-        #[cfg(not(feature = "iceoryx2"))]
-        if let Some(node) = nodes.iter().find(|node| node.callback.has_iox2_endpoints()) {
-            return Err(LiveExecutorStartError {
-                reason: format!(
-                    "callback '{}' uses iceoryx2 endpoints but live_executor was built without the iceoryx2 feature",
-                    node.name
-                ),
-            });
-        }
         let schedules: Vec<_> = nodes.iter().map(|node| node.schedule.clone()).collect();
         let scheduler = Scheduler::new(&schedules, &pools);
         Ok(Self {
             nodes,
             metadata,
             scheduler,
-            #[cfg(feature = "iceoryx2")]
-            iox2: crate::iox2::ExecutorState::new(parts.sources),
+            runtimes: parts.runtimes,
             foreign_sources,
             clock,
         })
@@ -122,11 +113,11 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             mut nodes,
             metadata,
             scheduler,
-            #[cfg(feature = "iceoryx2")]
-            iox2,
+            runtimes,
             foreign_sources,
             clock,
         } = self;
+        let clock = Arc::new(clock);
         let stop = StopSignal::new(scheduler.clone());
         let _stop_on_exit = StopOnExit(stop.clone());
         let started = clock.now();
@@ -163,17 +154,21 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             let mut handles = Vec::new();
             let mut spawn_index = 0;
             let mut startup_error = None;
-            #[cfg(feature = "iceoryx2")]
-            if let Err(error) = crate::iox2::spawn_readiness(
-                scope,
-                iox2,
-                &scheduler,
-                &clock,
-                &mut before_spawn,
-                &mut spawn_index,
-                &mut handles,
-            ) {
-                startup_error = Some(error);
+            {
+                let mut host = LiveHost {
+                    scope,
+                    scheduler: &scheduler,
+                    clock: clock.clone() as Arc<dyn TimeSource + Send + Sync>,
+                    before_spawn: &mut before_spawn,
+                    spawn_index: &mut spawn_index,
+                    handles: &mut handles,
+                };
+                for runtime in runtimes {
+                    if let Err(error) = runtime.start_live(&mut host) {
+                        startup_error = Some(std::io::Error::other(error));
+                        break;
+                    }
+                }
             }
             if startup_error.is_none() {
                 'pools: for (pool_index, pool) in scheduler.pools.iter().enumerate() {
@@ -183,7 +178,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
                         let stop = stop.clone();
                         let nodes = &nodes;
                         let metadata = &metadata;
-                        let clock = &clock;
+                        let clock = clock.as_ref();
                         let scheduler = &scheduler;
                         let spawn = before_spawn(spawn_index).and_then(|()| {
                             thread::Builder::new().name(name.clone()).spawn_scoped(
@@ -208,7 +203,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             if startup_error.is_none() && !periodic.is_empty() {
                 let scheduler = &scheduler;
                 let stop = stop.clone();
-                let clock = &clock;
+                let clock = clock.as_ref();
                 let spawn = before_spawn(spawn_index).and_then(|()| {
                     thread::Builder::new()
                         .name("cfw_periodic".into())
@@ -290,6 +285,71 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
     }
 }
 
+struct LiveHost<'scope, 'env, 'host> {
+    scope: &'scope thread::Scope<'scope, 'env>,
+    scheduler: &'host Arc<Scheduler>,
+    clock: Arc<dyn TimeSource + Send + Sync>,
+    before_spawn: &'host mut dyn FnMut(usize) -> std::io::Result<()>,
+    spawn_index: &'host mut usize,
+    handles: &'host mut Vec<(
+        String,
+        thread::ScopedJoinHandle<'scope, Result<(), ThreadFailure>>,
+    )>,
+}
+
+impl<'scope, 'env, 'host> LiveRuntimeHost<'scope> for LiveHost<'scope, 'env, 'host> {
+    fn spawn(
+        &mut self,
+        name: &str,
+        run: Box<dyn FnOnce() -> Result<(), String> + Send + 'scope>,
+    ) -> Result<(), String> {
+        (self.before_spawn)(*self.spawn_index).map_err(|error| error.to_string())?;
+        *self.spawn_index += 1;
+        let stop = StopSignal::new(self.scheduler.clone());
+        let thread_name = name.to_owned();
+        let handle = thread::Builder::new()
+            .name(thread_name.clone())
+            .spawn_scoped(self.scope, move || {
+                let _stop_on_exit = StopOnExit(stop);
+                run().map_err(|reason| ThreadFailure::Readiness {
+                    reason: format!("{thread_name}: {reason}"),
+                })
+            })
+            .map_err(|error| error.to_string())?;
+        self.handles.push((name.to_owned(), handle));
+        Ok(())
+    }
+
+    fn scheduler(&self) -> Arc<dyn LiveScheduler> {
+        self.scheduler.clone() as Arc<dyn LiveScheduler>
+    }
+
+    fn clock(&self) -> Arc<dyn TimeSource + Send + Sync + 'scope> {
+        self.clock.clone()
+    }
+}
+
+impl LiveScheduler for Scheduler {
+    fn is_stopped(&self) -> bool {
+        Scheduler::is_stopped(self)
+    }
+    fn request_poll(&self) -> usize {
+        Scheduler::request_poll(self)
+    }
+    fn poll_request(&self) -> usize {
+        Scheduler::poll_request(self)
+    }
+    fn acknowledge_poll(&self, ticket: usize) {
+        Scheduler::acknowledge_poll(self, ticket)
+    }
+    fn polled(&self, ticket: usize) -> bool {
+        Scheduler::polled(self, ticket)
+    }
+    fn set_external_wake(&self, wake: WakeHandle) {
+        Scheduler::set_external_stop(self, wake)
+    }
+}
+
 pub(crate) struct StopOnExit(pub(crate) StopSignal);
 impl Drop for StopOnExit {
     fn drop(&mut self) {
@@ -318,34 +378,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(not(feature = "iceoryx2"))]
-    fn rejects_ipc_endpoints_without_iceoryx2_feature() {
-        struct IpcCallback;
-        impl callback::Callback for IpcCallback {
-            fn has_iox2_endpoints(&self) -> bool {
-                true
-            }
-            fn has_triggering_inputs(&self) -> bool {
-                true
-            }
-            fn run(&mut self, _: &callback::Context) -> Result<(), callback::LoanError> {
-                Ok(())
-            }
-        }
-
-        let mut builder = GraphBuilder::new();
-        builder.add_callback("ipc", || Ok(IpcCallback));
-        let error = LiveExecutor::new_multi_pool_with_time(
-            ThreadPoolConfigList::try_from([1]).unwrap(),
-            builder.build().unwrap(),
-            Clock,
-        )
-        .err()
-        .expect("IPC graph should be rejected without iceoryx2");
-        assert!(error.reason.contains("iceoryx2"));
-    }
-
-    #[test]
     fn rejects_callbacks_without_triggers_or_timers() {
         let mut builder = GraphBuilder::new();
         builder.add_callback("dead", || Ok(|_| Ok(())));
@@ -357,64 +389,6 @@ mod tests {
         .err()
         .expect("graph should be rejected");
         assert!(error.reason.contains("no triggering inputs"));
-    }
-
-    #[test]
-    #[cfg(feature = "iceoryx2")]
-    #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
-    fn worker_spawn_failure_joins_already_attached_readiness_thread() {
-        use callback::iox2::{Iox2ChannelPlan, Iox2EventSource, Iox2Runtime};
-        let name = format!("cfw_startup_ipc_{}", std::process::id());
-        let runtime = Iox2Runtime::new().unwrap();
-
-        let mut event_plan = Iox2ChannelPlan::<()>::new(&name, &runtime);
-        let listener_key = event_plan.listener();
-        let event_storage = event_plan.allocate().unwrap();
-        let listener = event_storage
-            .bind()
-            .unwrap()
-            .take_listener(&listener_key)
-            .unwrap();
-
-        let mirror = callback::iox2::event_mirror_channel(&name);
-        let mut mirror_plan =
-            callback::ChannelPlan::<callback::iox2::EventRecord>::new(mirror.clone());
-        let publisher_key = mirror_plan.publisher(1);
-        let mirror_storage = mirror_plan.allocate().unwrap();
-        let publisher = mirror_storage
-            .bind()
-            .take_publisher(&publisher_key)
-            .unwrap();
-
-        let mut builder = GraphBuilder::new();
-        builder.add_scheduled_callback("events", CallbackSchedule::on_start(), || Ok(|_| Ok(())));
-        let graph = builder.build().unwrap().with_sources(vec![Iox2EventSource {
-            channel: name.into(),
-            mirror,
-            listener,
-            sink: Box::new(publisher),
-        }]);
-        let executor = LiveExecutor::new_multi_pool_with_time(
-            ThreadPoolConfigList::try_from([1]).unwrap(),
-            graph,
-            Clock,
-        )
-        .unwrap();
-        let stop = executor.stop_signal();
-        let result = executor.run_checked(
-            |_| panic!("startup should have failed"),
-            |index| {
-                if index == 1 {
-                    Err(std::io::Error::other(
-                        "worker spawn failed after readiness attached",
-                    ))
-                } else {
-                    Ok(())
-                }
-            },
-        );
-        assert!(matches!(result, Err(LiveExecutorError::Start(_))));
-        assert!(stop.is_stopped());
     }
 
     #[test]

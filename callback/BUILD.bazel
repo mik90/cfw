@@ -7,7 +7,6 @@ rust_library(
     name = "callback",
     srcs = glob(["src/**/*.rs"]),
     crate_features = [
-        "iceoryx2",
         "serde",
         "std",
         "testing",
@@ -24,13 +23,6 @@ rust_test(
         "testing",
     ],
     deps = all_crate_deps(normal_dev = True),
-)
-
-rust_test(
-    name = "ipc_test",
-    srcs = ["tests/iox2.rs"],
-    crate_features = ["iceoryx2"],
-    deps = [":callback"] + all_crate_deps(normal = True),
 )
 
 rust_benchmark(

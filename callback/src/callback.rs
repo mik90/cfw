@@ -36,10 +36,6 @@ pub trait Callback: Send {
     fn reset_inputs(&mut self) -> Result<(), CallbackError> {
         Err(CallbackError::ResetUnsupported)
     }
-    /// Whether this callback has endpoints on a non-native transport.
-    fn has_iox2_endpoints(&self) -> bool {
-        false
-    }
     /// Whether any input can request execution without a timer.
     fn has_triggering_inputs(&self) -> bool {
         false
@@ -96,10 +92,6 @@ where
     /// Discard prepared and buffered inputs so an external snapshot can be injected.
     fn reset_inputs(&mut self) -> Result<(), CallbackError> {
         Err(CallbackError::ResetUnsupported)
-    }
-    /// Whether this callback has endpoints on a non-native transport.
-    fn has_iox2_endpoints(&self) -> bool {
-        false
     }
     fn recording_endpoints(&self) -> Option<Vec<crate::execution_log_schema::EndpointDescriptor>> {
         None

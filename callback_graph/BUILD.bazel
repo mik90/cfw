@@ -6,10 +6,7 @@ package(default_visibility = ["//visibility:public"])
 rust_library(
     name = "callback_graph",
     srcs = glob(["src/**/*.rs"]),
-    crate_features = [
-        "iceoryx2",
-        "serde",
-    ],
+    crate_features = ["serde"],
     deps = all_crate_deps(normal = True),
 )
 

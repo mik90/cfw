@@ -5,9 +5,8 @@ pub mod capture;
 pub mod endpoints;
 pub mod execution_log;
 pub mod graph;
-#[cfg(feature = "iceoryx2")]
-mod iox2;
-mod plan;
+pub mod plan;
+pub mod plugin;
 pub mod pool;
 pub mod replay;
 pub mod topology;
@@ -25,3 +24,4 @@ pub use plan::{
 };
 pub use pool::{PoolIndex, ThreadPoolConfig, ThreadPoolConfigList};
 pub use topology::Topology;
+pub use transport::ChannelKind;
