@@ -34,8 +34,8 @@ rust_test(
 )
 
 rust_test(
-    name = "ipc_test",
-    srcs = ["tests/ipc.rs"],
+    name = "graph_planning_test",
+    srcs = ["tests/graph_planning.rs"],
     deps = [":exact_replay_executor"] + all_crate_deps(
         normal = True,
         normal_dev = True,
