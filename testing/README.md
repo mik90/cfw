@@ -7,7 +7,7 @@ scope exit, including when an assertion panics.
 ```rust
 use std::time::Duration;
 use callback::{RequiredInput, Output};
-use callback_macros::callback;
+use callback::callback;
 use testing::UnitTestExecutorBuilder;
 
 struct Double;
@@ -100,7 +100,7 @@ timed schedules. All execution uses the simulation scheduler.
 ```rust
 use std::time::Duration;
 use callback::{RequiredInput, Output};
-use callback_macros::callback;
+use callback::callback;
 use testing::UnitTestExecutorBuilder;
 
 struct Double;

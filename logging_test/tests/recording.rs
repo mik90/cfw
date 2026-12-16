@@ -1,6 +1,6 @@
+use callback::callback;
 use callback::{ChannelPlan, OutputDefault};
 use callback_graph::{CallbackSchedule, GraphBuilder};
-use callback_macros::callback;
 use logging::{
     CapturePlan, ExecutionLogOptions, ExecutionLogPlan, ExecutionRecord, InMemoryWriter, LogSession,
 };

@@ -1,10 +1,10 @@
+use callback::callback;
 use callback::executor::TimeSource;
 use callback::time::FrameworkTime;
 use callback::{ChannelPlan, Context, LoanError, Output, OutputDefault, RequiredInput};
 use callback_graph::{
     CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfig, ThreadPoolConfigList,
 };
-use callback_macros::callback;
 use crossbeam::channel::{self, Receiver, Sender};
 use live_executor::{LiveExecutor, LiveExecutorError, ThreadFailure};
 use std::sync::Arc;

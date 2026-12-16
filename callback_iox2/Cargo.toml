@@ -15,7 +15,6 @@ exact_replay_executor = { path = "../exact_replay_executor", default-features = 
 iceoryx2 = { workspace = true }
 
 [dev-dependencies]
-callback_macros = { path = "../callback_macros" }
 callback = { path = "../callback", features = ["testing", "serde"] }
 callback_graph = { path = "../callback_graph", features = ["serde"] }
 serde = { workspace = true }

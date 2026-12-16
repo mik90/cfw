@@ -1,6 +1,6 @@
+use callback::callback;
 use callback::{OutputDefault, RequiredInput};
 use callback_graph::CallbackSchedule;
-use callback_macros::callback;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

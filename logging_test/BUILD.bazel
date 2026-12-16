@@ -28,7 +28,6 @@ miri_test(
     deps = [
         "//callback",
         "//callback_graph",
-        "//callback_macros",
         "//logging",
         "//simulation_executor",
     ] + all_crate_deps(
@@ -45,7 +44,6 @@ miri_test(
     deps = [
         "//callback",
         "//callback_graph",
-        "//callback_macros",
         "//logging",
         "//simulation_executor",
     ] + all_crate_deps(

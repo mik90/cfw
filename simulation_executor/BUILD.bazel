@@ -28,7 +28,6 @@ miri_test(
     deps = [
         "//callback",
         "//callback_graph",
-        "//callback_macros",
         "//logging",
     ] + all_crate_deps(
         cargo_only = True,

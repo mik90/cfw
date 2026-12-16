@@ -1,3 +1,4 @@
+use callback::callback;
 use callback::{
     Output, RequiredInput, execution_log_schema::*, message::MessageHeader, time::FrameworkTime,
 };
@@ -7,7 +8,6 @@ use callback_iox2::{
     EventRecord, Iox2ChannelConfig, Iox2Event, Iox2Notification, Iox2OptionalInput, Iox2Output,
     Iox2Runtime,
 };
-use callback_macros::callback;
 use live_replay_executor::{LiveReplayConfig, LiveReplayExecutor};
 use logging::{CapturePlan, OwnedLogEntry, ReplaySource, ReplaySourcePlan, SortedLogStreamReader};
 use std::{

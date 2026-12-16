@@ -1,3 +1,4 @@
+use callback::callback;
 use callback::time::FrameworkTime;
 use callback_graph::{GraphBuilder, GraphPlan};
 use callback_iox2::*;
@@ -5,7 +6,6 @@ use callback_iox2::{
     EventRecord, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output, Iox2Runtime,
     Iox2SpanInput,
 };
-use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, OutputCapture, ReplayBindings, ReplayLog};
 use iceoryx2::prelude::ZeroCopySend;
 use logging::{

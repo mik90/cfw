@@ -8,7 +8,6 @@ publish = false
 [dependencies]
 logging = { path = "../logging", features = ["testing"] }
 simulation_executor = { path = "../simulation_executor" }
-callback_macros = { path = "../callback_macros" }
 callback = { path = "../callback", features = ["testing"] }
 callback_graph = { path = "../callback_graph" }
 serde_json = { workspace = true }

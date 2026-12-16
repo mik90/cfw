@@ -11,7 +11,6 @@ live_executor = { path = "../live_executor" }
 logging = { path = "../logging", features = ["testing"] }
 callback = { path = "../callback", features = ["serde"] }
 callback_graph = { path = "../callback_graph" }
-callback_macros = { path = "../callback_macros" }
 
 [lints]
 workspace = true

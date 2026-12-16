@@ -1,7 +1,7 @@
+use callback::callback;
 use callback::loggable::Loggable;
 use callback::{InputSpan, Output, OutputSpan, time::FrameworkTime};
 use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
-use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, OutputCapture, ReplayLog};
 use logging::{
     CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LogSession,
@@ -229,7 +229,7 @@ fn explicit_custom_endpoints_can_be_combined_with_automatic_bindings() {
 
 struct Contextual(u64);
 
-#[derive(callback_macros::ForwardedSources)]
+#[derive(callback::ForwardedSources)]
 struct PairSources<'s> {
     left: callback::ArenaReaderPtr<'s, callback::message::Message<u64>>,
     right: callback::ArenaReaderPtr<'s, callback::message::Message<u32>>,

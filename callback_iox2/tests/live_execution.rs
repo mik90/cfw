@@ -1,9 +1,9 @@
+use callback::callback;
 use callback::time::FrameworkTime;
 use callback_graph::{GraphBuilder, GraphPlan};
 use callback_iox2::*;
 use callback_iox2::{Iox2ChannelConfig, Iox2Event, Iox2NotifyOutput};
 use callback_iox2::{Iox2OptionalInput, Iox2Runtime};
-use callback_macros::callback;
 use crossbeam::channel::Sender;
 use live_executor::LiveExecutor;
 use std::sync::atomic::{AtomicUsize, Ordering};

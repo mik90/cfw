@@ -1,10 +1,10 @@
+use callback::callback;
 use callback::{
     InputSpan, Output, OutputSpan,
     loggable::{DeserializeError, Loggable, SerializeError},
     time::FrameworkTime,
 };
 use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan, ThreadPoolConfigList};
-use callback_macros::callback;
 use logging::{CaptureOptions, GraphCapturePlan};
 use logging::{GraphReplayPlan, ReplayOptions};
 

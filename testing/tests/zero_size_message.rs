@@ -1,5 +1,5 @@
+use callback::callback;
 use callback::{Output, RequiredInput, time::FrameworkTime};
-use callback_macros::callback;
 use googletest::prelude::*;
 use std::time::Duration;
 use testing::UnitTestExecutorBuilder;

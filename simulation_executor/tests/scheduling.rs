@@ -1,7 +1,7 @@
+use callback::callback;
 use callback::time::FrameworkTime;
 use callback::{ChannelPlan, Context, Input, Output, RequiredInput};
 use callback_graph::{CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfigList};
-use callback_macros::callback;
 use simulation_executor::{SimulationConfig, SimulationState, StepError};
 use std::sync::{
     Arc, Barrier, Mutex,

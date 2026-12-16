@@ -1,7 +1,7 @@
+use callback::callback;
 use callback::time::FrameworkTime;
 use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
 use callback_iox2::{Iox2Event, Iox2NotifyOutput, Iox2Output, Iox2SpanInput};
-use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use logging::{
     CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LogSession,

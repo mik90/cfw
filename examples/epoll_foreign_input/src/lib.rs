@@ -18,11 +18,11 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use callback::Input;
+use callback::callback;
 use callback::executor::ExecutorStopToken;
 use callback::foreign_input::{ForeignInputError, ForeignInputPublisher, ForeignInputSource};
 use callback::wake::Wake;
 use callback_graph::{ApplicationBuilder, BuildError, CallbackSchedule, ThreadPoolConfig};
-use callback_macros::callback;
 use live_executor::LiveExecutor;
 
 pub const WAKEUPS_CHANNEL: &str = "wakeups";

@@ -7,7 +7,6 @@ edition = "2024"
 pinned-init.workspace = true
 callback = { path = "../../callback", features = ["pinned-init"] }
 callback_graph = { path = "../../callback_graph" }
-callback_macros = { path = "../../callback_macros" }
 
 [dev-dependencies]
 testing = { path = "../../testing" }

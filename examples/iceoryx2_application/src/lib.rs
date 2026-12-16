@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use callback::callback;
 use callback::input::{InputSpan, OptionalInput, RequiredInput};
 use callback::output::OutputDefault;
 use callback_graph::{ApplicationBuilder, BuiltGraph, CallbackSchedule};
 use callback_iox2::{Iox2Event, Iox2OptionalInput, Iox2Output};
-use callback_macros::callback;
 
 const RESULT_CHANNEL: &str = "fizz_buzz_result";
 const METRICS_CHANNEL: &str = "fizz_buzz_metrics";

@@ -1,6 +1,6 @@
+use callback::callback;
 use callback::{Context, InputSpan, Output, OutputSpan, RequiredInput, time::FrameworkTime};
 use callback_graph::{CallbackSchedule, PoolIndex, ThreadPoolConfigList};
-use callback_macros::callback;
 use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{

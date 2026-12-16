@@ -13,7 +13,6 @@ rust_library(
     rust_test(
         name = name + "_test",
         srcs = [src],
-        proc_macro_deps = ["//callback_macros"],
         deps = [
             ":callback_iox2",
             "//callback",

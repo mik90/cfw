@@ -5,9 +5,9 @@ use std::{
     time::Duration,
 };
 
+use callback::callback;
 use callback::{Output, RequiredInput};
 use callback_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
-use callback_macros::callback;
 use live_executor::{LiveExecutor, StopSignal};
 
 const CONFIG_CHANNEL: &str = "config";

@@ -1,7 +1,7 @@
+use callback::callback;
 use callback::loggable::Loggable;
 use callback::{ChannelPlan, Forwarded, Input, InputSpan, Output, OutputSpan, time::FrameworkTime};
 use callback_graph::GraphBuilder;
-use callback_macros::callback;
 use exact_replay_executor::{
     ExactReplayExecutor, OutputCapture, ReplayBindings, ReplayInputPlan, ReplayLog, SourceCachePlan,
 };

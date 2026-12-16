@@ -1,7 +1,7 @@
 use core::mem::size_of;
 
+use callback::callback;
 use callback::output::Output;
-use callback_macros::callback;
 use pinned_init::{init, init_array_from_fn, pin_data};
 
 pub struct MyCallbackManualInit {}

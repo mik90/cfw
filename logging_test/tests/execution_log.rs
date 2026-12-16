@@ -1,3 +1,4 @@
+use callback::callback;
 use callback::{
     Callback, ChannelPlan, Context, LoanError, OutputDefault, Publisher,
     execution_log_schema::{
@@ -11,7 +12,6 @@ use callback::{
 use callback_graph::{
     CallbackRegistration, CallbackSchedule, GraphBuilder, GraphPlan, ThreadPoolConfigList,
 };
-use callback_macros::callback;
 use logging::{ExecutionLogOptions, ExecutionLogPlan, InMemoryWriter, LogSession};
 use simulation_executor::{SimulationConfig, SimulationState};
 use std::time::Duration;

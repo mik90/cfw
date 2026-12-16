@@ -1,7 +1,7 @@
 use callback::RequiredInput;
+use callback::callback;
 use callback_iox2::*;
 use callback_iox2::{Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime};
-use callback_macros::callback;
 use iceoryx2::prelude::{EventId, ZeroCopySend};
 use std::{
     sync::{Arc, Mutex},

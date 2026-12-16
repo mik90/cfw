@@ -1,9 +1,9 @@
+use callback::callback;
 use callback::{
     Output, RequiredInput,
     loggable::{DeserializeError, Loggable, SerializeError},
 };
 use callback_graph::{ApplicationBuilder, CallbackSchedule, GraphPlan, PoolIndex};
-use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use live_executor::LiveExecutor;
 use logging::{

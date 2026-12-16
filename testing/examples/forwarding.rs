@@ -2,7 +2,7 @@
 use callback::{
     ArenaReaderPtr, Forwardable, Forwarded, InputSpan, Output, RequiredInput, message::Message,
 };
-use callback_macros::{ForwardedSources, callback};
+use callback::{ForwardedSources, callback};
 use std::{
     sync::{
         Arc,

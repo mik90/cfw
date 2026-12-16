@@ -1,3 +1,4 @@
+use callback::callback;
 use callback::{
     RequiredInput, execution_log_schema::Outcome, message::MessageHeader, time::FrameworkTime,
 };
@@ -6,7 +7,6 @@ use callback_iox2::*;
 use callback_iox2::{
     EventRecord, Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output, Iox2Runtime,
 };
-use callback_macros::callback;
 use iceoryx2::prelude::{EventId, ZeroCopySend};
 use logging::{Capture, CapturePlan, ExecutionLogOptions, ExecutionLogPlan, ReplaySource};
 use std::time::Duration;

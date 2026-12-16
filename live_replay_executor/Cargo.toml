@@ -10,7 +10,7 @@ logging = { path = "../logging", default-features = false, features = ["serde"] 
 live_executor = { path = "../live_executor", default-features = false }
 
 [dev-dependencies]
-callback_macros = { path = "../callback_macros" }
+callback = { path = "../callback", default-features = false, features = ["macros"] }
 serde_json = { workspace = true }
 
 [lints]

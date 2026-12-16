@@ -14,7 +14,6 @@ log_simulation = ["dep:logging", "dep:serde_json"]
 
 [dev-dependencies]
 callback = { path = "../callback", features = ["testing"] }
-callback_macros = { path = "../callback_macros" }
 
 [lints]
 workspace = true

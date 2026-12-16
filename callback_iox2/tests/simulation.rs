@@ -1,9 +1,9 @@
 use callback::Context;
+use callback::callback;
 use callback::time::FrameworkTime;
 use callback_graph::{GraphBuilder, GraphPlan};
 use callback_iox2::*;
 use callback_iox2::{Iox2Event, Iox2OptionalInput, Iox2Runtime};
-use callback_macros::callback;
 use simulation_executor::SimulationState;
 use std::sync::{Arc, Mutex};
 

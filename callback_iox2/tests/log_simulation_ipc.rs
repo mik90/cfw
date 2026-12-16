@@ -1,7 +1,7 @@
+use callback::callback;
 use callback::{message::MessageHeader, time::FrameworkTime};
 use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
 use callback_iox2::*;
-use callback_macros::callback;
 use logging::{OwnedLogEntry, ReplaySourcePlan, SortedLogStreamReader};
 use simulation_executor::{LogSimulation, LogSimulationOptions, SimulationConfig};
 use std::{

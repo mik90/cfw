@@ -1,9 +1,9 @@
 //! Live execution must not allocate once the executor is running.
+use callback::callback;
 use callback::executor::TimeSource;
 use callback::time::FrameworkTime;
 use callback::{ChannelPlan, OutputDefault, RequiredInput};
 use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
-use callback_macros::callback;
 use crossbeam::channel::{self, Receiver, Sender};
 use live_executor::LiveExecutor;
 use std::alloc::{GlobalAlloc, Layout, System};

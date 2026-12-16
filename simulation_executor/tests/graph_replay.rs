@@ -1,7 +1,7 @@
 #![cfg(feature = "log_simulation")]
+use callback::callback;
 use callback::{InputSpan, Output, message::MessageHeader, time::FrameworkTime};
 use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
-use callback_macros::callback;
 use logging::{CaptureOptions, GraphCapturePlan, GraphReplayPlan, ReplayOptions};
 struct Sum;
 #[callback]

@@ -1,6 +1,6 @@
+use callback::callback;
 use callback::{Output, RequiredInput, execution_log_schema::Direction};
 use callback_graph::{CallbackDefinition, CallbackSchedule, GraphPlan};
-use callback_macros::callback;
 use logging::{ExecutionLogOptions, ExecutionLogPlan};
 use std::time::Duration;
 use testing::UnitTestExecutorBuilder;

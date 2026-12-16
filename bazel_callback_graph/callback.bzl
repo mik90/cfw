@@ -152,7 +152,7 @@ def _callback_api_src_impl(ctx):
         if endpoint.has_payload
     ]
 
-    content = """::callback_macros::define_callback! {
+    content = """::callback::define_callback! {
     api: %s,
     name: %s,
     payloads_module: %s,
@@ -300,7 +300,6 @@ def _callback_impl(
         name = name + "_api",
         srcs = [":" + name + "_api_src"],
         deps = endpoint_deps,
-        proc_macro_deps = ["//callback_macros:callback_macros"],
         visibility = visibility,
         **kwargs
     )

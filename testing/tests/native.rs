@@ -1,6 +1,6 @@
+use callback::callback;
 use callback::{ChannelPlan, LoanError, Output, RequiredInput, time::FrameworkTime};
 use callback_graph::{CallbackSchedule, GraphBuilder, PoolIndex, ThreadPoolConfigList};
-use callback_macros::callback;
 use simulation_executor::StepError;
 use std::time::Duration;
 use testing::{UnitTestExecutor, UnitTestExecutorConfig};

@@ -1,8 +1,8 @@
+use callback::callback;
 use callback::{OutputDefault, RequiredInput};
 use callback_graph::{
     ApplicationBuilder, CallbackSchedule, GraphPlan, PoolIndex, ThreadPoolConfigList,
 };
-use callback_macros::callback;
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use live_executor::{LiveExecutor, clock::WallClock};
 use logging::{

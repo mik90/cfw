@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use arrayvec::ArrayString;
+use callback::callback;
 use callback::input::RequiredInput;
 use callback::output::OutputDefault;
 use callback_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
-use callback_macros::callback;
 use clap::Parser;
 use live_executor::LiveExecutor;
 use signal_hook::consts::{SIGINT, SIGTERM};

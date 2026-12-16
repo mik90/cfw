@@ -1,6 +1,6 @@
+use callback::callback;
 use callback::{ChannelPlan, Output, message::MessageHeader, time::FrameworkTime};
 use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
-use callback_macros::callback;
 use logging::{CapturePlan, FlushEventPlan, LogFileWriter, LoggingScope};
 use std::{
     sync::{Arc, Mutex},

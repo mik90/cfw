@@ -1,7 +1,7 @@
 #![cfg(feature = "log_simulation")]
+use callback::callback;
 use callback::{ChannelPlan, InputSpan, OutputSpan, message::MessageHeader, time::FrameworkTime};
 use callback_graph::{CallbackSchedule, GraphBuilder};
-use callback_macros::callback;
 use logging::{CapturePlan, OwnedLogEntry, ReplaySourcePlan, SortedLogStreamReader};
 use simulation_executor::{LogSimulation, LogSimulationOptions, SimulationConfig, StepError};
 use std::{

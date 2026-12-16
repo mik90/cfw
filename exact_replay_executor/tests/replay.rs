@@ -1,6 +1,6 @@
+use callback::callback;
 use callback::{ChannelPlan, Output, RequiredInput, time::FrameworkTime};
 use callback_graph::GraphBuilder;
-use callback_macros::callback;
 use exact_replay_executor::{
     DivergencePolicy, ExactReplayConfig, ExactReplayExecutor, ExactReplayStepError, OutputCapture,
     ReplayBindings, ReplayInputPlan, ReplayLog,

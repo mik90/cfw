@@ -12,7 +12,6 @@ callback_graph = { path = "../callback_graph", default-features = false }
 crossbeam = "0.8"
 
 [dev-dependencies]
-callback_macros = { path = "../callback_macros" }
 callback = { path = "../callback", features = ["testing"] }
 
 [dev-dependencies.assert_no_alloc]

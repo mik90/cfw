@@ -50,7 +50,6 @@ miri_test(
         "//base",
         "//callback",
         "//callback_graph",
-        "//callback_macros",
         "//logging",
         "//testing",
     ] + all_crate_deps(

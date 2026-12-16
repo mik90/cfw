@@ -1,8 +1,8 @@
+use callback::callback;
 use callback::{
     ChannelPlan, Output, RequiredInput, SubscriberPolicy, executor::TimeSource, time::FrameworkTime,
 };
 use callback_graph::GraphBuilder;
-use callback_macros::callback;
 use live_replay_executor::{
     LiveReplayConfig, LiveReplayError, LiveReplayExecutor, ReplayTimeSource,
 };

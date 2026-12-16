@@ -7,6 +7,7 @@ rust_library(
     name = "callback",
     srcs = glob(["src/**/*.rs"]),
     crate_features = [
+        "macros",
         "serde",
         "std",
         "testing",
@@ -18,6 +19,7 @@ rust_test(
     name = "callback_unit_tests",
     crate = ":callback",
     crate_features = [
+        "macros",
         "serde",
         "std",
         "testing",

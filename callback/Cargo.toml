@@ -6,14 +6,16 @@ edition = "2024"
 [lib]
 
 [features]
-default = ["std"]
+default = ["std", "macros"]
 std = ["base/std", "dep:libc"]
+macros = ["dep:callback_macros"]
 testing = ["std"]
 serde = ["std", "dep:serde", "dep:serde_json", "base/serde"]
 pinned-init = ["dep:pinned-init"]
 
 [dependencies]
 base = { path = "../base", default-features = false }
+callback_macros = { path = "../callback_macros", optional = true }
 libc = { version = "0.2.186", optional = true } # Used for retrieving time from the system
 serde = { workspace = true, optional = true }      # Allows serde loggability for callback types
 serde_json = { workspace = true, optional = true } # Default backend for loggability

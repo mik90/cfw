@@ -1,3 +1,4 @@
+use callback::callback;
 use callback::{
     loggable::{DeserializeError, Loggable, SerializeError},
     time::FrameworkTime,
@@ -5,7 +6,6 @@ use callback::{
 use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
 use callback_iox2::*;
 use callback_iox2::{Iox2NotifyOutput, Iox2Output};
-use callback_macros::callback;
 use iceoryx2::prelude::ZeroCopySend;
 use logging::{CaptureOptions, GraphCapturePlan};
 use std::sync::atomic::{AtomicUsize, Ordering};

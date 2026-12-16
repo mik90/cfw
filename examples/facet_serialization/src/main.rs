@@ -31,9 +31,9 @@
 //! and prove the round-trip.
 
 use callback::OutputDefault;
+use callback::callback;
 use callback::loggable::Loggable;
 use callback_graph::{ApplicationBuilder, CallbackSchedule};
-use callback_macros::callback;
 use clap::{Parser, Subcommand};
 use facet::Facet;
 use live_executor::LiveExecutor;

@@ -20,7 +20,6 @@ testing = []
 [dev-dependencies]
 testing = { path = "../testing", default-features = false }
 callback = { path = "../callback", features = ["testing"] }
-callback_macros = { path = "../callback_macros" }
 simulation_executor = { path = "../simulation_executor" }
 live_executor = { path = "../live_executor" }
 

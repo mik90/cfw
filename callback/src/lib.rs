@@ -32,6 +32,8 @@ pub use callback::{
     InputVisitor, InputVisitorMut, Inputs, OutputEndpoint, OutputVisitor, OutputVisitorMut,
     Outputs, PreparedCallback, Required, execute_callback, prepare_callback,
 };
+#[cfg(feature = "macros")]
+pub use callback_macros::{ForwardedSources, callback, define_callback};
 pub use callback_name::CallbackName;
 pub use channel::{
     ChannelBindings, ChannelPlan, ChannelStorage, DeclarationError, EndpointError, PublisherKey,

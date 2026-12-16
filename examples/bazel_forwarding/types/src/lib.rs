@@ -1,5 +1,5 @@
 use callback::{ArenaReaderPtr, message::Message};
-use callback_macros::ForwardedSources;
+use callback::ForwardedSources;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Value(pub u64);

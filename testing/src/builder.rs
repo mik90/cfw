@@ -335,7 +335,7 @@ impl UnitTestExecutorBuilder {
     /// Omitting the duration is a compile error:
     /// ```compile_fail
     /// use testing::UnitTestExecutorBuilder;
-    /// use callback_macros::callback;
+    /// use callback::callback;
     /// struct Tick;
     /// #[callback]
     /// impl Tick { fn run(&self) {} }

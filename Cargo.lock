@@ -171,6 +171,7 @@ name = "callback"
 version = "0.1.0"
 dependencies = [
  "base",
+ "callback_macros",
  "criterion",
  "googletest",
  "libc",
@@ -237,7 +238,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "crossbeam",
  "exact_replay_executor",
  "googletest",
@@ -413,7 +413,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "live_executor",
  "serde",
  "serde_json",
@@ -656,7 +655,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "libc",
  "live_executor",
 ]
@@ -684,7 +682,6 @@ dependencies = [
  "base",
  "callback",
  "callback_graph",
- "callback_macros",
  "logging",
  "serde",
  "serde_json",
@@ -832,7 +829,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "clap",
  "facet",
  "facet-json",
@@ -1265,7 +1261,6 @@ dependencies = [
  "callback",
  "callback_graph",
  "callback_iox2",
- "callback_macros",
  "clap",
  "live_executor",
 ]
@@ -1294,7 +1289,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "pinned-init",
  "testing",
 ]
@@ -1315,7 +1309,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "exact_replay_executor",
  "live_executor",
  "logging",
@@ -1405,7 +1398,6 @@ dependencies = [
  "assert_no_alloc",
  "callback",
  "callback_graph",
- "callback_macros",
  "crossbeam",
 ]
 
@@ -1415,7 +1407,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "live_executor",
  "logging",
  "serde_json",
@@ -1433,7 +1424,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "live_executor",
  "serde",
  "serde_json",
@@ -1447,7 +1437,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "logging",
  "serde_json",
  "simulation_executor",
@@ -1626,7 +1615,6 @@ dependencies = [
  "arrayvec",
  "callback",
  "callback_graph",
- "callback_macros",
  "clap",
  "live_executor",
  "signal-hook",
@@ -1834,7 +1822,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "logging",
  "serde_json",
 ]
@@ -1895,7 +1882,6 @@ dependencies = [
  "callback",
  "callback_graph",
  "callback_iox2",
- "callback_macros",
  "testing",
 ]
 
@@ -1905,7 +1891,6 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "callback_macros",
  "googletest",
  "logging",
  "serde_json",

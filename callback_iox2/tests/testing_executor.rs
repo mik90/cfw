@@ -1,8 +1,8 @@
+use callback::callback;
 use callback::{Context, RequiredInput};
 use callback_graph::{GraphBuilder, GraphPlan};
 use callback_iox2::*;
 use callback_iox2::{Iox2Event, Iox2OptionalInput, Iox2Output, Iox2Runtime};
-use callback_macros::callback;
 use iceoryx2::prelude::EventId;
 use simulation_executor::StepError;
 use std::sync::{Arc, Mutex};

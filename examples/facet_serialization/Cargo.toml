@@ -7,7 +7,6 @@ edition = "2024"
 facet-json = "0.46.1"
 callback = { path = "../../callback" }
 callback_graph = { path = "../../callback_graph" }
-callback_macros = { path = "../../callback_macros" }
 live_executor = { path = "../../live_executor" }
 logging = { path = "../../logging" }
 signal-hook = "0.3"

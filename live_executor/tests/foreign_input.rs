@@ -1,11 +1,11 @@
 use callback::Input;
+use callback::callback;
 use callback::executor::ExecutorStopToken;
 use callback::foreign_input::{
     ForeignInputError, ForeignInputPublisher, ForeignInputSource, ForeignInputStopError,
 };
 use callback::time::FrameworkTime;
 use callback_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
-use callback_macros::callback;
 use live_executor::{LiveExecutor, LiveExecutorError, ThreadFailure};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
