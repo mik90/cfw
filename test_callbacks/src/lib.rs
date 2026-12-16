@@ -14,7 +14,7 @@ pub struct IncrementingIntegerPublisher {
 
 #[callback]
 impl IncrementingIntegerPublisher {
-    fn run(&mut self, #[channel(INTEGER_CHANNEL)] mut output: OutputDefault<u64>) {
+    fn run(&mut self, #[cfw(channel = INTEGER_CHANNEL)] mut output: OutputDefault<u64>) {
         *output = self.value;
         self.value += 1;
         output.send();
@@ -41,10 +41,8 @@ pub struct FizzBuzzCalculator;
 impl FizzBuzzCalculator {
     fn run(
         &self,
-        #[trigger(true)]
-        #[channel(INTEGER_CHANNEL)]
-        integer: RequiredInput<u64>,
-        #[channel(FIZZ_BUZZ_STRING_CHANNEL)] mut fizz_buzz_string: OutputDefault<String>,
+        #[cfw(channel = INTEGER_CHANNEL, trigger = true)] integer: RequiredInput<u64>,
+        #[cfw(channel = FIZZ_BUZZ_STRING_CHANNEL)] mut fizz_buzz_string: OutputDefault<String>,
     ) {
         *fizz_buzz_string = fizz_buzz(*integer);
         fizz_buzz_string.send();
@@ -64,9 +62,7 @@ pub struct StringCollector {
 impl StringCollector {
     fn run(
         &self,
-        #[channel(FIZZ_BUZZ_STRING_CHANNEL)]
-        #[trigger(true)]
-        string: RequiredInput<String>,
+        #[cfw(channel = FIZZ_BUZZ_STRING_CHANNEL, trigger = true)] string: RequiredInput<String>,
     ) {
         self.strings.lock().unwrap().push(string.clone());
     }
@@ -102,16 +98,12 @@ pub struct Iox2MacroDemo;
 impl Iox2MacroDemo {
     fn run(
         &self,
-        #[channel("macro_sensor")] sensor: callback_iox2::Iox2OptionalInput<u64>,
-        #[channel("macro_history")]
-        #[capacity(4)]
-        history: callback_iox2::Iox2SpanInput<u64>,
-        #[channel("macro_events")] events: callback_iox2::Iox2Event,
-        #[channel("macro_output")] mut output: callback_iox2::Iox2Output<u64>,
-        #[channel("macro_signal")] signal: callback_iox2::Iox2NotifyOutput,
-        #[trigger(true)]
-        #[channel("macro_required")]
-        required: RequiredInput<u64>,
+        #[cfw(channel = "macro_sensor")] sensor: callback_iox2::Iox2OptionalInput<u64>,
+        #[cfw(channel = "macro_history", capacity = 4)] history: callback_iox2::Iox2SpanInput<u64>,
+        #[cfw(channel = "macro_events")] events: callback_iox2::Iox2Event,
+        #[cfw(channel = "macro_output")] mut output: callback_iox2::Iox2Output<u64>,
+        #[cfw(channel = "macro_signal")] signal: callback_iox2::Iox2NotifyOutput,
+        #[cfw(channel = "macro_required", trigger = true)] required: RequiredInput<u64>,
     ) {
         if let Some(value) = sensor.value() {
             *output = *value + history.len() as u64 + events.count() + *required;

@@ -19,7 +19,7 @@ use std::{
 struct Producer;
 #[callback]
 impl Producer {
-    fn run(&self, #[trigger(true)] input: RequiredInput<u64>, mut output: Iox2Output<u64>) {
+    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<u64>, mut output: Iox2Output<u64>) {
         std::thread::sleep(Duration::from_millis(5));
         *output = *input * 2;
         output.send();

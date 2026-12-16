@@ -67,12 +67,8 @@ struct AddCallback;
 impl AddCallback {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(64)]
-        a: RequiredInput<u64>,
-        #[trigger(true)]
-        #[capacity(64)]
-        b: RequiredInput<u64>,
+        #[cfw(capacity = 64, trigger = true)] a: RequiredInput<u64>,
+        #[cfw(capacity = 64, trigger = true)] b: RequiredInput<u64>,
         mut output: OutputDefault<u64>,
     ) {
         *output = *a + *b;
@@ -85,12 +81,8 @@ struct SubtractCallback;
 impl SubtractCallback {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(64)]
-        a: RequiredInput<u64>,
-        #[trigger(true)]
-        #[capacity(64)]
-        b: RequiredInput<u64>,
+        #[cfw(capacity = 64, trigger = true)] a: RequiredInput<u64>,
+        #[cfw(capacity = 64, trigger = true)] b: RequiredInput<u64>,
         mut output: OutputDefault<u64>,
     ) {
         *output = *a - *b;
@@ -106,12 +98,8 @@ struct AddSubtractMergerCallback {
 impl AddSubtractMergerCallback {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(64)]
-        add: RequiredInput<u64>,
-        #[trigger(true)]
-        #[capacity(64)]
-        sub: RequiredInput<u64>,
+        #[cfw(capacity = 64, trigger = true)] add: RequiredInput<u64>,
+        #[cfw(capacity = 64, trigger = true)] sub: RequiredInput<u64>,
         mut output: OutputDefault<u64>,
     ) {
         let result = *add + *sub;

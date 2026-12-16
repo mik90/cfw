@@ -152,12 +152,7 @@ struct LargeMessageSink {
 }
 #[callback]
 impl LargeMessageSink {
-    fn run(
-        &self,
-        #[trigger(true)]
-        #[capacity(2)]
-        message: RequiredInput<LargeMessage>,
-    ) {
+    fn run(&self, #[cfw(capacity = 2, trigger = true)] message: RequiredInput<LargeMessage>) {
         let sequence = message.big_array[0].wrapping_sub(1) / 1_000_000;
         assert!((sequence as usize) < MESSAGE_COUNT);
         let mut checksum = 0u64;

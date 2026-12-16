@@ -28,7 +28,7 @@ struct Value(u64);
 struct Source(u64);
 #[callback]
 impl Source {
-    fn run(&mut self, #[capacity(2)] output: OutputSpan<Value>) {
+    fn run(&mut self, #[cfw(capacity = 2)] output: OutputSpan<Value>) {
         let a = output.take_entry(Value(self.0)).unwrap();
         let b = output.take_entry(Value(self.0 + 1)).unwrap();
         b.send();
@@ -41,12 +41,8 @@ struct Sum;
 impl Sum {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(4)]
-        first: InputSpan<Value>,
-        #[trigger(true)]
-        #[capacity(2)]
-        second: InputSpan<Value>,
+        #[cfw(capacity = 4, trigger = true)] first: InputSpan<Value>,
+        #[cfw(capacity = 2, trigger = true)] second: InputSpan<Value>,
         output: Output<u64>,
     ) {
         output
@@ -251,9 +247,19 @@ struct PairForward;
 impl PairForward {
     fn run<'s>(
         &self,
-        #[trigger(true)] mut left: callback::RequiredInput<'_, 's, u64, callback::Forwardable>,
-        #[trigger(true)] mut right: callback::RequiredInput<'_, 's, u32, callback::Forwardable>,
-        #[forwards(left = left, right = right)] pair: callback::Output<
+        #[cfw(trigger = true)] mut left: callback::RequiredInput<
+            '_,
+            's,
+            u64,
+            callback::Forwardable,
+        >,
+        #[cfw(trigger = true)] mut right: callback::RequiredInput<
+            '_,
+            's,
+            u32,
+            callback::Forwardable,
+        >,
+        #[cfw(forwards(left = left, right = right))] pair: callback::Output<
             '_,
             's,
             callback::Forwarded<bool, PairSources<'s>>,
@@ -274,7 +280,7 @@ struct PairSink;
 impl PairSink {
     fn run<'s>(
         &self,
-        #[trigger(true)] pair: callback::RequiredInput<
+        #[cfw(trigger = true)] pair: callback::RequiredInput<
             '_,
             's,
             callback::Forwarded<bool, PairSources<'s>>,
@@ -418,10 +424,13 @@ struct ForwardCallback;
 impl ForwardCallback {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: callback::Input<'_, 'graph_storage, u64, callback::Forwardable>,
-        #[forwards(source = input)]
-        #[capacity(1)]
-        output: OutputSpan<
+        #[cfw(trigger = true)] mut input: callback::Input<
+            '_,
+            'graph_storage,
+            u64,
+            callback::Forwardable,
+        >,
+        #[cfw(capacity = 1, forwards(source = input))] output: OutputSpan<
             '_,
             'graph_storage,
             callback::Forwarded<bool, SourcePtr<'graph_storage, u64>>,
@@ -440,12 +449,12 @@ struct ForwardSink;
 impl ForwardSink {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: callback::Input<
+        #[cfw(trigger = true)] mut input: callback::Input<
             '_,
             'graph_storage,
             callback::Forwarded<bool, SourcePtr<'graph_storage, u64>>,
         >,
-        #[capacity(1)] output: OutputSpan<u64>,
+        #[cfw(capacity = 1)] output: OutputSpan<u64>,
     ) {
         for forwarded in input.drain() {
             output

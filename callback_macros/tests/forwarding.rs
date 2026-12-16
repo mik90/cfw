@@ -32,10 +32,10 @@ struct Merge;
 impl Merge {
     fn run<'s>(
         &self,
-        #[trigger(true)] mut a: RequiredInput<'_, 's, Tracked, Forwardable>,
-        #[trigger(true)] mut b: RequiredInput<'_, 's, Tracked, Forwardable>,
-        #[trigger(true)] mut c: RequiredInput<'_, 's, u32, Forwardable>,
-        #[forwards(left = a, right = b, scale = c)] output: Output<
+        #[cfw(trigger = true)] mut a: RequiredInput<'_, 's, Tracked, Forwardable>,
+        #[cfw(trigger = true)] mut b: RequiredInput<'_, 's, Tracked, Forwardable>,
+        #[cfw(trigger = true)] mut c: RequiredInput<'_, 's, u32, Forwardable>,
+        #[cfw(forwards(left = a, right = b, scale = c))] output: Output<
             '_,
             's,
             Forwarded<u64, Sources<'s>>,
@@ -284,13 +284,13 @@ struct Relay;
 impl Relay {
     fn run<'s>(
         &self,
-        #[trigger(true)] mut output: RequiredInput<
+        #[cfw(trigger = true)] mut output: RequiredInput<
             '_,
             's,
             Forwarded<u64, Sources<'s>>,
             Forwardable,
         >,
-        #[forwards(previous = output)] last: Output<'_, 's, Forwarded<bool, Nested<'s>>>,
+        #[cfw(forwards(previous = output))] last: Output<'_, 's, Forwarded<bool, Nested<'s>>>,
     ) {
         last.write(Forwarded::new(
             true,

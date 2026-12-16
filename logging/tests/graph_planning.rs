@@ -40,7 +40,7 @@ impl Loggable for Contextual {
 struct Source(u64);
 #[callback]
 impl Source {
-    fn run(&self, #[capacity(2)] output: OutputSpan<Value>, hidden: Output<Hidden>) {
+    fn run(&self, #[cfw(capacity = 2)] output: OutputSpan<Value>, hidden: Output<Hidden>) {
         let first = output.take_entry(Value(self.0)).unwrap();
         let second = output.take_entry(Value(self.0 + 1)).unwrap();
         second.send();
@@ -53,9 +53,7 @@ struct Sum;
 impl Sum {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(4)]
-        input: InputSpan<Value>,
+        #[cfw(capacity = 4, trigger = true)] input: InputSpan<Value>,
         summary: Output<Value>,
     ) {
         summary
@@ -266,15 +264,9 @@ fn replay_planning_rejects_missing_and_contextual_decoders_without_mutating_publ
     impl Consumer {
         fn run(
             &self,
-            #[trigger(true)]
-            #[capacity(4)]
-            input: InputSpan<Value>,
-            #[trigger(true)]
-            #[capacity(4)]
-            opaque: InputSpan<Hidden>,
-            #[trigger(true)]
-            #[capacity(4)]
-            contextual: InputSpan<Contextual>,
+            #[cfw(capacity = 4, trigger = true)] input: InputSpan<Value>,
+            #[cfw(capacity = 4, trigger = true)] opaque: InputSpan<Hidden>,
+            #[cfw(capacity = 4, trigger = true)] contextual: InputSpan<Contextual>,
         ) {
             let _ = (input, opaque, contextual);
         }

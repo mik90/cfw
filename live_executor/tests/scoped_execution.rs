@@ -30,7 +30,7 @@ struct Increment {
 impl Increment {
     fn run(
         &mut self,
-        #[trigger(true)] mut input: RequiredInput<u64>,
+        #[cfw(trigger = true)] mut input: RequiredInput<u64>,
         mut output: OutputDefault<u64>,
         ctx: &Context,
     ) {
@@ -125,7 +125,7 @@ struct Blocking {
 }
 #[callback]
 impl Blocking {
-    fn run(&mut self, #[trigger(true)] mut input: RequiredInput<u64>) {
+    fn run(&mut self, #[cfw(trigger = true)] mut input: RequiredInput<u64>) {
         assert_eq!(self.active.fetch_add(1, Ordering::SeqCst), 0);
         let value = *input;
         input.clear();

@@ -224,7 +224,11 @@ struct Gated {
 }
 #[callback]
 impl Gated {
-    fn run(&self, #[trigger(true)] mut required: callback::RequiredInput<u64>, event: Iox2Event) {
+    fn run(
+        &self,
+        #[cfw(trigger = true)] mut required: callback::RequiredInput<u64>,
+        event: Iox2Event,
+    ) {
         required.clear();
         self.sent.send(event.count()).unwrap();
     }

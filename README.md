@@ -55,9 +55,9 @@ impl FizzBuzzCalculator {
         // Default channels can be set, and the input/output behavior is declared through the type
         
         // This integer input is required for running, and defaults to the INTEGER_CHANNEL
-        #[channel(FizzBuzzTaskInfo::INTEGER_CHANNEL)] integer: RequiredInput<u64>,
+        #[cfw(channel = FizzBuzzTaskInfo::INTEGER_CHANNEL)] integer: RequiredInput<u64>,
         // We have a single output channel (defaulted to fizz buzz)
-        #[channel(FizzBuzzTaskInfo::FIZZ_BUZZ_STRING_CHANNEL)] fizz_buzz_string: Output<String>,
+        #[cfw(channel = FizzBuzzTaskInfo::FIZZ_BUZZ_STRING_CHANNEL)] fizz_buzz_string: Output<String>,
     ) {
         // Input can be accessed through Deref, although both header/payload are available
         let is_fizz = (*integer).is_multiple_of(3);

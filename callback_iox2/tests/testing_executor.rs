@@ -18,7 +18,7 @@ impl Observe {
         &self,
         input: Iox2OptionalInput<u64>,
         event: Iox2Event,
-        #[trigger(false)] gate: RequiredInput<u64>,
+        #[cfw(trigger = false)] gate: RequiredInput<u64>,
         mut output: Iox2Output<u64>,
         context: &Context,
     ) {

@@ -29,7 +29,7 @@ struct Value(u64);
 struct Source(u64);
 #[callback]
 impl Source {
-    fn run(&mut self, #[capacity(2)] output: OutputSpan<Value>) {
+    fn run(&mut self, #[cfw(capacity = 2)] output: OutputSpan<Value>) {
         let first = output.take_entry(Value(self.0)).unwrap();
         let second = output.take_entry(Value(self.0 + 1)).unwrap();
         second.send();
@@ -42,12 +42,17 @@ struct Forward;
 impl Forward {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)]
-        #[capacity(8)]
-        mut input: Input<'_, 'graph_storage, Value, callback::Forwardable>,
-        #[forwards(source = input)]
-        #[capacity(4)]
-        output: OutputSpan<'_, 'graph_storage, Forwarded<bool, SourcePtr<'graph_storage>>>,
+        #[cfw(capacity = 8, trigger = true)] mut input: Input<
+            '_,
+            'graph_storage,
+            Value,
+            callback::Forwardable,
+        >,
+        #[cfw(capacity = 4, forwards(source = input))] output: OutputSpan<
+            '_,
+            'graph_storage,
+            Forwarded<bool, SourcePtr<'graph_storage>>,
+        >,
     ) {
         for value in input.drain() {
             output
@@ -62,9 +67,7 @@ struct Observe;
 impl Observe {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(8)]
-        input: InputSpan<Value>,
+        #[cfw(capacity = 8, trigger = true)] input: InputSpan<Value>,
         output: Output<Vec<u64>>,
     ) {
         output
@@ -77,9 +80,7 @@ struct Consume;
 impl Consume {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(8)]
-        input: InputSpan<Forwarded<bool, SourcePtr<'_>>>,
+        #[cfw(capacity = 8, trigger = true)] input: InputSpan<Forwarded<bool, SourcePtr<'_>>>,
         output: Output<Vec<u64>>,
     ) {
         output

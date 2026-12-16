@@ -303,7 +303,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         None if span => {
             return Err(syn::Error::new_spanned(
                 &ty,
-                "span endpoints require an explicit #[capacity(...)]",
+                "span endpoints require an explicit capacity",
             ));
         }
         None => parse_quote!(1),

@@ -28,10 +28,10 @@ struct NonClonePayload {
 impl Observe {
     fn run(
         &self,
-        #[channel(channel())] events: Iox2Event,
-        #[channel(channel())] input: Iox2OptionalInput<u64>,
-        #[trigger(false)] gate: RequiredInput<u64>,
-        #[channel(result())] mut output: Iox2Output<NonClonePayload>,
+        #[cfw(channel = channel())] events: Iox2Event,
+        #[cfw(channel = channel())] input: Iox2OptionalInput<u64>,
+        #[cfw(trigger = false)] gate: RequiredInput<u64>,
+        #[cfw(channel = result())] mut output: Iox2Output<NonClonePayload>,
     ) {
         self.observations.lock().unwrap().push((
             *input.value().unwrap(),

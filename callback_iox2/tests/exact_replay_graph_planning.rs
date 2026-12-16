@@ -37,7 +37,7 @@ impl Sink {
     fn run(
         &self,
         event: Iox2Event,
-        #[capacity(4)] input: Iox2SpanInput<u64>,
+        #[cfw(capacity = 4)] input: Iox2SpanInput<u64>,
         mut output: Iox2Output<u64>,
     ) {
         let _ = event;

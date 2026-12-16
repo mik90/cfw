@@ -111,7 +111,7 @@ struct Consume {
 
 #[callback]
 impl Consume {
-    fn run(&mut self, #[trigger(true)] mut input: RequiredInput<u64>) {
+    fn run(&mut self, #[cfw(trigger = true)] mut input: RequiredInput<u64>) {
         input.clear();
         self.consumed.send(()).unwrap();
     }

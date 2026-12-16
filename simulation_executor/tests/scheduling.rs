@@ -153,7 +153,7 @@ struct Observe {
 }
 #[callback]
 impl Observe {
-    fn run(&self, #[trigger(true)] mut input: Input<u64>, context: &Context) {
+    fn run(&self, #[cfw(trigger = true)] mut input: Input<u64>, context: &Context) {
         self.observations
             .lock()
             .unwrap()
@@ -331,10 +331,8 @@ struct Gated {
 impl Gated {
     fn run(
         &self,
-        #[trigger(true)]
-        #[keep_across_runs(false)]
-        trigger: RequiredInput<u64>,
-        #[trigger(false)] cached: RequiredInput<u64>,
+        #[cfw(trigger = true, keep_across_runs = false)] trigger: RequiredInput<u64>,
+        #[cfw(trigger = false)] cached: RequiredInput<u64>,
         context: &Context,
     ) {
         self.trace

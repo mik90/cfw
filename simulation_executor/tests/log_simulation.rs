@@ -27,10 +27,8 @@ struct Double;
 impl Double {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(8)]
-        mut input: InputSpan<u64>,
-        #[capacity(8)] output: OutputSpan<u64>,
+        #[cfw(capacity = 8, trigger = true)] mut input: InputSpan<u64>,
+        #[cfw(capacity = 8)] output: OutputSpan<u64>,
     ) {
         for value in input.drain() {
             output.take_entry(value.message * 2).unwrap().send();

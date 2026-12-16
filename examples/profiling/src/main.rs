@@ -36,8 +36,10 @@ struct FizzBuzzCalculator;
 impl FizzBuzzCalculator {
     fn run(
         &mut self,
-        #[trigger(true)] integer: RequiredInput<u64>,
-        #[channel(FIZZ_BUZZ_STRING_CHANNEL)] mut fizz_buzz_string: OutputDefault<FizzBuzzString>,
+        #[cfw(trigger = true)] integer: RequiredInput<u64>,
+        #[cfw(channel = FIZZ_BUZZ_STRING_CHANNEL)] mut fizz_buzz_string: OutputDefault<
+            FizzBuzzString,
+        >,
     ) {
         let n = *integer;
         let is_fizz = n.is_multiple_of(3);
@@ -82,9 +84,9 @@ struct StringCollector {
 impl StringCollector {
     fn run(
         &self,
-        #[channel(FIZZ_BUZZ_STRING_CHANNEL)]
-        #[trigger(true)]
-        string: RequiredInput<FizzBuzzString>,
+        #[cfw(channel = FIZZ_BUZZ_STRING_CHANNEL, trigger = true)] string: RequiredInput<
+            FizzBuzzString,
+        >,
     ) {
         self.counter
             .fetch_add(string.len() as u64, Ordering::Relaxed);

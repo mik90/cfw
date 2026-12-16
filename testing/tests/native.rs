@@ -12,7 +12,7 @@ fn at(n: i64) -> FrameworkTime {
 struct Double;
 #[callback]
 impl Double {
-    fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
+    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input * 2).send();
     }
 }

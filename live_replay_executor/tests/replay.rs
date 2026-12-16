@@ -63,9 +63,7 @@ struct Double {
 impl Double {
     fn run(
         &self,
-        #[trigger(true)]
-        #[keep_across_runs(false)]
-        input: RequiredInput<u64>,
+        #[cfw(trigger = true, keep_across_runs = false)] input: RequiredInput<u64>,
         output: Output<u64>,
     ) {
         if self.slow {
@@ -216,9 +214,7 @@ struct Poll;
 impl Poll {
     fn run(
         &self,
-        #[trigger(false)]
-        #[keep_across_runs(false)]
-        input: RequiredInput<u64>,
+        #[cfw(trigger = false, keep_across_runs = false)] input: RequiredInput<u64>,
         output: Output<u64>,
     ) {
         output.write(*input).send();
@@ -264,9 +260,7 @@ struct Feedback;
 impl Feedback {
     fn run(
         &self,
-        #[trigger(true)]
-        #[keep_across_runs(false)]
-        input: callback::OptionalInput<u64>,
+        #[cfw(trigger = true, keep_across_runs = false)] input: callback::OptionalInput<u64>,
         output: Output<u64>,
     ) {
         let _ = input;
@@ -276,7 +270,7 @@ impl Feedback {
 struct Panics;
 #[callback]
 impl Panics {
-    fn run(&self, #[trigger(true)] input: RequiredInput<u64>) {
+    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<u64>) {
         let _ = input;
         panic!("worker failed");
     }

@@ -113,7 +113,7 @@ mod ipc {
         fn run(
             &self,
             event: Iox2Event,
-            #[trigger(false)] gate: RequiredInput<u64>,
+            #[cfw(trigger = false)] gate: RequiredInput<u64>,
             data: Iox2OptionalInput<u64>,
             context: &Context,
         ) {

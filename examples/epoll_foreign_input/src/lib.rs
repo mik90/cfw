@@ -47,10 +47,7 @@ impl Accumulator {
 impl Accumulator {
     fn run(
         &self,
-        #[channel(WAKEUPS_CHANNEL)]
-        #[capacity(CAPACITY)]
-        #[trigger(true)]
-        wakeups: Input<u64>,
+        #[cfw(channel = WAKEUPS_CHANNEL, capacity = CAPACITY, trigger = true)] wakeups: Input<u64>,
     ) {
         for message in wakeups.inputs() {
             self.total.fetch_add(message.message, Ordering::Relaxed);

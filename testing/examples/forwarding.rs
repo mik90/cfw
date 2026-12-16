@@ -33,14 +33,14 @@ struct Detect;
 impl Detect {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut images: RequiredInput<'_, 'graph_storage, Image, Forwardable>,
-        #[trigger(true)] mut calibration: RequiredInput<
+        #[cfw(trigger = true)] mut images: RequiredInput<'_, 'graph_storage, Image, Forwardable>,
+        #[cfw(trigger = true)] mut calibration: RequiredInput<
             '_,
             'graph_storage,
             Calibration,
             Forwardable,
         >,
-        #[forwards(image = images, calibration = calibration)] detections: Output<
+        #[cfw(forwards(image = images, calibration = calibration))] detections: Output<
             '_,
             'graph_storage,
             Forwarded<Detection, DetectionSources<'graph_storage>>,
@@ -64,10 +64,7 @@ struct Retain(Arc<AtomicUsize>);
 impl Retain {
     fn run<'graph_storage>(
         &self,
-        #[capacity(32)]
-        #[keep_across_runs(true)]
-        #[trigger(true)]
-        detections: InputSpan<
+        #[cfw(capacity = 32, trigger = true, keep_across_runs = true)] detections: InputSpan<
             '_,
             'graph_storage,
             Forwarded<Detection, DetectionSources<'graph_storage>>,

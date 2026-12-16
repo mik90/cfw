@@ -21,12 +21,7 @@ struct Accumulator {
 
 #[callback]
 impl Accumulator {
-    fn run(
-        &self,
-        #[channel(WAKEUPS)]
-        #[trigger(true)]
-        wakeups: Input<u64>,
-    ) {
+    fn run(&self, #[cfw(channel = WAKEUPS, trigger = true)] wakeups: Input<u64>) {
         for message in wakeups.inputs() {
             self.total.fetch_add(message.message, Ordering::Relaxed);
         }

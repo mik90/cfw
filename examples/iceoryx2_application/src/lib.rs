@@ -62,7 +62,7 @@ impl Calculator {
         &mut self,
         integer: Iox2OptionalInput<u64>,
         _event: Iox2Event,
-        #[channel(RESULT_CHANNEL)] mut result: OutputDefault<String>,
+        #[cfw(channel = RESULT_CHANNEL)] mut result: OutputDefault<String>,
         mut acknowledgment: Iox2Output<u64>,
     ) {
         let Some(&value) = integer.value() else {
@@ -119,11 +119,10 @@ pub struct MetricsRecorder {
 impl MetricsRecorder {
     fn run(
         &mut self,
-        #[channel(RESULT_CHANNEL)]
-        #[capacity(4)]
-        #[trigger(true)]
-        mut results: InputSpan<String>,
-        #[channel(METRICS_CHANNEL)] mut snapshot: OutputDefault<Metrics>,
+        #[cfw(channel = RESULT_CHANNEL, capacity = 4, trigger = true)] mut results: InputSpan<
+            String,
+        >,
+        #[cfw(channel = METRICS_CHANNEL)] mut snapshot: OutputDefault<Metrics>,
     ) {
         let mut changed = false;
         for result in results.drain() {
@@ -146,9 +145,7 @@ pub struct MetricsSummary {
 impl MetricsSummary {
     fn run(
         &self,
-        #[channel(METRICS_CHANNEL)]
-        #[trigger(true)]
-        metrics: RequiredInput<Metrics>,
+        #[cfw(channel = METRICS_CHANNEL, trigger = true)] metrics: RequiredInput<Metrics>,
     ) {
         if metrics.total() == self.count && !self.complete.load(Ordering::Relaxed) {
             println!(
@@ -172,12 +169,8 @@ pub struct Printer {
 impl Printer {
     fn run(
         &mut self,
-        #[trigger(true)]
-        #[channel(RESULT_CHANNEL)]
-        mut result: RequiredInput<String>,
-        #[trigger(true)]
-        #[channel(METRICS_CHANNEL)]
-        metrics: OptionalInput<Metrics>,
+        #[cfw(channel = RESULT_CHANNEL, trigger = true)] mut result: RequiredInput<String>,
+        #[cfw(channel = METRICS_CHANNEL, trigger = true)] metrics: OptionalInput<Metrics>,
     ) {
         if let Some(metrics) = metrics.value() {
             println!(

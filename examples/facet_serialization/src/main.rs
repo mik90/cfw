@@ -126,7 +126,7 @@ impl MyCallback {
     fn run(
         &self,
         context: &callback::Context,
-        #[channel("custom_data")] mut output: OutputDefault<MyCustomData>,
+        #[cfw(channel = "custom_data")] mut output: OutputDefault<MyCustomData>,
     ) {
         output.integer = context.now.to_nanoseconds() as u64;
         output.string = output.integer.to_string();

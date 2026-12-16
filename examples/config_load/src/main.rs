@@ -35,7 +35,7 @@ struct ConfigLoader {}
 
 #[callback]
 impl ConfigLoader {
-    fn run(&self, #[channel(CONFIG_CHANNEL)] config_output: Output<MyConfig>) {
+    fn run(&self, #[cfw(channel = CONFIG_CHANNEL)] config_output: Output<MyConfig>) {
         let config_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/my_config.json");
 
         // It's possible to just panic, assuming that we only run this at startup.
@@ -86,10 +86,8 @@ struct RuntimeTaskConfigurator {}
 impl RuntimeTaskConfigurator {
     fn run(
         &self,
-        #[channel(CONFIG_CHANNEL)]
-        #[trigger(true)]
-        config: RequiredInput<MyConfig>,
-        #[channel(TASK_CHANNEL)] task: Output<MyTask>,
+        #[cfw(channel = CONFIG_CHANNEL, trigger = true)] config: RequiredInput<MyConfig>,
+        #[cfw(channel = TASK_CHANNEL)] task: Output<MyTask>,
     ) {
         let configured_task = MyTask::new(config.value());
         println!(
@@ -110,12 +108,7 @@ struct ExecutorStopper {
 
 #[callback]
 impl ExecutorStopper {
-    fn run(
-        &self,
-        #[channel(TASK_CHANNEL)]
-        #[trigger(true)]
-        _task: RequiredInput<MyTask>,
-    ) {
+    fn run(&self, #[cfw(channel = TASK_CHANNEL, trigger = true)] _task: RequiredInput<MyTask>) {
         self.stop_signal.request_stop();
     }
 }

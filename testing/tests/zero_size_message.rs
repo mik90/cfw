@@ -12,10 +12,8 @@ struct ZstCallback;
 impl ZstCallback {
     fn run(
         &self,
-        #[trigger(true)]
-        #[channel("input")]
-        _input: RequiredInput<ZstMessageA>,
-        #[channel("output")] output: Output<ZstMessageB>,
+        #[cfw(channel = "input", trigger = true)] _input: RequiredInput<ZstMessageA>,
+        #[cfw(channel = "output")] output: Output<ZstMessageB>,
     ) {
         output.write(ZstMessageB {}).send();
     }

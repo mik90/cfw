@@ -14,10 +14,8 @@ struct Increment;
 impl Increment {
     fn run(
         &self,
-        #[channel("in")]
-        #[trigger(true)]
-        mut input: RequiredInput<i32>,
-        #[channel("out")] mut output: OutputDefault<i32>,
+        #[cfw(channel = "in", trigger = true)] mut input: RequiredInput<i32>,
+        #[cfw(channel = "out")] mut output: OutputDefault<i32>,
         ctx: &Context,
     ) {
         assert_eq!(ctx.now(), FrameworkTime::from_nanos(10));
@@ -234,14 +232,14 @@ struct SpanTransform {
 impl SpanTransform {
     fn run(
         &mut self,
-        #[channel("span_in")]
-        #[capacity(3)]
-        #[trigger(true)]
-        #[keep_across_runs(true)]
+        #[cfw(
+            channel = "span_in",
+            capacity = 3,
+            trigger = true,
+            keep_across_runs = true
+        )]
         mut input: InputSpan<SpanValue>,
-        #[channel("span_out")]
-        #[capacity(3)]
-        output: OutputSpan<SpanValue>,
+        #[cfw(channel = "span_out", capacity = 3)] output: OutputSpan<SpanValue>,
     ) {
         self.runs += 1;
         if self.runs == 3 {
@@ -411,12 +409,13 @@ type SourcePtr<'a> = callback::ArenaReaderPtr<'a, callback::message::Message<u64
 impl Forward {
     fn run<'graph_storage>(
         &mut self,
-        #[capacity(2)]
-        #[trigger(true)]
-        mut input: Input<'_, 'graph_storage, u64, callback::Forwardable>,
-        #[forwards(source = input)]
-        #[capacity(2)]
-        output: OutputSpan<
+        #[cfw(capacity = 2, trigger = true)] mut input: Input<
+            '_,
+            'graph_storage,
+            u64,
+            callback::Forwardable,
+        >,
+        #[cfw(capacity = 2, forwards(source = input))] output: OutputSpan<
             '_,
             'graph_storage,
             callback::Forwarded<bool, SourcePtr<'graph_storage>>,
@@ -549,7 +548,7 @@ fn forwarding_retention_fanout_and_rebinding_preserve_source_lifetimes() {
 struct Feedback;
 #[callback]
 impl Feedback {
-    fn run(&self, #[trigger(true)] mut input: Input<u64>, output: Output<u64>) {
+    fn run(&self, #[cfw(trigger = true)] mut input: Input<u64>, output: Output<u64>) {
         if let Some(message) = input.pop() {
             output.write(message.message + 1).send();
         }

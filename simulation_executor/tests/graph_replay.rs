@@ -6,13 +6,7 @@ use logging::{CaptureOptions, GraphCapturePlan, GraphReplayPlan, ReplayOptions};
 struct Sum;
 #[callback]
 impl Sum {
-    fn run(
-        &self,
-        #[trigger(true)]
-        #[capacity(4)]
-        input: InputSpan<u64>,
-        output: Output<u64>,
-    ) {
+    fn run(&self, #[cfw(capacity = 4, trigger = true)] input: InputSpan<u64>, output: Output<u64>) {
         output
             .write(input.inputs().map(|message| message.message).sum())
             .send();

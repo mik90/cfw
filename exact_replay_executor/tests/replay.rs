@@ -112,7 +112,7 @@ struct Transform {
 }
 #[callback]
 impl Transform {
-    fn run(&self, #[trigger(true)] input: RequiredInput<Value>, output: Output<Value>) {
+    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<Value>, output: Output<Value>) {
         output.write(Value(input.0 * self.factor)).send();
     }
 }
@@ -622,8 +622,8 @@ struct TwoInputs;
 impl TwoInputs {
     fn run(
         &self,
-        #[trigger(true)] first: RequiredInput<u64>,
-        #[trigger(true)] second: RequiredInput<u64>,
+        #[cfw(trigger = true)] first: RequiredInput<u64>,
+        #[cfw(trigger = true)] second: RequiredInput<u64>,
         output: Output<u64>,
     ) {
         output.write(*first * 10 + *second).send();
@@ -839,13 +839,13 @@ type SourcePtr<'a> = callback::ArenaReaderPtr<'a, callback::message::Message<Val
 impl Forward {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: callback::Input<
+        #[cfw(trigger = true)] mut input: callback::Input<
             '_,
             'graph_storage,
             Value,
             callback::Forwardable,
         >,
-        #[forwards(source = input)] output: Output<
+        #[cfw(forwards(source = input))] output: Output<
             '_,
             'graph_storage,
             callback::Forwarded<bool, SourcePtr<'graph_storage>>,
@@ -861,7 +861,7 @@ struct Consume;
 impl Consume {
     fn run(
         &self,
-        #[trigger(true)] input: RequiredInput<callback::Forwarded<bool, SourcePtr<'_>>>,
+        #[cfw(trigger = true)] input: RequiredInput<callback::Forwarded<bool, SourcePtr<'_>>>,
         output: Output<Value>,
     ) {
         output

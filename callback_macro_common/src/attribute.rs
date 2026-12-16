@@ -1,8 +1,12 @@
 //! `#[callback]` attribute-macro expansion.
 
 use quote::quote;
+use syn::parse::{Parse, ParseStream};
 use syn::visit_mut::VisitMut;
-use syn::{FnArg, GenericArgument, ItemImpl, Pat, PathArguments, ReturnType, Type, parse_quote};
+use syn::{
+    FnArg, GenericArgument, Ident, ItemImpl, Pat, PathArguments, ReturnType, Token, Type,
+    parenthesized, parse_quote,
+};
 
 use crate::endpoint::{
     CallbackSpec, Endpoint, EndpointKind, default_keep, span_endpoint, validate_endpoint_policies,
@@ -17,6 +21,74 @@ impl VisitMut for StorageLifetimes {
             *lifetime = parse_quote!('graph_storage);
         }
     }
+}
+
+#[derive(Default)]
+struct EndpointArgs {
+    channel: Option<syn::Expr>,
+    capacity: Option<syn::Expr>,
+    trigger: Option<syn::Expr>,
+    keep: Option<syn::Expr>,
+    forwards: Option<Vec<(Ident, Ident)>>,
+}
+
+impl Parse for EndpointArgs {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let mut args = Self::default();
+        while !input.is_empty() {
+            let key: Ident = input.parse()?;
+            match key.to_string().as_str() {
+                "channel" => parse_option(input, &key, &mut args.channel)?,
+                "capacity" => parse_option(input, &key, &mut args.capacity)?,
+                "trigger" => parse_option(input, &key, &mut args.trigger)?,
+                "keep_across_runs" => parse_option(input, &key, &mut args.keep)?,
+                "forwards" => {
+                    if args.forwards.is_some() {
+                        return Err(syn::Error::new_spanned(key, "duplicate endpoint option"));
+                    }
+                    let mappings;
+                    parenthesized!(mappings in input);
+                    let mut forwards = Vec::new();
+                    while !mappings.is_empty() {
+                        let field: Ident = mappings.parse()?;
+                        mappings.parse::<Token![=]>()?;
+                        let source: Ident = mappings.parse()?;
+                        forwards.push((field, source));
+                        if mappings.peek(Token![,]) {
+                            mappings.parse::<Token![,]>()?;
+                        } else {
+                            break;
+                        }
+                    }
+                    if !mappings.is_empty() {
+                        return Err(mappings.error("expected `,`"));
+                    }
+                    args.forwards = Some(forwards);
+                }
+                _ => {
+                    return Err(syn::Error::new_spanned(
+                        key,
+                        "expected channel, capacity, trigger, keep_across_runs, or forwards",
+                    ));
+                }
+            }
+            if input.peek(Token![,]) {
+                input.parse::<Token![,]>()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,`"));
+            }
+        }
+        Ok(args)
+    }
+}
+
+fn parse_option(input: ParseStream, key: &Ident, slot: &mut Option<syn::Expr>) -> syn::Result<()> {
+    if slot.is_some() {
+        return Err(syn::Error::new_spanned(key, "duplicate endpoint option"));
+    }
+    input.parse::<Token![=]>()?;
+    *slot = Some(input.parse()?);
+    Ok(())
 }
 
 pub fn expand(item: ItemImpl) -> syn::Result<proc_macro2::TokenStream> {
@@ -103,11 +175,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             if !matches!(reference, Some(r) if r.mutability.is_none()) {
                 return Err(syn::Error::new_spanned(&arg.ty, "context must be &Context"));
             }
-            if arg.attrs.iter().any(|a| {
-                ["channel", "capacity", "trigger", "keep_across_runs"]
-                    .iter()
-                    .any(|name| a.path().is_ident(name))
-            }) {
+            if arg.attrs.iter().any(|a| a.path().is_ident("cfw")) {
                 return Err(syn::Error::new_spanned(
                     arg,
                     "context is not a channel endpoint",
@@ -188,75 +256,32 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             payloads[0].clone()
         };
         StorageLifetimes.visit_type_mut(&mut payload);
-        let mut channel = None;
-        let mut capacity = None;
-        let mut trigger = None;
-        let mut keep = None;
-        let mut forwards = Vec::new();
+        let mut endpoint_args = None;
         for attr in &arg.attrs {
-            if attr.path().is_ident("forwards") {
-                let mappings = attr.parse_args_with(syn::punctuated::Punctuated::<syn::MetaNameValue,syn::Token![,]>::parse_terminated)?;
-                for mapping in mappings {
-                    let Some(field) = mapping.path.get_ident() else {
-                        return Err(syn::Error::new_spanned(
-                            mapping,
-                            "expected source field name",
-                        ));
-                    };
-                    let syn::Expr::Path(input) = &mapping.value else {
-                        return Err(syn::Error::new_spanned(
-                            mapping,
-                            "expected input argument name",
-                        ));
-                    };
-                    let Some(input) = input.path.get_ident() else {
-                        return Err(syn::Error::new_spanned(
-                            mapping,
-                            "expected input argument name",
-                        ));
-                    };
-                    forwards.push((field.clone(), input.clone()));
+            if attr.path().is_ident("cfw") {
+                if endpoint_args.is_some() {
+                    return Err(syn::Error::new_spanned(attr, "duplicate cfw attribute"));
                 }
-                continue;
+                endpoint_args = Some(attr.parse_args::<EndpointArgs>()?);
             }
-            let destination = if attr.path().is_ident("channel") {
-                &mut channel
-            } else if attr.path().is_ident("capacity") {
-                &mut capacity
-            } else if attr.path().is_ident("trigger") {
-                &mut trigger
-            } else if attr.path().is_ident("keep_across_runs") {
-                &mut keep
-            } else {
-                continue;
-            };
-            if destination.is_some() {
-                return Err(syn::Error::new_spanned(
-                    attr,
-                    "duplicate endpoint attribute",
-                ));
-            }
-            *destination = Some(attr.parse_args::<syn::Expr>()?);
         }
+        let EndpointArgs {
+            channel,
+            capacity,
+            trigger,
+            keep,
+            forwards,
+        } = endpoint_args.unwrap_or_default();
+        let forwards = forwards.unwrap_or_default();
         validate_endpoint_policies(kind, trigger.is_some(), keep.is_some(), &arg.ty)?;
-        arg.attrs.retain(|a| {
-            ![
-                "channel",
-                "capacity",
-                "trigger",
-                "keep_across_runs",
-                "forwards",
-            ]
-            .iter()
-            .any(|name| a.path().is_ident(name))
-        });
+        arg.attrs.retain(|a| !a.path().is_ident("cfw"));
         let span = span_endpoint(segment);
         let capacity = match capacity {
             Some(capacity) => capacity,
             None if span => {
                 return Err(syn::Error::new_spanned(
                     &arg.ty,
-                    "span endpoints require an explicit #[capacity(...)]",
+                    "span endpoints require an explicit #[cfw(capacity = ...)]",
                 ));
             }
             None => parse_quote!(1),
@@ -296,18 +321,57 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use quote::ToTokens;
+
+    #[test]
+    fn accepts_combined_endpoint_options() {
+        let callback = parse_callback(
+            syn::parse_str(
+                r#"impl Callback {
+                    fn run(
+                        &mut self,
+                        #[cfw(channel = "in", capacity = 3, trigger = true, keep_across_runs = true)]
+                        input: InputSpan<u64>,
+                        #[cfw(forwards(source = input), capacity = 2)]
+                        output: OutputSpan<u64>,
+                    ) {}
+                }"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let input = &callback.endpoints[0];
+        assert_eq!(
+            input
+                .channel
+                .as_ref()
+                .unwrap()
+                .to_token_stream()
+                .to_string(),
+            "\"in\""
+        );
+        assert_eq!(input.capacity.to_token_stream().to_string(), "3");
+        assert_eq!(input.trigger.to_token_stream().to_string(), "true");
+        assert_eq!(input.keep.to_token_stream().to_string(), "true");
+        assert_eq!(callback.endpoints[1].forwards.len(), 1);
+        assert_eq!(callback.endpoints[1].forwards[0].0.to_string(), "source");
+        assert_eq!(callback.endpoints[1].forwards[0].1.to_string(), "input");
+    }
 
     #[test]
     fn rejects_unsupported_endpoints_and_duplicate_attributes() {
         for source in [
             "impl Callback { fn run(&mut self, input: Unsupported<u64>) {} }",
-            "impl Callback { fn run(&mut self, #[capacity(1)] #[capacity(2)] input: Input<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 1, capacity = 2)] input: Input<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(channel = \"a\")] #[cfw(capacity = 1)] input: Input<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(unknown = 1)] input: Input<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(forwards(source = input), forwards(source = input))] input: Input<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Input<u64, u32>) {} }",
-            "impl Callback { fn run(&mut self, #[trigger(false)] output: Output<u64>) {} }",
-            "impl Callback { fn run(&mut self, #[keep_across_runs(false)] context: &Context) {} }",
-            "impl Callback { fn run(&self, input: Input<u64>, #[forwards(source = input)] output: Output<u64>) {} }",
-            "impl Callback { fn run(&self, input: Input<u64,Forwardable>, #[forwards(source = missing)] output: Output<u64>) {} }",
-            "impl Callback { fn run(&self, input: Input<u64,Forwardable>, #[forwards(source = input)] output: Output<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(trigger = false)] output: Output<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(keep_across_runs = false)] context: &Context) {} }",
+            "impl Callback { fn run(&self, input: Input<u64>, #[cfw(forwards(source = input))] output: Output<u64>) {} }",
+            "impl Callback { fn run(&self, input: Input<u64,Forwardable>, #[cfw(forwards(source = missing))] output: Output<u64>) {} }",
+            "impl Callback { fn run(&self, input: Input<u64,Forwardable>, #[cfw(forwards(source = input))] output: Output<u64>) {} }",
             "impl Callback { fn run(&mut self, input: InputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, output: OutputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Iox2SpanInput<u64>) {} }",

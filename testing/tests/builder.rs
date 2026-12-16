@@ -20,7 +20,7 @@ fn at(n: i64) -> FrameworkTime {
 struct Double;
 #[callback]
 impl Double {
-    fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
+    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input * 2).send();
     }
 }
@@ -64,9 +64,7 @@ struct ScheduledBatch;
 impl ScheduledBatch {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(4)]
-        mut input: InputSpan<u64>,
+        #[cfw(capacity = 4, trigger = true)] mut input: InputSpan<u64>,
         output: Output<Vec<u64>>,
     ) {
         output
@@ -138,7 +136,7 @@ fn scheduled_inputs_wait_for_their_deadline_and_respect_virtual_pool_capacity() 
 
 #[callback]
 impl Narrow {
-    fn run(&self, #[trigger(true)] input: RequiredInput<u32>) {
+    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<u32>) {
         let _ = input;
     }
 }
@@ -281,15 +279,13 @@ type BorrowedSourcePtr<'a> =
 impl BorrowingForward {
     fn run<'graph_storage>(
         &self,
-        #[trigger(true)] mut input: callback::Input<
+        #[cfw(trigger = true)] mut input: callback::Input<
             '_,
             'graph_storage,
             BorrowedSource,
             callback::Forwardable,
         >,
-        #[forwards(source = input)]
-        #[capacity(1)]
-        output: OutputSpan<
+        #[cfw(capacity = 1, forwards(source = input))] output: OutputSpan<
             '_,
             'graph_storage,
             callback::Forwarded<bool, BorrowedSourcePtr<'graph_storage>>,
@@ -308,10 +304,7 @@ struct RetainForwarded(Arc<AtomicUsize>);
 impl RetainForwarded {
     fn run<'graph_storage>(
         &self,
-        #[capacity(32)]
-        #[keep_across_runs(true)]
-        #[trigger(true)]
-        input: InputSpan<
+        #[cfw(capacity = 32, trigger = true, keep_across_runs = true)] input: InputSpan<
             '_,
             'graph_storage,
             callback::Forwarded<bool, BorrowedSourcePtr<'graph_storage>>,
@@ -356,10 +349,8 @@ fn borrowed_callbacks_budget_nonclone_sources_and_destroy_retained_values() {
 impl Batch {
     fn run(
         &self,
-        #[trigger(true)]
-        #[capacity(32)]
-        mut input: InputSpan<u64>,
-        #[capacity(32)] output: OutputSpan<u64>,
+        #[cfw(capacity = 32, trigger = true)] mut input: InputSpan<u64>,
+        #[cfw(capacity = 32)] output: OutputSpan<u64>,
     ) {
         for m in input.drain() {
             output.take_entry(m.message).unwrap().send();
@@ -399,9 +390,7 @@ struct Bridge;
 impl Bridge {
     fn run(
         &self,
-        #[trigger(true)]
-        #[channel("output")]
-        input: RequiredInput<u64>,
+        #[cfw(channel = "output", trigger = true)] input: RequiredInput<u64>,
         result: Output<u64>,
     ) {
         result.write(*input + 1).send();
@@ -445,9 +434,7 @@ struct NonClone;
 impl NonClone {
     fn run(
         &self,
-        #[trigger(true)]
-        #[keep_across_runs(false)]
-        input: RequiredInput<Counted>,
+        #[cfw(trigger = true, keep_across_runs = false)] input: RequiredInput<Counted>,
         output: Output<Counted>,
     ) {
         output
@@ -680,7 +667,7 @@ fn explicit_fixed_dynamic_durations_pools_and_completion_deadlines() {
 struct Fails;
 #[callback]
 impl Fails {
-    fn run(&self, #[trigger(true)] input: RequiredInput<u64>, output: Output<u64>) {
+    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<u64>, output: Output<u64>) {
         output.write(*input).send();
         panic!("callback failed");
     }

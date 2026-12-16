@@ -10,11 +10,9 @@ struct Scale;
 impl Scale {
     fn run(
         &self,
-        #[trigger(true)]
-        #[channel("sensor")]
-        input: RequiredInput<u64>,
-        #[trigger(false)] gain: RequiredInput<u64>,
-        #[channel("results")] output: Output<u64>,
+        #[cfw(channel = "sensor", trigger = true)] input: RequiredInput<u64>,
+        #[cfw(trigger = false)] gain: RequiredInput<u64>,
+        #[cfw(channel = "results")] output: Output<u64>,
     ) {
         output.write(*input * *gain).send();
     }
@@ -68,9 +66,7 @@ struct Lazy;
 impl Lazy {
     fn run(
         &self,
-        #[trigger(true)]
-        #[channel(unused_default())]
-        input: RequiredInput<u64>,
+        #[cfw(channel = unused_default(), trigger = true)] input: RequiredInput<u64>,
         output: Output<u64>,
     ) {
         output.write(*input).send();
@@ -182,7 +178,7 @@ fn incompatible_channel_types_are_rejected_before_allocation() {
     struct Text;
     #[callback]
     impl Text {
-        fn run(&self, #[trigger(true)] input: RequiredInput<String>) {
+        fn run(&self, #[cfw(trigger = true)] input: RequiredInput<String>) {
             let _ = input;
         }
     }
