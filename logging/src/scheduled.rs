@@ -9,8 +9,6 @@
 //! Logger callbacks run in an ordinary pool with zero simulated occupancy.
 //! Periodic mode keeps a timer active until execution stops; it does not imply EOF.
 use crate::{BoxedLogError, Capture, LogFileWriter, LogSession, LogStatus, SharedLogFileWriter};
-#[cfg(feature = "iceoryx2")]
-use callback::InputEndpoint;
 use callback::{
     Callback, ChannelBindings, ChannelPlan, Context, LoanError, Subscriber, SubscriberKey,
     SubscriberPolicy,
@@ -87,69 +85,64 @@ impl FlushEventPlan {
     ) -> Result<Vec<FlushTrigger<'a>>, callback::EndpointError> {
         self.keys
             .into_iter()
-            .map(|key| Ok(FlushTrigger::Native(bindings.take_subscriber(&key)?)))
+            .map(|key| Ok(FlushTrigger::native(bindings.take_subscriber(&key)?)))
             .collect()
     }
 }
 
-pub enum FlushTrigger<'a> {
-    Native(Subscriber<'a, ()>),
-    #[cfg(feature = "iceoryx2")]
-    Ipc(callback::iox2::Iox2EventSubscriber<'a>),
+pub struct FlushTrigger<'a>(pub(crate) Box<dyn FlushBackend + 'a>);
+
+pub(crate) trait FlushBackend: Send {
+    fn channel(&self) -> &str;
+    fn pending(&self) -> bool;
+    fn ready(&self) -> bool;
+    fn update(&self);
+    fn clear(&self);
+    fn set_waker(&mut self, wake: callback::wake::WakeHandle);
 }
-impl<'a> FlushTrigger<'a> {
-    pub fn native(subscriber: Subscriber<'a, ()>) -> Self {
-        Self::Native(subscriber)
-    }
-    #[cfg(feature = "iceoryx2")]
-    pub fn ipc(subscriber: callback::iox2::Iox2EventSubscriber<'a>) -> Self {
-        Self::Ipc(subscriber)
-    }
+
+impl FlushBackend for Subscriber<'_, ()> {
     fn channel(&self) -> &str {
-        match self {
-            Self::Native(subscriber) => subscriber.channel_name(),
-            #[cfg(feature = "iceoryx2")]
-            Self::Ipc(subscriber) => subscriber.channel_name(),
-        }
+        self.channel_name()
     }
     fn pending(&self) -> bool {
-        match self {
-            Self::Native(subscriber) => subscriber.has_pending(),
-            #[cfg(feature = "iceoryx2")]
-            Self::Ipc(subscriber) => subscriber.has_pending(),
-        }
+        self.has_pending()
     }
     fn ready(&self) -> bool {
-        match self {
-            Self::Native(subscriber) => !subscriber.is_empty(),
-            #[cfg(feature = "iceoryx2")]
-            Self::Ipc(subscriber) => {
-                let mut ready = false;
-                subscriber.visit_records(|record| ready |= record.count != 0);
-                ready
-            }
-        }
+        !self.is_empty()
     }
     fn update(&self) {
-        match self {
-            Self::Native(subscriber) => subscriber.update(),
-            #[cfg(feature = "iceoryx2")]
-            Self::Ipc(subscriber) => subscriber.update(),
-        }
+        Subscriber::update(self);
     }
     fn clear(&self) {
-        match self {
-            Self::Native(subscriber) => subscriber.clear(),
-            #[cfg(feature = "iceoryx2")]
-            Self::Ipc(subscriber) => subscriber.clear(),
-        }
+        Subscriber::clear(self);
     }
     fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
-        match self {
-            Self::Native(subscriber) => subscriber.set_waker(wake),
-            #[cfg(feature = "iceoryx2")]
-            Self::Ipc(subscriber) => subscriber.set_waker(wake),
-        }
+        Subscriber::set_waker(self, wake);
+    }
+}
+
+impl<'a> FlushTrigger<'a> {
+    pub fn native(subscriber: Subscriber<'a, ()>) -> Self {
+        Self(Box::new(subscriber))
+    }
+    fn channel(&self) -> &str {
+        self.0.channel()
+    }
+    fn pending(&self) -> bool {
+        self.0.pending()
+    }
+    fn ready(&self) -> bool {
+        self.0.ready()
+    }
+    fn update(&self) {
+        self.0.update();
+    }
+    fn clear(&self) {
+        self.0.clear();
+    }
+    fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
+        self.0.set_waker(wake);
     }
 }
 

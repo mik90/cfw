@@ -46,21 +46,13 @@ pub fn observe_native<'a, T: Loggable + Send + Sync + 'a>(
     publisher.observe(move |message| forward(sink.as_mut(), message));
 }
 
-/// Observe one IPC publisher, serializing each output into `sink`.
-#[cfg(feature = "iceoryx2")]
-pub fn observe_ipc<T>(
-    publisher: &mut callback::iox2::Iox2Publisher<T>,
-    mut sink: Box<dyn OutputSink>,
-) where
-    T: Loggable + std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
-{
-    publisher.observe(move |message| forward(sink.as_mut(), message));
-}
-
-fn forward<T: Loggable>(sink: &mut dyn OutputSink, message: &Message<T>) {
+pub(crate) fn forward<T: Loggable>(sink: &mut dyn OutputSink, message: &Message<T>) {
     let mut payload = Vec::new();
     match message.message.serialize(&mut payload) {
         Ok(()) => sink.captured(message.header, payload),
         Err(error) => sink.failed(error),
     }
 }
+
+#[cfg(feature = "iceoryx2")]
+pub use crate::iox2::capture::observe_ipc;

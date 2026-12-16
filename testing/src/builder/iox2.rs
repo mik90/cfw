@@ -1,7 +1,26 @@
 use super::*;
 use callback::iox2::{EventRecord, Iox2Publisher, Iox2SpanInput, Iox2Subscriber};
 use iceoryx2::prelude::{EventId, ZeroCopySend};
-use std::fmt::Debug;
+use std::{collections::BTreeMap, fmt::Debug};
+
+#[derive(Default)]
+pub(super) struct BuilderState {
+    runtime: Option<Arc<callback::iox2::Iox2Runtime>>,
+    ipc_limits: BTreeMap<String, callback::iox2::Iox2ChannelConfig>,
+}
+
+impl BuilderState {
+    pub(super) fn configure_plan(self, plan: GraphPlan) -> GraphPlan {
+        let mut plan = self
+            .runtime
+            .map(GraphPlan::with_iox2_runtime)
+            .unwrap_or(plan);
+        for (channel, limits) in self.ipc_limits {
+            plan.set_ipc_service_limits(channel, limits);
+        }
+        plan
+    }
+}
 pub const DEFAULT_IPC_TEST_SUBSCRIBER_CAPACITY: usize = 1024;
 
 pub struct TestNotifier {
@@ -134,11 +153,11 @@ impl UnitTestExecutorBuilder {
         channel: impl Into<String>,
         limits: callback::iox2::Iox2ChannelConfig,
     ) -> &mut Self {
-        self.ipc_limits.insert(channel.into(), limits);
+        self.iox2.ipc_limits.insert(channel.into(), limits);
         self
     }
     pub fn with_iox2_runtime(mut self, runtime: Arc<callback::iox2::Iox2Runtime>) -> Self {
-        self.runtime = Some(runtime);
+        self.iox2.runtime = Some(runtime);
         self
     }
     pub fn add_iox2_test_publisher<T: Debug + ZeroCopySend + Send + Sync + 'static>(

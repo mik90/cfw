@@ -75,3 +75,38 @@ where
         plan.register_replay_iox2::<T>(channel)
     }
 }
+
+impl<'a> ReplaySource<'a> {
+    /// Publish silently; replay drivers inject counted events separately.
+    pub fn iox2<T>(publisher: callback::iox2::Iox2Publisher<T>) -> Self
+    where
+        T: std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
+        for<'ctx> T: Loggable<Context<'ctx> = ()>,
+    {
+        Self {
+            channel: publisher.channel_name().into(),
+            payload_type: std::any::type_name::<T>(),
+            inject: Box::new(move |header, bytes| {
+                publisher
+                    .publish_with_header(header, T::deserialize(bytes)?)
+                    .map_err(|e| format!("iox2 replay publication failed: {e:?}").into())
+            }),
+        }
+    }
+
+    pub fn iox2_input<T>(mut input: callback::iox2::Iox2ReplayInput<T>) -> Self
+    where
+        T: Send + 'static,
+        for<'ctx> T: Loggable<Context<'ctx> = ()>,
+    {
+        Self {
+            channel: input.channel_name().into(),
+            payload_type: std::any::type_name::<T>(),
+            inject: Box::new(move |header, bytes| {
+                input
+                    .inject(header, T::deserialize(bytes)?)
+                    .map_err(|e| format!("iox2 replay input failed: {e:?}").into())
+            }),
+        }
+    }
+}

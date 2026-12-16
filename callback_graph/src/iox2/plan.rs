@@ -1,8 +1,9 @@
 //! iceoryx2 channel planning, storage, and endpoint bindings.
 use crate::{
-    BuildError, GraphBindings, GraphPlan, endpoints,
+    BuildError, BuiltGraph, GraphBindings, GraphPlan, endpoints,
     plan::{Binding, Channel, Plan, Stored},
     topology,
+    transport::{ChannelKind, ChannelTransport},
 };
 use callback::{ChannelName, iox2::*};
 use iceoryx2::prelude::ZeroCopySend;
@@ -12,6 +13,49 @@ use std::{
     fmt::Debug,
     sync::Arc,
 };
+
+#[derive(Default)]
+pub(crate) struct PlanState {
+    pub(crate) events: BTreeMap<ChannelName, EventChannelPlan>,
+    pub(crate) runtime: Option<Arc<Iox2Runtime>>,
+    pub(crate) ipc_limits: BTreeMap<ChannelName, Iox2ChannelConfig>,
+}
+
+impl PlanState {
+    pub(crate) fn allocate(
+        self,
+        names: &mut callback::ChannelNameInterner,
+    ) -> Result<StorageState, BuildError> {
+        let events = self
+            .events
+            .into_iter()
+            .map(|(name, event)| {
+                names.intern(&name);
+                Ok((name, Box::new(event.plan).allocate()?))
+            })
+            .collect::<Result<_, BuildError>>()?;
+        Ok(StorageState { events })
+    }
+}
+
+pub(crate) struct StorageState {
+    pub(crate) events: BTreeMap<ChannelName, Box<dyn Stored>>,
+}
+
+impl StorageState {
+    pub(crate) fn bind(&self) -> Result<BindingsState<'_>, BuildError> {
+        let events = self
+            .events
+            .iter()
+            .map(|(name, storage)| Ok((name.clone(), storage.bind()?)))
+            .collect::<Result<_, BuildError>>()?;
+        Ok(BindingsState { events })
+    }
+}
+
+pub(crate) struct BindingsState<'a> {
+    pub(crate) events: BTreeMap<ChannelName, Box<dyn Binding<'a> + 'a>>,
+}
 
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Plan for Iox2ChannelPlan<T> {
     fn forwarding_slots(&self) -> Result<usize, BuildError> {
@@ -41,9 +85,6 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Plan for Iox2ChannelPlan<T
     }
     fn any_mut(&mut self) -> &mut dyn Any {
         self
-    }
-    fn is_iox2(&self) -> bool {
-        true
     }
     fn allocate(self: Box<Self>) -> Result<Box<dyn Stored>, BuildError> {
         Ok(Box::new(Iox2ChannelPlan::allocate(*self)?))
@@ -98,7 +139,7 @@ impl GraphPlan {
         channel: impl Into<ChannelName>,
         limits: Iox2ChannelConfig,
     ) {
-        self.ipc_limits.insert(channel.into(), limits);
+        self.iox2.ipc_limits.insert(channel.into(), limits);
     }
     pub fn ipc_service_limits(
         &self,
@@ -109,7 +150,7 @@ impl GraphPlan {
                 requirements.insert(name.clone(), config);
             }
         }
-        for (name, event) in &self.events {
+        for (name, event) in &self.iox2.events {
             let events = event.plan.required_config()?;
             match requirements.entry(name.clone()) {
                 Entry::Vacant(entry) => {
@@ -120,7 +161,7 @@ impl GraphPlan {
                 }
             }
         }
-        for name in self.ipc_limits.keys() {
+        for name in self.iox2.ipc_limits.keys() {
             if !requirements.contains_key(name) {
                 return Err(BuildError(format!(
                     "IPC limits configured for unknown/non-IPC channel '{name}'"
@@ -130,7 +171,7 @@ impl GraphPlan {
 
         let mut resolved = BTreeMap::new();
         for (name, required) in requirements {
-            let limits = match self.ipc_limits.get(&name) {
+            let limits = match self.iox2.ipc_limits.get(&name) {
                 Some(explicit) => explicit.clone(),
                 None => {
                     let mut limits = Iox2ChannelConfig::default();
@@ -152,14 +193,14 @@ impl GraphPlan {
     }
     pub fn with_iox2_runtime(runtime: Arc<Iox2Runtime>) -> Self {
         let mut plan = Self::default();
-        plan.runtime = Some(runtime);
+        plan.iox2.runtime = Some(runtime);
         plan
     }
     fn runtime(&mut self) -> Result<Arc<Iox2Runtime>, BuildError> {
-        if self.runtime.is_none() {
-            self.runtime = Some(Iox2Runtime::new()?);
+        if self.iox2.runtime.is_none() {
+            self.iox2.runtime = Some(Iox2Runtime::new()?);
         }
-        Ok(self.runtime.as_ref().unwrap().clone())
+        Ok(self.iox2.runtime.as_ref().unwrap().clone())
     }
     pub fn iox2<T: Debug + ZeroCopySend + Send + Sync + 'static>(
         &mut self,
@@ -180,11 +221,14 @@ impl GraphPlan {
             .as_ref()
             .map(|callback| callback.as_str())
             .unwrap_or("direct declaration");
-        channel.plan.any_mut().downcast_mut().ok_or_else(|| {
+        let plan = channel.plan.any_mut().downcast_mut().ok_or_else(|| {
             BuildError(format!(
                 "channel '{name}': incompatible payload type or transport (first declared by '{origin}' as {existing}, requested IPC {})", std::any::type_name::<T>()
             ))
-        })
+        })?;
+        self.transports
+            .insert(name.into(), ChannelKind::Data, ChannelTransport::Iox2PubSub);
+        Ok(plan)
     }
     pub fn ipc_publisher<T: Debug + ZeroCopySend + Send + Sync + 'static>(
         &mut self,
@@ -229,13 +273,16 @@ impl GraphPlan {
         Ok(key)
     }
     fn event_plan(&mut self, name: &str) -> Result<&mut EventChannelPlan, BuildError> {
-        if self.channels.get(name).is_some_and(|c| !c.plan.is_iox2()) {
+        if self.transports.is_native(name) {
             return Err(BuildError(format!(
                 "channel '{name}': mixes native and IPC transports"
             )));
         }
         let runtime = self.runtime()?;
+        self.transports
+            .insert(name.into(), ChannelKind::Event, ChannelTransport::Iox2Event);
         Ok(self
+            .iox2
             .events
             .entry(name.into())
             .or_insert_with(|| EventChannelPlan::new(name, &runtime)))
@@ -321,6 +368,7 @@ impl GraphPlan {
 
     pub fn require_event(&self, name: &str) -> Result<(), BuildError> {
         if self
+            .iox2
             .events
             .get(name)
             .is_some_and(|event| event.endpoints > 0)
@@ -367,7 +415,7 @@ impl<'a> GraphBindings<'a> {
     /// callbacks consuming its notifications.
     pub fn take_event_sources(&self) -> Result<Vec<Iox2EventSource<'a>>, BuildError> {
         let mut sources = Vec::new();
-        for name in self.iox2_events.keys() {
+        for name in self.iox2.events.keys() {
             let mirror = callback::iox2::event_mirror_channel(name.as_str());
             if self.channels.contains_key(&mirror) {
                 sources.push(self.events(name.as_str())?.take_source(name.clone())?);
@@ -376,9 +424,30 @@ impl<'a> GraphBindings<'a> {
         Ok(sources)
     }
 
+    /// Select delivery for one IPC output before its endpoint is taken by a callback.
+    pub fn set_ipc_output_delivery(
+        &self,
+        channel: &str,
+        index: usize,
+        notifier: bool,
+        delivery: callback::iox2::OutputDelivery,
+    ) -> Result<(), BuildError> {
+        let binding = if notifier {
+            self.iox2
+                .events
+                .get(channel)
+                .or_else(|| self.channels.get(channel))
+        } else {
+            self.channels.get(channel)
+        }
+        .ok_or_else(|| BuildError(format!("unknown channel '{channel}'")))?;
+        binding.set_output_delivery(index, notifier, delivery)
+    }
+
     pub fn events(&self, name: &str) -> Result<Iox2EventBindings<'_, 'a>, BuildError> {
         let service = self
-            .iox2_events
+            .iox2
+            .events
             .get(name)
             .and_then(|b| b.iox2_any())
             .and_then(|a| a.downcast_ref::<Iox2Bindings<()>>())
@@ -390,5 +459,87 @@ impl<'a> GraphBindings<'a> {
             None
         };
         Ok(Iox2EventBindings::new(service, mirror))
+    }
+}
+
+impl GraphPlan {
+    pub fn ipc_input_key<T: Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static>(
+        &mut self,
+        callback: &str,
+        ordinal: usize,
+    ) -> Result<Iox2SubscriberKey<T>, BuildError> {
+        let endpoint = self.endpoint(callback, ordinal, false)?;
+        if endpoint.transport != callback::Transport::Iox2Data {
+            return Err(BuildError("expected IPC data input".into()));
+        }
+        Ok(self
+            .iox2::<T>(&endpoint.channel)?
+            .subscriber_key(endpoint.index))
+    }
+
+    pub fn ipc_output_key<T: Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static>(
+        &mut self,
+        callback: &str,
+        ordinal: usize,
+    ) -> Result<Iox2PublisherKey<T>, BuildError> {
+        let endpoint = self.endpoint(callback, ordinal, true)?;
+        if endpoint.transport != callback::Transport::Iox2Data {
+            return Err(BuildError("expected IPC data output".into()));
+        }
+        Ok(self
+            .iox2::<T>(&endpoint.channel)?
+            .publisher_key(endpoint.index))
+    }
+
+    pub(crate) fn prepare_iox2(&mut self) -> Result<(), BuildError> {
+        let limits = self.ipc_service_limits()?;
+        for (name, config) in limits {
+            if let Some(channel) = self.channels.get_mut(name.as_str()) {
+                channel.plan.set_iox2_config(config.clone());
+            }
+            if let Some(event) = self.iox2.events.get_mut(name.as_str()) {
+                event.plan.set_config(config);
+                event.plan.validate()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<'graph_storage> BuiltGraph<'graph_storage> {
+    /// Attach event listeners and mirror sinks to a graph built without storage.
+    pub fn with_sources(
+        mut self,
+        sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    ) -> Self {
+        self.sources = sources;
+        self
+    }
+}
+
+pub(crate) fn attach_event_sources<'a>(
+    bindings: &GraphBindings<'a>,
+    graph: BuiltGraph<'a>,
+) -> Result<BuiltGraph<'a>, BuildError> {
+    let mut sources = Vec::new();
+    for name in bindings.iox2.events.keys() {
+        let mirror = callback::iox2::event_mirror_channel(name.as_str());
+        if bindings.channels.contains_key(&mirror) {
+            sources.push(bindings.events(name.as_str())?.take_source(name.clone())?);
+        }
+    }
+    Ok(graph.with_sources(sources))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+    fn native_and_ipc_channels_cannot_claim_the_same_name() {
+        let mut plan = GraphPlan::default();
+        plan.native::<u64>("shared").unwrap();
+        assert!(plan.iox2::<u64>("shared").is_err());
     }
 }

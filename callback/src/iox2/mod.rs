@@ -5,9 +5,11 @@ mod impls;
 mod publisher;
 mod runtime;
 mod subscriber;
+mod types;
 
 pub use channel::*;
 pub use events::*;
 pub use publisher::*;
 pub use runtime::*;
 pub use subscriber::*;
+pub use types::{Iox2ChannelConfig, OutputDelivery};

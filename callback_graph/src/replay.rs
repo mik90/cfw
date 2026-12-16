@@ -8,9 +8,9 @@ type Inject<'a> = Box<dyn FnMut(MessageHeader, &[u8]) -> Result<(), ReplayError>
 
 /// A decoded publication capability retaining its graph-storage lifetime.
 pub struct ReplaySource<'a> {
-    channel: callback::ChannelName,
-    payload_type: &'static str,
-    inject: Inject<'a>,
+    pub(crate) channel: callback::ChannelName,
+    pub(crate) payload_type: &'static str,
+    pub(crate) inject: Inject<'a>,
 }
 impl<'a> ReplaySource<'a> {
     pub fn native<T>(mut publisher: Publisher<'a, T>) -> Self
@@ -45,39 +45,6 @@ impl<'a> ReplaySource<'a> {
                 publisher
                     .publish_with_header(header, decode(bytes)?)
                     .map_err(|e| format!("replay publication failed: {e:?}").into())
-            }),
-        }
-    }
-    /// Publish silently; replay drivers inject counted events separately.
-    #[cfg(feature = "iceoryx2")]
-    pub fn iox2<T>(publisher: callback::iox2::Iox2Publisher<T>) -> Self
-    where
-        T: std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
-        for<'ctx> T: Loggable<Context<'ctx> = ()>,
-    {
-        Self {
-            channel: publisher.channel_name().into(),
-            payload_type: std::any::type_name::<T>(),
-            inject: Box::new(move |header, bytes| {
-                publisher
-                    .publish_with_header(header, T::deserialize(bytes)?)
-                    .map_err(|e| format!("iox2 replay publication failed: {e:?}").into())
-            }),
-        }
-    }
-    #[cfg(feature = "iceoryx2")]
-    pub fn iox2_input<T>(mut input: callback::iox2::Iox2ReplayInput<T>) -> Self
-    where
-        T: Send + 'static,
-        for<'ctx> T: Loggable<Context<'ctx> = ()>,
-    {
-        Self {
-            channel: input.channel_name().into(),
-            payload_type: std::any::type_name::<T>(),
-            inject: Box::new(move |header, bytes| {
-                input
-                    .inject(header, T::deserialize(bytes)?)
-                    .map_err(|e| format!("iox2 replay input failed: {e:?}").into())
             }),
         }
     }
@@ -238,7 +205,6 @@ pub trait MaybeDecode {
     fn register_native(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
         Ok(())
     }
-    #[cfg(feature = "iceoryx2")]
     fn register_iox2(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
         Ok(())
     }

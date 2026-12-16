@@ -1,9 +1,7 @@
 //! iceoryx2 data subscribers, input views, and replay injection.
+use super::publisher::Iox2LoanError;
 use super::runtime::Iox2Runtime;
-use crate::{
-    LoanError,
-    message::{Message, MessageHeader},
-};
+use crate::message::{Message, MessageHeader};
 use iceoryx2::{
     port::subscriber::Subscriber as DataSubscriber, prelude::*, sample::Sample,
     service::ipc_threadsafe,
@@ -55,10 +53,10 @@ impl<T> Iox2ReplayInput<T> {
     pub fn channel_name(&self) -> &str {
         &self.channel
     }
-    pub fn inject(&mut self, header: MessageHeader, value: T) -> Result<(), LoanError> {
+    pub fn inject(&mut self, header: MessageHeader, value: T) -> Result<(), Iox2LoanError> {
         let mut queue = self.queue.lock().unwrap();
         if queue.len() >= self.capacity {
-            return Err(LoanError::LoanCapacityReached);
+            return Err(Iox2LoanError::LoanCapacityReached);
         }
         queue.push_back(Box::new(Message {
             header,

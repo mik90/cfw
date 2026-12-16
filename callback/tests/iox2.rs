@@ -1,11 +1,11 @@
 #![cfg(feature = "iceoryx2")]
 use callback::InputEndpoint;
+use callback::StorageError;
 use callback::iox2::{
-    Iox2ChannelConfig, Iox2ChannelPlan, Iox2Notification, Iox2NotifyOutput, Iox2OptionalInput,
-    Iox2Runtime, Iox2SpanInput,
+    Iox2ChannelConfig, Iox2ChannelPlan, Iox2LoanError, Iox2Notification, Iox2NotifyOutput,
+    Iox2OptionalInput, Iox2Runtime, Iox2SpanInput,
 };
 use callback::time::FrameworkTime;
-use callback::{LoanError, StorageError};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn name() -> String {
@@ -62,7 +62,7 @@ fn unsent_and_cancelled_loans_release_capacity_and_success_stamps_headers() {
     publisher.loan(2).unwrap().send();
     assert!(matches!(
         publisher.loan(3),
-        Err(LoanError::LoanCapacityReached)
+        Err(Iox2LoanError::LoanCapacityReached)
     ));
     publisher.discard_pending();
     let stamp = FrameworkTime::from_nanos(77);
@@ -181,7 +181,7 @@ fn data_notification_policy_preserves_deferred_commit_and_silent_explicit_signal
             .unwrap();
         let mut local = bindings.take_publisher(&local_key).unwrap();
         assert_eq!(
-            bindings.set_output_delivery(1, false, callback::iox2::OutputDelivery::Transport),
+            bindings.set_output_delivery(1, false, callback::iox2::OutputDelivery::Iox2),
             Err(callback::EndpointError::AlreadyTaken)
         );
         let mut publisher = bindings.take_publisher(&pub_key).unwrap();

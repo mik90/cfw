@@ -15,13 +15,6 @@ pub enum LoanError {
     ArenaExhausted,
     /// `Publisher::publish_with_header` requires an empty pending batch.
     PendingBatchNotEmpty,
-    /// Immediate IPC publication requires transport delivery.
-    #[cfg(feature = "iceoryx2")]
-    Iox2CannotSendToNative,
-    #[cfg(feature = "iceoryx2")]
-    Iox2Loan(iceoryx2::port::LoanError),
-    #[cfg(feature = "iceoryx2")]
-    Iox2Send(iceoryx2::port::SendError),
 }
 
 #[cfg(feature = "serde")]
@@ -31,12 +24,6 @@ impl serde::Serialize for LoanError {
             Self::LoanCapacityReached => "LoanCapacityReached",
             Self::ArenaExhausted => "ArenaExhausted",
             Self::PendingBatchNotEmpty => "PendingBatchNotEmpty",
-            #[cfg(feature = "iceoryx2")]
-            Self::Iox2CannotSendToNative => "Iox2CannotSendToNative",
-            #[cfg(feature = "iceoryx2")]
-            Self::Iox2Loan(_) => "Iox2Loan",
-            #[cfg(feature = "iceoryx2")]
-            Self::Iox2Send(_) => "Iox2Send",
         };
         serializer.serialize_str(name)
     }
@@ -55,24 +42,6 @@ impl<'de> serde::Deserialize<'de> for LoanError {
                 "Transport(\"header injection requires an empty pending batch\")" => {
                     Ok(LoanError::PendingBatchNotEmpty)
                 }
-                #[cfg(feature = "iceoryx2")]
-                "Iox2CannotSendToNative" | "LocalPublicationRequiresTransportDelivery" => {
-                    Ok(LoanError::Iox2CannotSendToNative)
-                }
-                #[cfg(feature = "iceoryx2")]
-                "Transport(\"immediate IPC publication requires transport delivery\")" => {
-                    Ok(LoanError::Iox2CannotSendToNative)
-                }
-                // The underlying iox2 detail is not persisted, so only the
-                // category survives a round trip.
-                #[cfg(feature = "iceoryx2")]
-                "Iox2Loan" => Ok(LoanError::Iox2Loan(
-                    iceoryx2::port::LoanError::InternalFailure,
-                )),
-                #[cfg(feature = "iceoryx2")]
-                "Iox2Send" => Ok(LoanError::Iox2Send(
-                    iceoryx2::port::SendError::InternalError,
-                )),
                 other => Err(E::custom(format!("unknown loan error '{other}'"))),
             }
         }
@@ -142,13 +111,11 @@ mod serde_tests {
 
     #[test]
     fn loan_error_round_trips() {
-        let mut errors = vec![
+        let errors = vec![
             LoanError::LoanCapacityReached,
             LoanError::ArenaExhausted,
             LoanError::PendingBatchNotEmpty,
         ];
-        #[cfg(feature = "iceoryx2")]
-        errors.push(LoanError::Iox2CannotSendToNative);
         for error in errors {
             let json = serde_json::to_string(&error).unwrap();
             assert_eq!(serde_json::from_str::<LoanError>(&json).unwrap(), error);

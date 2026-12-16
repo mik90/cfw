@@ -1,7 +1,6 @@
 use crate::time::FrameworkTime;
 #[cfg(feature = "iceoryx2")]
 use iceoryx2::prelude::ZeroCopySend;
-
 /// Metadata attached to every message as it passes through the pub/sub system.
 /// Set by the executor at flush time — the executor is the sole source of time.
 /// Within a channel, publications are keyed by timestamp, publisher index and

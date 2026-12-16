@@ -28,12 +28,10 @@ pub(crate) struct Scheduler {
     active: AtomicUsize,
     completed: AtomicUsize,
     timers_enabled: Mutex<bool>,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) poll_requested: AtomicUsize,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) poll_completed: AtomicUsize,
     /// Wakes the shared readiness waitset for poll requests and shutdown.
     pub(crate) external_stop: std::sync::OnceLock<WakeHandle>,
+    #[cfg(feature = "iceoryx2")]
+    pub(crate) iox2: crate::iox2::SchedulerState,
     /// Extra shutdown wakeups registered by foreign input sources.
     stop_wakers: Mutex<Vec<WakeHandle>>,
     pub pools: Vec<PoolState>,
@@ -67,11 +65,9 @@ impl Scheduler {
             active: AtomicUsize::new(0),
             completed: AtomicUsize::new(0),
             timers_enabled: Mutex::new(true),
-            #[cfg(feature = "iceoryx2")]
-            poll_requested: AtomicUsize::new(0),
-            #[cfg(feature = "iceoryx2")]
-            poll_completed: AtomicUsize::new(0),
             external_stop: std::sync::OnceLock::new(),
+            #[cfg(feature = "iceoryx2")]
+            iox2: Default::default(),
             stop_wakers: Mutex::new(Vec::new()),
             pools,
             nodes: schedules
@@ -192,16 +188,6 @@ impl Scheduler {
             wake.wake();
         } else {
             wakers.push(wake);
-        }
-    }
-
-    /// Install the wake used to interrupt the shared readiness waitset.
-    /// Can be set at most once.
-    #[cfg(feature = "iceoryx2")]
-    pub fn set_external_stop(&self, wake: WakeHandle) {
-        assert!(self.external_stop.set(wake).is_ok());
-        if self.is_stopped() {
-            self.external_stop.get().unwrap().wake();
         }
     }
 

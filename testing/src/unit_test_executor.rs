@@ -62,6 +62,8 @@ mod iox2;
 #[cfg(feature = "iceoryx2")]
 pub use iox2::{Iox2TestNotifier, Iox2TestPublisher, Iox2TestSubscriber};
 
+pub(crate) type PendingEvents = Arc<Mutex<Vec<(String, usize, u64)>>>;
+
 /// Deterministic callback testing over externally owned graph storage.
 /// Fixture endpoints must be reserved in channel plans before storage allocation.
 /// Fixtures and retained native messages can outlive this executor, but not storage.
@@ -72,8 +74,7 @@ pub struct UnitTestExecutor<'graph_storage> {
     pub(crate) captures: Vec<Box<dyn crate::builder::Capture + 'graph_storage>>,
     pub(crate) session: Option<crate::builder::SessionGuard>,
     failed: bool,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) events: iox2::PendingEvents,
+    pub(crate) events: PendingEvents,
 }
 
 impl<'graph_storage> UnitTestExecutor<'graph_storage> {
@@ -96,7 +97,6 @@ impl<'graph_storage> UnitTestExecutor<'graph_storage> {
             inputs: Vec::new(),
             captures: Vec::new(),
             session: None,
-            #[cfg(feature = "iceoryx2")]
             events: Default::default(),
         })
     }
@@ -154,8 +154,12 @@ impl<'graph_storage> UnitTestExecutor<'graph_storage> {
         }
         #[cfg(feature = "iceoryx2")]
         for (channel, id, count) in std::mem::take(&mut *self.events.lock().unwrap()) {
-            self.simulation
-                .schedule_event(self.current_time(), &channel, id, count)?;
+            self.simulation.schedule_event(
+                self.current_time(),
+                &channel,
+                iceoryx2::prelude::EventId::new(id),
+                count,
+            )?;
         }
         self.simulation.step()
     }

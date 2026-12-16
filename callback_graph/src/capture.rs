@@ -237,7 +237,6 @@ pub trait MaybeCapture {
     fn register_native(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
         Ok(())
     }
-    #[cfg(feature = "iceoryx2")]
     fn register_iox2(&self, _plan: &mut GraphPlan, _channel: &str) -> Result<(), BuildError> {
         Ok(())
     }

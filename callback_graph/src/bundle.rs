@@ -96,8 +96,7 @@ impl GraphPlan {
         &mut self,
         name: &str,
     ) -> Result<&mut ChannelPlan<Value<'static, M, S>>, BuildError> {
-        #[cfg(feature = "iceoryx2")]
-        if self.events.contains_key(name) {
+        if self.transports.is_event(name) {
             return Err(BuildError(format!(
                 "channel '{name}' mixes forwarding and IPC"
             )));
@@ -110,7 +109,7 @@ impl GraphPlan {
             publishers: 0,
             subscribers: 0,
         });
-        entry
+        let plan = entry
             .plan
             .any_mut()
             .downcast_mut::<BundlePlan<M, S>>()
@@ -120,7 +119,13 @@ impl GraphPlan {
                     "channel '{name}': incompatible forwarding bundle {}",
                     std::any::type_name::<S>()
                 ))
-            })
+            })?;
+        self.transports.insert(
+            name.into(),
+            crate::transport::ChannelKind::Data,
+            crate::transport::ChannelTransport::Native,
+        );
+        Ok(plan)
     }
     pub fn bundle_publisher<M: Send + Sync + 'static, S: ForwardedSources>(
         &mut self,

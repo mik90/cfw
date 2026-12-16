@@ -502,10 +502,10 @@ impl Endpoint {
             }
             EndpointKind::Required => quote!(::callback::RequiredInput::new(&__cfw_inputs.#name.0)),
             EndpointKind::Output | EndpointKind::Uninit => {
-                quote!(__cfw_outputs.#name.loan_uninit()?)
+                quote!(__cfw_outputs.#name.loan_uninit().expect("callback output loan failed"))
             }
             EndpointKind::OutputDefault => {
-                quote!(__cfw_outputs.#name.loan(::core::default::Default::default())?)
+                quote!(__cfw_outputs.#name.loan(::core::default::Default::default()).expect("callback output loan failed"))
             }
             EndpointKind::OutputSpan => quote!(__cfw_outputs.#name.span()),
             EndpointKind::IoxInput => {
@@ -516,7 +516,7 @@ impl Endpoint {
             }
             EndpointKind::IoxEvent => quote!(::callback::iox2::Iox2Event::new(&__cfw_inputs.#name)),
             EndpointKind::IoxOutput => {
-                quote!(::callback::iox2::Iox2Output::new_default(&mut __cfw_outputs.#name)?)
+                quote!(::callback::iox2::Iox2Output::new_default(&mut __cfw_outputs.#name).expect("callback output loan failed"))
             }
             EndpointKind::IoxNotifier => {
                 quote!(::callback::iox2::Iox2NotifyOutput::new(&mut __cfw_outputs.#name))

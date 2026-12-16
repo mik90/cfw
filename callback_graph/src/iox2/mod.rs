@@ -3,4 +3,4 @@ pub(crate) mod capture;
 mod plan;
 mod replay;
 
-pub(crate) use plan::EventChannelPlan;
+pub(crate) use plan::{BindingsState, PlanState, StorageState, attach_event_sources};

@@ -234,12 +234,12 @@ pub struct Iox2Notifier {
     pub(super) port: Notifier<ipc_threadsafe::Service>,
     pub(super) pending: bool,
     pub(super) event_id: usize,
-    pub(super) delivery: super::publisher::OutputDelivery,
+    pub(super) delivery: super::types::OutputDelivery,
     pub(super) _runtime: Arc<Iox2Runtime>,
 }
 
 impl Iox2Notifier {
-    pub fn delivery(&self) -> super::publisher::OutputDelivery {
+    pub fn delivery(&self) -> super::types::OutputDelivery {
         self.delivery
     }
 
@@ -259,8 +259,7 @@ impl Iox2Notifier {
     }
 
     pub fn flush(&mut self, _timestamp: crate::time::FrameworkTime) {
-        if core::mem::take(&mut self.pending)
-            && self.delivery == super::publisher::OutputDelivery::Transport
+        if core::mem::take(&mut self.pending) && self.delivery == super::types::OutputDelivery::Iox2
         {
             self.port.notify().expect("iceoryx2 notification failed");
         }

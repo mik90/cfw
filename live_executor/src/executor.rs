@@ -19,7 +19,7 @@ pub struct LiveExecutor<'graph_storage, T: TimeSource = WallClock> {
     metadata: GraphMetadata,
     scheduler: Arc<Scheduler>,
     #[cfg(feature = "iceoryx2")]
-    sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    iox2: crate::iox2::ExecutorState<'graph_storage>,
     foreign_sources: Vec<Box<dyn callback::ForeignInputSource + 'graph_storage>>,
     clock: T,
 }
@@ -57,8 +57,6 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
                 reason: error.to_string(),
             })?;
         let parts = graph.into_parts();
-        #[cfg(feature = "iceoryx2")]
-        let sources = parts.sources;
         let foreign_sources = parts.foreign_sources;
         let nodes = parts.callbacks;
         let metadata = parts.metadata;
@@ -89,7 +87,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             metadata,
             scheduler,
             #[cfg(feature = "iceoryx2")]
-            sources,
+            iox2: crate::iox2::ExecutorState::new(parts.sources),
             foreign_sources,
             clock,
         })
@@ -125,7 +123,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             metadata,
             scheduler,
             #[cfg(feature = "iceoryx2")]
-            sources,
+            iox2,
             foreign_sources,
             clock,
         } = self;
@@ -149,18 +147,6 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             }
             node.callback.set_waker(scheduler.waker(index));
         }
-        #[cfg(feature = "iceoryx2")]
-        let shutdown = if sources.is_empty() {
-            None
-        } else {
-            let shutdown = callback::iox2::Iox2Shutdown::new().map_err(|error| {
-                LiveExecutorError::Start(LiveExecutorStartError {
-                    reason: format!("{error:?}"),
-                })
-            })?;
-            scheduler.set_external_stop(shutdown.wake.clone());
-            Some(shutdown)
-        };
         let initial: Vec<_> = nodes
             .iter()
             .enumerate()
@@ -178,31 +164,16 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
             let mut spawn_index = 0;
             let mut startup_error = None;
             #[cfg(feature = "iceoryx2")]
-            if let Some(shutdown) = shutdown {
-                let (ready, attached) = crossbeam::channel::bounded(1);
-                let stop = stop.clone();
-                let scheduler = &scheduler;
-                let clock = &clock;
-                let spawn = before_spawn(spawn_index).and_then(|()| {
-                    thread::Builder::new()
-                        .name("cfw_iox2_readiness".into())
-                        .spawn_scoped(scope, move || {
-                            let _stop_on_exit = StopOnExit(stop);
-                            crate::iox2::readiness::run(sources, shutdown, scheduler, ready, clock)
-                        })
-                });
-                match spawn {
-                    Ok(handle) => {
-                        handles.push(("cfw_iox2_readiness".into(), handle));
-                        match attached.recv() {
-                            Ok(Ok(())) => {}
-                            Ok(Err(error)) => startup_error = Some(std::io::Error::other(error)),
-                            Err(error) => startup_error = Some(std::io::Error::other(error)),
-                        }
-                    }
-                    Err(error) => startup_error = Some(error),
-                }
-                spawn_index += 1;
+            if let Err(error) = crate::iox2::spawn_readiness(
+                scope,
+                iox2,
+                &scheduler,
+                &clock,
+                &mut before_spawn,
+                &mut spawn_index,
+                &mut handles,
+            ) {
+                startup_error = Some(error);
             }
             if startup_error.is_none() {
                 'pools: for (pool_index, pool) in scheduler.pools.iter().enumerate() {
@@ -319,7 +290,7 @@ impl<'graph_storage, T: TimeSource> LiveExecutor<'graph_storage, T> {
     }
 }
 
-struct StopOnExit(StopSignal);
+pub(crate) struct StopOnExit(pub(crate) StopSignal);
 impl Drop for StopOnExit {
     fn drop(&mut self) {
         self.0.request_stop();

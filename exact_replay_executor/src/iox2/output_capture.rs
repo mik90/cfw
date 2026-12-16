@@ -4,7 +4,6 @@ use callback::loggable::Loggable;
 use callback_graph::capture::output::observe_ipc;
 
 impl OutputCapture {
-    #[cfg(feature = "iceoryx2")]
     pub fn ipc<T>(publisher: &mut callback::iox2::Iox2Publisher<T>, capacity: usize) -> Self
     where
         T: Loggable + std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,

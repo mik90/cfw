@@ -1,8 +1,7 @@
 use super::UnitTestExecutor;
 use crate::TimeSource;
 use callback::{
-    LoanError,
-    iox2::{Iox2OptionalInput, Iox2Publisher, Iox2SpanInput, Iox2Subscriber},
+    iox2::{Iox2LoanError, Iox2OptionalInput, Iox2Publisher, Iox2SpanInput, Iox2Subscriber},
     message::{Message, MessageHeader},
 };
 use iceoryx2::prelude::{EventId, ZeroCopySend};
@@ -11,8 +10,7 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 
-type Events = Mutex<Vec<(String, EventId, u64)>>;
-pub(super) type PendingEvents = Arc<Events>;
+type Events = Mutex<Vec<(String, usize, u64)>>;
 
 /// Publishes real middleware samples without implicit event notifications.
 /// Bound fixture endpoints own their middleware resources independently of execution.
@@ -24,7 +22,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2TestPublisher<T> {
     pub fn channel(&self) -> &str {
         self.publisher.channel_name()
     }
-    pub fn try_send(&self, value: T) -> Result<(), LoanError> {
+    pub fn try_send(&self, value: T) -> Result<(), Iox2LoanError> {
         self.publisher
             .publish_with_header(MessageHeader::new(self.time.get()), value)
     }
@@ -54,7 +52,7 @@ impl Iox2TestNotifier {
         events
             .lock()
             .unwrap()
-            .push((self.channel.clone(), id, count));
+            .push((self.channel.clone(), id.as_value(), count));
     }
 }
 

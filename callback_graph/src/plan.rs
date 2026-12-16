@@ -1,6 +1,8 @@
 //! Graph planning for owned payloads and storage-borrowing Forwarded source bundles.
 //! Storage remains externally owned; only the construction metadata is erased.
-use crate::{BuiltGraph, ScheduledCallback, bundle, capture, endpoints, replay, topology};
+use crate::{
+    BuiltGraph, ScheduledCallback, bundle, capture, endpoints, replay, topology, transport,
+};
 use callback::{
     Callback, CallbackName, ChannelBindings, ChannelName, ChannelPlan, ChannelStorage,
     SubscriberPolicy,
@@ -198,10 +200,6 @@ pub(crate) trait Plan {
     fn any_mut(&mut self) -> &mut dyn Any;
     fn allocate(self: Box<Self>) -> Result<Box<dyn Stored>, BuildError>;
     #[cfg(feature = "iceoryx2")]
-    fn is_iox2(&self) -> bool {
-        false
-    }
-    #[cfg(feature = "iceoryx2")]
     fn iox2_requirements(&self) -> Result<Option<callback::iox2::Iox2ChannelConfig>, BuildError> {
         Ok(None)
     }
@@ -296,12 +294,9 @@ pub struct GraphPlan {
     pub(crate) endpoints: Vec<endpoints::PlannedEndpoint>,
     pub(crate) callbacks_to_endpoints: BTreeMap<CallbackName, Range<usize>>,
     pending_callbacks: Vec<PendingCallback>,
+    pub(crate) transports: transport::TransportTable,
     #[cfg(feature = "iceoryx2")]
-    pub(crate) events: BTreeMap<ChannelName, crate::iox2::EventChannelPlan>,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) runtime: Option<Arc<callback::iox2::Iox2Runtime>>,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) ipc_limits: BTreeMap<ChannelName, callback::iox2::Iox2ChannelConfig>,
+    pub(crate) iox2: crate::iox2::PlanState,
 }
 impl GraphPlan {
     /// Generated registration annotates each endpoint after its checked declaration.
@@ -326,7 +321,7 @@ impl GraphPlan {
             endpoints: vec![],
         };
         #[cfg(feature = "iceoryx2")]
-        for (name, event) in &self.events {
+        for (name, event) in &self.iox2.events {
             if !self.channels.contains_key(name) {
                 let mut channel = event.plan.topology();
                 channel.transport = callback::execution_log_schema::Transport::Iox2Event;
@@ -379,8 +374,7 @@ impl GraphPlan {
         &mut self,
         name: &str,
     ) -> Result<&mut ChannelPlan<T>, BuildError> {
-        #[cfg(feature = "iceoryx2")]
-        if self.events.contains_key(name) {
+        if self.transports.is_event(name) {
             return Err(BuildError(format!(
                 "channel '{name}': mixes native and IPC transports"
             )));
@@ -399,12 +393,18 @@ impl GraphPlan {
             .as_ref()
             .map(|callback| callback.as_str())
             .unwrap_or("direct declaration");
-        entry.plan.any_mut().downcast_mut().ok_or_else(|| {
+        let plan = entry.plan.any_mut().downcast_mut().ok_or_else(|| {
             BuildError(format!(
                 "channel '{name}': incompatible payload type or transport (first declared by '{origin}' as {existing}, requested native {})",
                 std::any::type_name::<T>()
             ))
-        })
+        })?;
+        self.transports.insert(
+            name.into(),
+            transport::ChannelKind::Data,
+            transport::ChannelTransport::Native,
+        );
+        Ok(plan)
     }
     pub fn publisher<T: Send + Sync + 'static>(
         &mut self,
@@ -498,26 +498,19 @@ impl GraphPlan {
         let topology = self.topology();
         let mut names = callback::ChannelNameInterner::new();
         let mut channels: BTreeMap<ChannelName, Box<dyn Stored>> = BTreeMap::new();
-        for (name, channel) in self.channels {
+        for (name, channel) in std::mem::take(&mut self.channels) {
             names.intern(&name);
             channels.insert(name, channel.plan.allocate()?);
         }
         #[cfg(feature = "iceoryx2")]
-        let events = self
-            .events
-            .into_iter()
-            .map(|(name, event)| {
-                names.intern(&name);
-                Ok((name, Box::new(event.plan).allocate()?))
-            })
-            .collect::<Result<_, BuildError>>()?;
+        let iox2 = std::mem::take(&mut self.iox2).allocate(&mut names)?;
         Ok(GraphStorage {
-            pending_callbacks: RefCell::new(Some(self.pending_callbacks)),
+            pending_callbacks: RefCell::new(Some(std::mem::take(&mut self.pending_callbacks))),
             topology,
             channels,
             names: Arc::new(names),
             #[cfg(feature = "iceoryx2")]
-            events,
+            iox2,
         })
     }
     /// Validate and finalize service budgets before any channel allocation.
@@ -530,15 +523,7 @@ impl GraphPlan {
         .map_err(|error| BuildError(format!("{error:?}")))?;
         self.prepare_forwarding()?;
         #[cfg(feature = "iceoryx2")]
-        for (name, config) in self.ipc_service_limits()? {
-            if let Some(channel) = self.channels.get_mut(name.as_str()) {
-                channel.plan.set_iox2_config(config.clone());
-            }
-            if let Some(event) = self.events.get_mut(name.as_str()) {
-                event.plan.set_config(config);
-                event.plan.validate()?;
-            }
-        }
+        self.prepare_iox2()?;
         for (name, channel) in &self.channels {
             channel
                 .plan
@@ -565,7 +550,7 @@ pub struct GraphStorage {
     channels: BTreeMap<callback::ChannelName, Box<dyn Stored>>,
     names: Arc<callback::ChannelNameInterner>,
     #[cfg(feature = "iceoryx2")]
-    events: BTreeMap<ChannelName, Box<dyn Stored>>,
+    iox2: crate::iox2::StorageState,
 }
 impl GraphStorage {
     pub fn topology(&self) -> &Topology {
@@ -579,11 +564,7 @@ impl GraphStorage {
                 .map(|(name, storage)| Ok((name.clone(), storage.bind()?)))
                 .collect::<Result<_, BuildError>>()?,
             #[cfg(feature = "iceoryx2")]
-            iox2_events: self
-                .events
-                .iter()
-                .map(|(name, storage)| Ok((name.clone(), storage.bind()?)))
-                .collect::<Result<_, BuildError>>()?,
+            iox2: self.iox2.bind()?,
         })
     }
     pub fn build(&self) -> Result<BuiltGraph<'_>, BuildError> {
@@ -618,44 +599,16 @@ impl GraphStorage {
             .collect::<Result<_, BuildError>>()?;
         let graph = BuiltGraph::from_callbacks(callbacks, self.names.clone());
         #[cfg(feature = "iceoryx2")]
-        let graph = {
-            let mut sources = Vec::new();
-            for name in self.events.keys() {
-                let mirror = callback::iox2::event_mirror_channel(name.as_str());
-                if bindings.channels.contains_key(&mirror) {
-                    sources.push(bindings.events(name.as_str())?.take_source(name.clone())?);
-                }
-            }
-            graph.with_sources(sources)
-        };
+        let graph = crate::iox2::attach_event_sources(bindings, graph)?;
         Ok(graph)
     }
 }
 pub struct GraphBindings<'a> {
     pub(crate) channels: BTreeMap<ChannelName, Box<dyn Binding<'a> + 'a>>,
     #[cfg(feature = "iceoryx2")]
-    pub(crate) iox2_events: BTreeMap<ChannelName, Box<dyn Binding<'a> + 'a>>,
+    pub(crate) iox2: crate::iox2::BindingsState<'a>,
 }
 impl<'a> GraphBindings<'a> {
-    /// Select delivery for one IPC output before its endpoint is taken by a callback.
-    #[cfg(feature = "iceoryx2")]
-    pub fn set_ipc_output_delivery(
-        &self,
-        channel: &str,
-        index: usize,
-        notifier: bool,
-        delivery: callback::iox2::OutputDelivery,
-    ) -> Result<(), BuildError> {
-        let binding = if notifier {
-            self.iox2_events
-                .get(channel)
-                .or_else(|| self.channels.get(channel))
-        } else {
-            self.channels.get(channel)
-        }
-        .ok_or_else(|| BuildError(format!("unknown channel '{channel}'")))?;
-        binding.set_output_delivery(index, notifier, delivery)
-    }
     pub fn native<T: 'static>(&self, name: &str) -> Result<&ChannelBindings<'a, T>, BuildError> {
         let binding = self
             .channels
@@ -689,15 +642,6 @@ impl<'a> GraphBindings<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    #[cfg(feature = "iceoryx2")]
-    #[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
-    fn native_and_ipc_channels_cannot_claim_the_same_name() {
-        let mut plan = GraphPlan::default();
-        plan.native::<u64>("shared").unwrap();
-        assert!(plan.iox2::<u64>("shared").is_err());
-    }
 
     #[test]
     fn all_channels_are_validated_before_any_arena_is_allocated() {

@@ -3,7 +3,7 @@ use crate::{
     BuildError, GraphPlan,
     capture::{
         CaptureBinding, CaptureDeclaration, CaptureError, CaptureFailureKind, CaptureProbe,
-        CaptureVisitor, OutputBinding, SerializedCapture, failure, output,
+        CaptureVisitor, OutputBinding, SerializedCapture, failure,
     },
 };
 use callback::{iox2::Iox2Subscriber, loggable::Loggable};
@@ -57,7 +57,7 @@ fn declare_output<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static>(
         bindings
             .ipc::<T>(&channel)?
             .configure_publisher(&publisher, |publisher| {
-                output::observe_ipc(publisher, sink);
+                observe_ipc(publisher, sink);
             })?;
         Ok(())
     }))
@@ -99,4 +99,16 @@ impl<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static> CaptureProbe<T>
     pub fn register_iox2(&self, plan: &mut GraphPlan, channel: &str) -> Result<(), BuildError> {
         plan.register_loggable_ipc::<T>(channel)
     }
+}
+
+/// Observe one IPC publisher, serializing each output into `sink`.
+pub fn observe_ipc<T>(
+    publisher: &mut callback::iox2::Iox2Publisher<T>,
+    mut sink: Box<dyn crate::capture::OutputSink>,
+) where
+    T: Loggable + std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
+{
+    publisher.observe(move |message| {
+        crate::capture::output::forward(sink.as_mut(), message);
+    });
 }

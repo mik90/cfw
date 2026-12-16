@@ -1,5 +1,6 @@
 //! Integrations between core callback/message types and iceoryx2 endpoints.
-use super::{Iox2Notifier, Iox2Publisher, Iox2Subscriber, OutputDelivery};
+use super::types::OutputDelivery;
+use super::{Iox2Notifier, Iox2Publisher, Iox2Subscriber};
 use crate::{
     callback::{Endpoint, InputEndpoint, OutputEndpoint},
     execution_log_schema::Transport,

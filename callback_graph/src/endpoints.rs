@@ -213,38 +213,6 @@ impl GraphPlan {
             .native::<T>(&endpoint.channel)?
             .publisher_key(endpoint.index))
     }
-    #[cfg(feature = "iceoryx2")]
-    pub fn ipc_input_key<
-        T: std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
-    >(
-        &mut self,
-        callback: &str,
-        ordinal: usize,
-    ) -> Result<callback::iox2::Iox2SubscriberKey<T>, BuildError> {
-        let endpoint = self.endpoint(callback, ordinal, false)?;
-        if endpoint.transport != Transport::Iox2Data {
-            return Err(BuildError("expected IPC data input".into()));
-        }
-        Ok(self
-            .iox2::<T>(&endpoint.channel)?
-            .subscriber_key(endpoint.index))
-    }
-    #[cfg(feature = "iceoryx2")]
-    pub fn ipc_output_key<
-        T: std::fmt::Debug + iceoryx2::prelude::ZeroCopySend + Send + Sync + 'static,
-    >(
-        &mut self,
-        callback: &str,
-        ordinal: usize,
-    ) -> Result<callback::iox2::Iox2PublisherKey<T>, BuildError> {
-        let endpoint = self.endpoint(callback, ordinal, true)?;
-        if endpoint.transport != Transport::Iox2Data {
-            return Err(BuildError("expected IPC data output".into()));
-        }
-        Ok(self
-            .iox2::<T>(&endpoint.channel)?
-            .publisher_key(endpoint.index))
-    }
 }
 
 #[cfg(test)]

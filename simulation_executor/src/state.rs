@@ -95,13 +95,7 @@ pub struct SimulationState<'graph_storage> {
     actions: BTreeMap<(FrameworkTime, usize), Action<'graph_storage>>,
     action_sequence: usize,
     #[cfg(feature = "iceoryx2")]
-    pub(crate) sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
-    /// Notifications queued for playback at their recorded time.
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) pending_events:
-        BTreeMap<(FrameworkTime, usize), (callback::ChannelName, callback::iox2::EventRecord)>,
-    #[cfg(feature = "iceoryx2")]
-    pub(crate) pending_event_sequence: usize,
+    pub(crate) iox2: crate::iox2::State<'graph_storage>,
 }
 
 impl<'graph_storage> SimulationState<'graph_storage> {
@@ -140,11 +134,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             actions: BTreeMap::new(),
             action_sequence: 0,
             #[cfg(feature = "iceoryx2")]
-            sources: parts.sources,
-            #[cfg(feature = "iceoryx2")]
-            pending_events: BTreeMap::new(),
-            #[cfg(feature = "iceoryx2")]
-            pending_event_sequence: 0,
+            iox2: crate::iox2::State::new(parts.sources),
         };
         for mut node in parts.callbacks {
             if node.schedule.period.is_some_and(|period| period.is_zero()) {
@@ -285,50 +275,14 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         Err(StepError::StepLimitExceeded)
     }
 
-    fn poll_events(&mut self) -> Result<(), StepError> {
-        #[cfg(feature = "iceoryx2")]
-        if self.config.poll_external_events {
-            let now = self.time;
-            for source in &mut self.sources {
-                let mut observed = false;
-                source
-                    .listener
-                    .try_wait(|activation| {
-                        let _ = source.sink.publish(callback::iox2::EventRecord {
-                            event_id: activation.id,
-                            count: activation.count,
-                        });
-                        observed = true;
-                    })
-                    .map_err(|e| StepError::Iox2Event(e.to_string()))?;
-                if observed {
-                    source.sink.flush(now);
-                }
-            }
-        }
-        Ok(())
+    pub(crate) fn polls_external_events(&self) -> bool {
+        self.config.poll_external_events
     }
 
-    /// Play back notifications queued by `schedule_event` at their due time.
-    #[cfg(feature = "iceoryx2")]
-    fn inject_due_events(&mut self) -> Result<(), StepError> {
-        while self
-            .pending_events
-            .first_key_value()
-            .is_some_and(|((at, _), _)| *at <= self.time)
-        {
-            let ((at, _), (channel, record)) = self
-                .pending_events
-                .pop_first()
-                .expect("checked a pending event exists");
-            let source = self
-                .sources
-                .iter_mut()
-                .find(|source| source.mirror == channel)
-                .ok_or_else(|| StepError::UnknownEventChannel(channel.to_string()))?;
-            let _ = source.sink.publish(record);
-            source.sink.flush(at);
-        }
+    fn process_events(&mut self, inject_due: bool) -> Result<(), StepError> {
+        #[cfg(feature = "iceoryx2")]
+        self.process_iox2_events(inject_due)?;
+        let _ = inject_due;
         Ok(())
     }
 
@@ -391,9 +345,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 }
             }
         }
-        #[cfg(feature = "iceoryx2")]
-        self.inject_due_events()?;
-        self.poll_events()?;
+        self.process_events(true)?;
         self.refresh();
         let mut candidates: Vec<_> = self
             .nodes
@@ -473,7 +425,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             self.nodes[index].busy_until = finish;
             self.nodes[index].next = next;
         }
-        self.poll_events()?;
+        self.process_events(false)?;
         self.refresh();
         let free = self.free_threads();
         let runnable = self.nodes.iter().enumerate().any(|(index, node)| {

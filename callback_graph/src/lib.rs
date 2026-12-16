@@ -11,6 +11,7 @@ mod plan;
 pub mod pool;
 pub mod replay;
 pub mod topology;
+mod transport;
 
 pub use application::ApplicationBuilder;
 pub use callback::ChannelName;

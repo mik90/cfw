@@ -160,7 +160,7 @@ pub struct BuiltGraph<'graph_storage> {
     /// Event listeners and mirror sinks owned by the graph until an executor
     /// (live or simulated) takes them.
     #[cfg(feature = "iceoryx2")]
-    sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
+    pub(crate) sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
     /// Live producers for foreign input channels, run by the live executor.
     foreign_sources: Vec<Box<dyn ForeignInputSource + 'graph_storage>>,
 }
@@ -266,15 +266,6 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
             sources: self.sources,
             foreign_sources: self.foreign_sources,
         })
-    }
-    /// Attach event listeners and mirror sinks to a graph built without storage.
-    #[cfg(feature = "iceoryx2")]
-    pub fn with_sources(
-        mut self,
-        sources: Vec<callback::iox2::Iox2EventSource<'graph_storage>>,
-    ) -> Self {
-        self.sources = sources;
-        self
     }
     /// Attach one live foreign input source.
     /// Bindings are provides so that the closure can create as many publishers as needed.

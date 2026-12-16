@@ -74,7 +74,6 @@ impl ExplicitReplayEndpoint {
 /// Validates a recorded callback layout and prepares isolated per-endpoint replay wiring.
 pub struct ExactReplayPlan {
     endpoints: Vec<(callback::CallbackName, usize, EndpointBinding)>,
-    #[cfg(feature = "iceoryx2")]
     local_outputs: Vec<(callback::ChannelName, usize, bool)>,
 }
 impl ExactReplayPlan {
@@ -95,7 +94,6 @@ impl ExactReplayPlan {
             ));
         }
         let mut requests = Vec::new();
-        #[cfg(feature = "iceoryx2")]
         let mut local_outputs = Vec::new();
         let mut remaining = endpoints.clone();
         let mut names = BTreeSet::new();
@@ -138,7 +136,6 @@ impl ExactReplayPlan {
                         callback.name, expected.ordinal
                     )));
                 }
-                #[cfg(feature = "iceoryx2")]
                 if output && endpoint.transport != Transport::Native {
                     local_outputs.push((
                         endpoint.channel.clone(),
@@ -240,7 +237,6 @@ impl ExactReplayPlan {
         }
         Ok(Self {
             endpoints,
-            #[cfg(feature = "iceoryx2")]
             local_outputs,
         })
     }

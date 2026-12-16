@@ -1,7 +1,7 @@
 //! iceoryx2 data publishers and output loans.
 use super::runtime::Iox2Runtime;
+use super::types::OutputDelivery;
 use crate::{
-    LoanError,
     message::{Message, MessageHeader},
     time::FrameworkTime,
 };
@@ -17,12 +17,14 @@ use std::{
     sync::Arc,
 };
 
-/// Whether bound outputs reach IPC services or only local observation hooks.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum OutputDelivery {
-    #[default]
-    Transport,
-    Local,
+/// Failure while creating or publishing an iceoryx2 output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Iox2LoanError {
+    LoanCapacityReached,
+    /// Immediate IPC publication requires transport delivery.
+    CannotSendToNative,
+    Loan(iceoryx2::port::LoanError),
+    Send(iceoryx2::port::SendError),
 }
 
 pub struct Iox2Publisher<T: Debug + ZeroCopySend + Send + Sync + 'static> {
@@ -57,19 +59,23 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Publisher<T> {
     }
     /// Publish timestamped data without an event notification, for deterministic
     /// simulation/replay that schedules counted events independently.
-    pub fn publish_with_header(&self, header: MessageHeader, value: T) -> Result<(), LoanError> {
+    pub fn publish_with_header(
+        &self,
+        header: MessageHeader,
+        value: T,
+    ) -> Result<(), Iox2LoanError> {
         if self.delivery == OutputDelivery::Local {
-            return Err(LoanError::Iox2CannotSendToNative);
+            return Err(Iox2LoanError::CannotSendToNative);
         }
         self.port
             .loan_uninit()
-            .map_err(LoanError::Iox2Loan)?
+            .map_err(Iox2LoanError::Loan)?
             .write_payload(Message {
                 header,
                 message: value,
             })
             .send()
-            .map_err(LoanError::Iox2Send)?;
+            .map_err(Iox2LoanError::Send)?;
         Ok(())
     }
     pub fn channel_name(&self) -> &str {
@@ -96,14 +102,14 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Publisher<T> {
             }
         }
     }
-    pub fn loan(&mut self, value: T) -> Result<Iox2Output<'_, T>, LoanError> {
+    pub fn loan(&mut self, value: T) -> Result<Iox2Output<'_, T>, Iox2LoanError> {
         if self.pending.len() >= self.capacity {
-            return Err(LoanError::LoanCapacityReached);
+            return Err(Iox2LoanError::LoanCapacityReached);
         }
         let sample = self
             .port
             .loan_uninit()
-            .map_err(LoanError::Iox2Loan)?
+            .map_err(Iox2LoanError::Loan)?
             .write_payload(Message {
                 header: MessageHeader::default(),
                 message: value,
@@ -119,7 +125,7 @@ pub struct Iox2Output<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> {
     sample: SampleMut<ipc_threadsafe::Service, Message<T>, ()>,
 }
 impl<'a, T: Debug + ZeroCopySend + Send + Sync + Default + 'static> Iox2Output<'a, T> {
-    pub fn new_default(publisher: &'a mut Iox2Publisher<T>) -> Result<Self, LoanError> {
+    pub fn new_default(publisher: &'a mut Iox2Publisher<T>) -> Result<Self, Iox2LoanError> {
         publisher.loan(T::default())
     }
 }

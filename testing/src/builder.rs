@@ -305,9 +305,7 @@ pub struct UnitTestExecutorBuilder {
     config: UnitTestExecutorConfig,
     session: SessionGuard,
     #[cfg(feature = "iceoryx2")]
-    runtime: Option<Arc<callback::iox2::Iox2Runtime>>,
-    #[cfg(feature = "iceoryx2")]
-    ipc_limits: std::collections::BTreeMap<String, callback::iox2::Iox2ChannelConfig>,
+    iox2: iox2::BuilderState,
 }
 impl Default for UnitTestExecutorBuilder {
     fn default() -> Self {
@@ -326,9 +324,7 @@ impl UnitTestExecutorBuilder {
             config,
             session: SessionGuard(Session::new()),
             #[cfg(feature = "iceoryx2")]
-            runtime: None,
-            #[cfg(feature = "iceoryx2")]
-            ipc_limits: Default::default(),
+            iox2: Default::default(),
         }
     }
     /// Register an input-triggered callback with an explicit modeled duration.
@@ -413,16 +409,7 @@ impl UnitTestExecutorBuilder {
     pub fn try_allocate(self) -> Result<UnitTestStorage, BuildError> {
         let plan = GraphPlan::default();
         #[cfg(feature = "iceoryx2")]
-        let plan = {
-            let mut plan = self
-                .runtime
-                .map(GraphPlan::with_iox2_runtime)
-                .unwrap_or(plan);
-            for (channel, limits) in self.ipc_limits {
-                plan.set_ipc_service_limits(channel, limits);
-            }
-            plan
-        };
+        let plan = self.iox2.configure_plan(plan);
         let mut plan = self.callbacks.plan_with(plan)?;
         let fixtures = self
             .fixtures
