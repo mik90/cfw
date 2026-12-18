@@ -93,15 +93,17 @@ The `Callback` trait exposes an interface for callbacks to
 ### Callback building API
 
 `callback_graph::ApplicationBuilder` discovers channels from callback declarations.
-Register each callback instance with its schedule; matching channel names wire its
-typed endpoints together. Incompatible payload types are rejected during planning.
+Callback schedules are declared on the `#[callback(...)]` attribute, with
+`ApplicationBuilder::add_callback` using that default. Matching channel names wire
+typed endpoints together; incompatible payload types are rejected during planning.
+Registrations can override the schedule at runtime.
 
 ```rust,ignore
 let mut app = callback_graph::ApplicationBuilder::new();
-app.add_callback("producer", IncrementingIntegerPublisher::default(),
-             IncrementingIntegerPublisher::schedule());
-app.add_callback("calculator", FizzBuzzCalculator, FizzBuzzCalculator::schedule());
-app.add_callback("collector", collected.clone(), StringCollector::schedule());
+app.add_callback("producer", IncrementingIntegerPublisher::default());
+app.add_callback("calculator", FizzBuzzCalculator);
+app.add_callback("collector", collected.clone())
+    .schedule(callback_graph::CallbackSchedule::input_triggered());
 let storage = app.allocate()?;
 let graph = storage.build()?;
 // Hand graph to a live, simulation, or replay executor.

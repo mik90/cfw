@@ -14,6 +14,7 @@ use std::{
     marker::PhantomData,
     ops::Range,
     sync::Arc,
+    time::Duration,
 };
 use topology::Topology;
 
@@ -37,6 +38,14 @@ impl From<callback::StorageError> for BuildError {
 }
 
 pub trait CallbackDefinition {
+    /// Default schedule used by high-level builders when a registration does not override it.
+    fn schedule() -> crate::CallbackSchedule
+    where
+        Self: Sized,
+    {
+        crate::CallbackSchedule::input_triggered().with_execution_duration(Duration::ZERO)
+    }
+
     fn register(
         self: Box<Self>,
         channels: &mut GraphPlan,
@@ -152,6 +161,10 @@ impl CallbackRegistration {
             schedule,
             channels: ChannelOverrides::default(),
         }
+    }
+    pub fn schedule(&mut self, schedule: crate::CallbackSchedule) -> &mut Self {
+        self.schedule = schedule;
+        self
     }
     pub fn input_channel(
         &mut self,

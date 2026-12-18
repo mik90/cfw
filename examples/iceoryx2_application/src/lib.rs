@@ -22,7 +22,7 @@ pub struct Fizzer {
     last_sent_at: Option<Instant>,
 }
 
-#[callback]
+#[callback(schedule = CallbackSchedule::periodic(PUBLISH_PERIOD))]
 impl Fizzer {
     fn run(
         &mut self,
@@ -201,7 +201,6 @@ pub fn with_fizzer_graph<R>(
             published,
             last_sent_at: None,
         },
-        CallbackSchedule::periodic(PUBLISH_PERIOD),
     )
     .input_channel("acknowledgment", &acknowledgment)
     .input_channel("_event", &acknowledgment)
@@ -220,31 +219,18 @@ pub fn with_buzzer_graph<R>(
     let acknowledgment = format!("{channel}_ack");
     let mut app = ApplicationBuilder::new();
     // Calculator has no periodic fallback: IPC notifications drive execution.
-    app.add_callback(
-        "calculator",
-        Calculator { last_value: 0 },
-        CallbackSchedule::input_triggered(),
-    )
-    .input_channel("integer", channel)
-    .input_channel("_event", channel)
-    .output_channel("acknowledgment", acknowledgment);
+    app.add_callback("calculator", Calculator { last_value: 0 })
+        .input_channel("integer", channel)
+        .input_channel("_event", channel)
+        .output_channel("acknowledgment", acknowledgment);
     app.add_callback(
         "metrics",
         MetricsRecorder {
             metrics: Metrics::default(),
         },
-        CallbackSchedule::input_triggered(),
     );
-    app.add_callback(
-        "summary",
-        MetricsSummary { count, complete },
-        CallbackSchedule::input_triggered(),
-    );
-    app.add_callback(
-        "printer",
-        Printer { printed },
-        CallbackSchedule::input_triggered(),
-    );
+    app.add_callback("summary", MetricsSummary { count, complete });
+    app.add_callback("printer", Printer { printed });
     let storage = app.allocate()?;
     Ok(run(storage.build()?))
 }

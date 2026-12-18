@@ -31,13 +31,15 @@ pub fn forwarded_sources(item: TokenStream) -> TokenStream {
 /// Generate declaration-driven registration and a storage-borrowing callback.
 /// Register callbacks through `ApplicationBuilder` or `CallbackRegistration`; channel
 /// annotations supply default wiring and registrations support per-instance overrides.
-/// Typed binding details stay within the declaring crate. Tests additionally get
+/// `schedule = <CallbackSchedule expression>` and `execution_duration = <Duration
+/// expression>` configure the callback's default schedule; omitted durations default to
+/// zero. Typed binding details stay within the declaring crate. Tests additionally get
 /// `declare` and key accessors for checking low-level endpoint behavior.
 /// Generated registration requires direct dependencies on `callback` and `callback_graph`.
 #[proc_macro_attribute]
-pub fn callback(_attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn callback(attr: TokenStream, item: TokenStream) -> TokenStream {
     let item = parse_macro_input!(item as syn::ItemImpl);
-    callback_macro_common::expand(item)
+    callback_macro_common::expand(attr.into(), item)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
 }

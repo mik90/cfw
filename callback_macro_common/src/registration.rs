@@ -10,6 +10,7 @@ pub fn generate_registration(
     self_ty: &proc_macro2::TokenStream,
     declaration: &syn::Ident,
     endpoints: &[Endpoint],
+    schedule_method: Option<proc_macro2::TokenStream>,
 ) -> proc_macro2::TokenStream {
     for endpoint in endpoints {
         let mut endpoint_borrowed = Borrowed(false);
@@ -170,6 +171,7 @@ pub fn generate_registration(
     };
     quote! {
         impl ::callback_graph::CallbackDefinition for #self_ty {
+            #schedule_method
             fn register(self: Box<Self>, __cfw_plan: &mut ::callback_graph::GraphPlan, __cfw_overrides: &::callback_graph::ChannelOverrides) -> Result<::callback_graph::CallbackBinding, ::callback_graph::BuildError> {
                 __cfw_overrides.validate(&[#(#schema),*])?;
                 let __cfw_names: Vec<::callback_graph::ChannelName> = vec![#(#channel_names),*];

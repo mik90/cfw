@@ -77,9 +77,7 @@ fn shared_registration_resolves_once_and_keeps_callback_ordinals_independent() {
     let mut plan = GraphPlan::default();
     let extra_sub = plan.native::<u64>("chosen").unwrap().subscriber(1);
     let mut app = callback_graph::ApplicationBuilder::new();
-    let callback = app.add_callback(
-        "lazy",
-        Lazy,
+    let callback = app.add_callback("lazy", Lazy).schedule(
         CallbackSchedule::input_triggered().with_execution_duration(Duration::from_nanos(1)),
     );
     callback

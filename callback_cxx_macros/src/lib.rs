@@ -130,7 +130,7 @@ fn expand(spec: CxxCallbackSpec) -> Result<TokenStream2> {
     let endpoints = &callback.endpoints;
 
     let declaration_tokens = generate::declaration(&callback, &declaration);
-    let registration = generate_registration(&quote!(#name), &declaration, endpoints);
+    let registration = generate_registration(&quote!(#name), &declaration, endpoints, None);
     let input_collection = generate::collection(endpoints, &inputs, true);
     let output_collection = generate::collection(endpoints, &outputs, false);
     let views = view_definitions(&name, &view_inputs, &view_outputs, endpoints);

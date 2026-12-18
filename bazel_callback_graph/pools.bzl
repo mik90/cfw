@@ -44,8 +44,8 @@ def _pool_src_impl(ctx):
             "    app.add_callback(",
             '        "%s",' % callback.callback_name,
             "        <%s as ::core::default::Default>::default()," % _absolute_type(callback.rust_type),
-            "        (%s).in_pool(pool_index)," % callback.schedule,
             "    )",
+            "    .schedule((%s).in_pool(pool_index))" % callback.schedule,
         ])
         overrides = []
         for field, channel in callback.input_channels.items():

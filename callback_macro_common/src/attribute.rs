@@ -91,10 +91,87 @@ fn parse_option(input: ParseStream, key: &Ident, slot: &mut Option<syn::Expr>) -
     Ok(())
 }
 
-pub fn expand(item: ItemImpl) -> syn::Result<proc_macro2::TokenStream> {
+#[derive(Default)]
+struct CallbackArgs {
+    schedule: Option<syn::Expr>,
+    execution_duration: Option<syn::Expr>,
+}
+
+impl Parse for CallbackArgs {
+    fn parse(input: ParseStream) -> syn::Result<Self> {
+        let mut args = Self::default();
+        while !input.is_empty() {
+            let key: Ident = input.parse()?;
+            match key.to_string().as_str() {
+                "schedule" => parse_callback_option(input, &key, &mut args.schedule)?,
+                "execution_duration" => {
+                    parse_callback_option(input, &key, &mut args.execution_duration)?
+                }
+                _ => {
+                    return Err(syn::Error::new_spanned(
+                        key,
+                        "expected schedule or execution_duration",
+                    ));
+                }
+            }
+            if input.peek(Token![,]) {
+                input.parse::<Token![,]>()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,`"));
+            }
+        }
+        Ok(args)
+    }
+}
+
+fn parse_callback_option(
+    input: ParseStream,
+    key: &Ident,
+    slot: &mut Option<syn::Expr>,
+) -> syn::Result<()> {
+    if slot.is_some() {
+        return Err(syn::Error::new_spanned(key, "duplicate callback option"));
+    }
+    input.parse::<Token![=]>()?;
+    *slot = Some(input.parse()?);
+    Ok(())
+}
+
+fn schedule_method(args: &CallbackArgs) -> proc_macro2::TokenStream {
+    let schedule = match &args.schedule {
+        Some(schedule) => quote!(#schedule),
+        None => quote!(::callback_graph::CallbackSchedule::input_triggered()),
+    };
+    let body = match &args.execution_duration {
+        Some(duration) => quote! {
+            (#schedule).with_execution_duration(#duration)
+        },
+        None => quote! {
+            {
+                let __cfw_schedule = #schedule;
+                if __cfw_schedule.has_execution_duration() {
+                    __cfw_schedule
+                } else {
+                    __cfw_schedule.with_execution_duration(::core::time::Duration::ZERO)
+                }
+            }
+        },
+    };
+    quote! {
+        fn schedule() -> ::callback_graph::CallbackSchedule {
+            #body
+        }
+    }
+}
+
+pub fn expand(
+    attr: proc_macro2::TokenStream,
+    item: ItemImpl,
+) -> syn::Result<proc_macro2::TokenStream> {
+    let args = syn::parse2::<CallbackArgs>(attr)?;
     let callback = parse_callback(item)?;
     validate_endpoints(&callback.endpoints)?;
-    Ok(generate::callback(&callback))
+    Ok(generate::callback(&callback, schedule_method(&args)))
 }
 
 fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
@@ -376,7 +453,13 @@ mod tests {
             "impl Callback { fn run(&mut self, output: OutputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Iox2SpanInput<u64>) {} }",
         ] {
-            assert!(expand(syn::parse_str(source).unwrap()).is_err());
+            assert!(
+                expand(
+                    proc_macro2::TokenStream::new(),
+                    syn::parse_str(source).unwrap()
+                )
+                .is_err()
+            );
         }
     }
 
@@ -386,7 +469,27 @@ mod tests {
             "impl Callback { fn run(&mut self) -> Result<(), callback::LoanError> {} }",
             "impl Callback { fn run(&mut self) -> () {} }",
         ] {
-            assert!(expand(syn::parse_str(source).unwrap()).is_err());
+            assert!(
+                expand(
+                    proc_macro2::TokenStream::new(),
+                    syn::parse_str(source).unwrap()
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_callback_options() {
+        let source: ItemImpl = syn::parse_str("impl Callback { fn run(&self) {} }").unwrap();
+        for attr in [
+            "schedule = CallbackSchedule::on_start(), schedule = CallbackSchedule::on_start()",
+            "execution_duration = Duration::ZERO, execution_duration = Duration::ZERO",
+            "unknown = 1",
+            "schedule",
+        ] {
+            let parsed = syn::parse_str(attr).unwrap();
+            assert!(expand(parsed, source.clone()).is_err(), "accepted {attr}");
         }
     }
 }

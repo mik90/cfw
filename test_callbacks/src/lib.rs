@@ -12,17 +12,15 @@ pub struct IncrementingIntegerPublisher {
     value: u64,
 }
 
-#[callback]
+#[callback(
+    schedule = CallbackSchedule::periodic(Duration::from_millis(500)),
+    execution_duration = Duration::from_millis(1)
+)]
 impl IncrementingIntegerPublisher {
     fn run(&mut self, #[cfw(channel = INTEGER_CHANNEL)] mut output: OutputDefault<u64>) {
         *output = self.value;
         self.value += 1;
         output.send();
-    }
-
-    pub fn schedule() -> CallbackSchedule {
-        CallbackSchedule::periodic(Duration::from_millis(500))
-            .with_execution_duration(Duration::from_millis(1))
     }
 }
 
@@ -37,7 +35,7 @@ pub fn fizz_buzz(value: u64) -> String {
 
 pub struct FizzBuzzCalculator;
 
-#[callback]
+#[callback(execution_duration = Duration::from_millis(5))]
 impl FizzBuzzCalculator {
     fn run(
         &self,
@@ -47,10 +45,6 @@ impl FizzBuzzCalculator {
         *fizz_buzz_string = fizz_buzz(*integer);
         fizz_buzz_string.send();
     }
-
-    pub fn schedule() -> CallbackSchedule {
-        CallbackSchedule::input_triggered().with_execution_duration(Duration::from_millis(5))
-    }
 }
 
 #[derive(Default, Clone)]
@@ -58,7 +52,7 @@ pub struct StringCollector {
     strings: Arc<Mutex<Vec<String>>>,
 }
 
-#[callback]
+#[callback(execution_duration = Duration::from_millis(2))]
 impl StringCollector {
     fn run(
         &self,
@@ -77,10 +71,6 @@ impl StringCollector {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    pub fn schedule() -> CallbackSchedule {
-        CallbackSchedule::input_triggered().with_execution_duration(Duration::from_millis(2))
     }
 }
 

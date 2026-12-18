@@ -5,7 +5,7 @@ use callback::foreign_input::{
     ForeignInputError, ForeignInputPublisher, ForeignInputSource, ForeignInputStopError,
 };
 use callback::time::FrameworkTime;
-use callback_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
+use callback_graph::{ApplicationBuilder, ThreadPoolConfig};
 use live_executor::{LiveExecutor, LiveExecutorError, ThreadFailure};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -34,7 +34,6 @@ fn add_accumulator(app: &mut ApplicationBuilder, total: &Arc<AtomicU64>) {
         Accumulator {
             total: Arc::clone(total),
         },
-        CallbackSchedule::input_triggered(),
     );
 }
 

@@ -178,19 +178,20 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, checksums: Checksums) -> GraphPlan
             next_sequence: 0,
             remaining: MESSAGE_COUNT,
         },
+    )
+    .schedule(
         CallbackSchedule::periodic(SOURCE_PERIOD)
             .in_pool(PoolIndex::new(0))
             .with_execution_duration(Duration::from_millis(1)),
     )
     .output_channel("output", LARGE_CHANNEL);
-    app.add_callback(
-        "large_sink",
-        LargeMessageSink { checksums, stop },
-        CallbackSchedule::input_triggered()
-            .in_pool(PoolIndex::new(0))
-            .with_execution_duration(Duration::from_millis(1)),
-    )
-    .input_channel("message", LARGE_CHANNEL);
+    app.add_callback("large_sink", LargeMessageSink { checksums, stop })
+        .schedule(
+            CallbackSchedule::input_triggered()
+                .in_pool(PoolIndex::new(0))
+                .with_execution_duration(Duration::from_millis(1)),
+        )
+        .input_channel("message", LARGE_CHANNEL);
     app.plan().unwrap()
 }
 

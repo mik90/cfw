@@ -347,12 +347,10 @@ impl UnitTestExecutorBuilder {
         callback: impl CallbackDefinition + 'static,
         duration: impl Into<ExecutionDuration>,
     ) -> &mut callback_graph::CallbackRegistration {
-        self.add_scheduled_callback(
-            name,
-            callback,
-            duration,
-            CallbackSchedule::input_triggered(),
-        )
+        let schedule = duration.into().apply(CallbackSchedule::input_triggered());
+        self.callbacks
+            .add_callback(name.into(), callback)
+            .schedule(schedule)
     }
     /// Register timing/pool policies. The required duration argument determines
     /// modeled occupancy, overriding any duration on `schedule`.
@@ -363,8 +361,10 @@ impl UnitTestExecutorBuilder {
         duration: impl Into<ExecutionDuration>,
         schedule: CallbackSchedule,
     ) -> &mut callback_graph::CallbackRegistration {
+        let schedule = duration.into().apply(schedule);
         self.callbacks
-            .add_callback(name.into(), callback, duration.into().apply(schedule))
+            .add_callback(name.into(), callback)
+            .schedule(schedule)
     }
     pub fn install_plugin<P: TestPlugin>(&mut self, plugin: P) {
         self.plugins.push(Box::new(plugin));

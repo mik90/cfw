@@ -126,42 +126,41 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, values: CalculationResults) -> Gra
                 step: spec.step,
                 remaining: MESSAGES_PER_SOURCE,
             },
+        )
+        .schedule(
             CallbackSchedule::periodic(SOURCE_PUBLISH_PERIOD)
                 .in_pool(PoolIndex::new(0))
                 .with_execution_duration(Duration::from_micros(1)),
         )
         .output_channel("output", raw);
     }
-    app.add_callback(
-        "add",
-        AddCallback,
-        CallbackSchedule::input_triggered()
-            .in_pool(PoolIndex::new(0))
-            .with_execution_duration(Duration::from_micros(10)),
-    )
-    .input_channel("a", "raw_0")
-    .input_channel("b", "raw_1")
-    .output_channel("output", "add");
-    app.add_callback(
-        "sub",
-        SubtractCallback,
-        CallbackSchedule::input_triggered()
-            .in_pool(PoolIndex::new(0))
-            .with_execution_duration(Duration::from_micros(12)),
-    )
-    .input_channel("a", "raw_2")
-    .input_channel("b", "raw_3")
-    .output_channel("output", "sub");
-    app.add_callback(
-        "sink",
-        AddSubtractMergerCallback { values, stop },
-        CallbackSchedule::input_triggered()
-            .in_pool(PoolIndex::new(1))
-            .with_execution_duration(Duration::from_micros(50)),
-    )
-    .input_channel("add", "add")
-    .input_channel("sub", "sub")
-    .output_channel("output", "result");
+    app.add_callback("add", AddCallback)
+        .schedule(
+            CallbackSchedule::input_triggered()
+                .in_pool(PoolIndex::new(0))
+                .with_execution_duration(Duration::from_micros(10)),
+        )
+        .input_channel("a", "raw_0")
+        .input_channel("b", "raw_1")
+        .output_channel("output", "add");
+    app.add_callback("sub", SubtractCallback)
+        .schedule(
+            CallbackSchedule::input_triggered()
+                .in_pool(PoolIndex::new(0))
+                .with_execution_duration(Duration::from_micros(12)),
+        )
+        .input_channel("a", "raw_2")
+        .input_channel("b", "raw_3")
+        .output_channel("output", "sub");
+    app.add_callback("sink", AddSubtractMergerCallback { values, stop })
+        .schedule(
+            CallbackSchedule::input_triggered()
+                .in_pool(PoolIndex::new(1))
+                .with_execution_duration(Duration::from_micros(50)),
+        )
+        .input_channel("add", "add")
+        .input_channel("sub", "sub")
+        .output_channel("output", "result");
     app.plan().unwrap()
 }
 

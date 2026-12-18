@@ -134,22 +134,17 @@ fn main() {
         app.add_callback(
             format!("producer_{set}"),
             IncrementingIntegerPublisher { value: 0 },
-            CallbackSchedule::periodic(period),
         )
+        .schedule(CallbackSchedule::periodic(period))
         .output_channel("output", &integer_channel);
-        app.add_callback(
-            format!("calculator_{set}"),
-            FizzBuzzCalculator,
-            CallbackSchedule::input_triggered(),
-        )
-        .input_channel("integer", integer_channel);
+        app.add_callback(format!("calculator_{set}"), FizzBuzzCalculator)
+            .input_channel("integer", integer_channel);
     }
     app.add_callback(
         "collector",
         StringCollector {
             counter: counter.clone(),
         },
-        CallbackSchedule::input_triggered(),
     );
     let storage = app.allocate().expect("allocate profiling graph");
     let graph = storage.build().expect("build profiling graph");

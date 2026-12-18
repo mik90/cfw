@@ -22,7 +22,7 @@ use callback::callback;
 use callback::executor::ExecutorStopToken;
 use callback::foreign_input::{ForeignInputError, ForeignInputPublisher, ForeignInputSource};
 use callback::wake::Wake;
-use callback_graph::{ApplicationBuilder, BuildError, CallbackSchedule, ThreadPoolConfig};
+use callback_graph::{ApplicationBuilder, BuildError, ThreadPoolConfig};
 use live_executor::LiveExecutor;
 
 pub const WAKEUPS_CHANNEL: &str = "wakeups";
@@ -216,11 +216,7 @@ impl Wake for StopWake {
 pub fn run(counts: &[u64]) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
     let total = Arc::new(AtomicU64::new(0));
     let mut app = ApplicationBuilder::new();
-    app.add_callback(
-        ACCUMULATOR,
-        Accumulator::new(Arc::clone(&total)),
-        CallbackSchedule::input_triggered(),
-    );
+    app.add_callback(ACCUMULATOR, Accumulator::new(Arc::clone(&total)));
 
     let mut plan = app.plan()?;
     let input = plan.foreign_input::<u64>(WAKEUPS_CHANNEL, CAPACITY)?;

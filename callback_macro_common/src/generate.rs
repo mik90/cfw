@@ -4,7 +4,7 @@ use crate::registration::generate_registration;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
-pub fn callback(callback: &CallbackSpec) -> TokenStream {
+pub fn callback(callback: &CallbackSpec, schedule_method: TokenStream) -> TokenStream {
     let item = callback
         .item
         .as_ref()
@@ -13,8 +13,12 @@ pub fn callback(callback: &CallbackSpec) -> TokenStream {
     let inputs_name = format_ident!("{}Inputs", callback.name);
     let outputs_name = format_ident!("{}Outputs", callback.name);
     let declaration = declaration(callback, &declaration_name);
-    let registration =
-        generate_registration(&callback.self_ty, &declaration_name, &callback.endpoints);
+    let registration = generate_registration(
+        &callback.self_ty,
+        &declaration_name,
+        &callback.endpoints,
+        Some(schedule_method),
+    );
     let inputs = collection(&callback.endpoints, &inputs_name, true);
     let outputs = collection(&callback.endpoints, &outputs_name, false);
     let invocation = invocation(callback);
@@ -109,8 +113,12 @@ fn bazel_impl(callback: &CallbackSpec, api: &syn::Path) -> TokenStream {
     let inputs_name = format_ident!("{}Inputs", callback.name);
     let outputs_name = format_ident!("{}Outputs", callback.name);
     let declaration = declaration(callback, &declaration_name);
-    let registration =
-        generate_registration(&callback.self_ty, &declaration_name, &callback.endpoints);
+    let registration = generate_registration(
+        &callback.self_ty,
+        &declaration_name,
+        &callback.endpoints,
+        None,
+    );
     let inputs = collection(&callback.endpoints, &inputs_name, true);
     let outputs = collection(&callback.endpoints, &outputs_name, false);
     let invocation = bazel_invocation(callback, api);

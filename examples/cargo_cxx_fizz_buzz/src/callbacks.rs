@@ -242,20 +242,15 @@ mod tests {
     fn cxx_calculator_runs_under_live_executor() {
         let collector = StringCollector::default();
         let mut app = callback_graph::ApplicationBuilder::new();
-        app.add_callback(
-            "producer",
-            IncrementingIntegerPublisher::default(),
-            CallbackSchedule::periodic(Duration::from_millis(10))
-                .with_execution_duration(Duration::from_millis(1)),
-        );
-        app.add_callback(
-            "calculator",
-            FizzBuzzCalculator::new(),
+        app.add_callback("producer", IncrementingIntegerPublisher::default())
+            .schedule(
+                CallbackSchedule::periodic(Duration::from_millis(10))
+                    .with_execution_duration(Duration::from_millis(1)),
+            );
+        app.add_callback("calculator", FizzBuzzCalculator::new()).schedule(
             CallbackSchedule::input_triggered().with_execution_duration(Duration::from_millis(1)),
         );
-        app.add_callback(
-            "collector",
-            collector.clone(),
+        app.add_callback("collector", collector.clone()).schedule(
             CallbackSchedule::input_triggered().with_execution_duration(Duration::from_millis(1)),
         );
         let storage = app.allocate().unwrap();

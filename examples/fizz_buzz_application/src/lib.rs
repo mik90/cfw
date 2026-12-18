@@ -24,20 +24,12 @@ fn application(
 ) -> ApplicationBuilder {
     let mut app = ApplicationBuilder::new();
     if producer {
-        app.add_callback(
-            PRODUCER,
-            IncrementingIntegerPublisher::default(),
-            IncrementingIntegerPublisher::schedule(),
-        );
+        app.add_callback(PRODUCER, IncrementingIntegerPublisher::default());
     }
     if calculator {
-        app.add_callback(
-            CALCULATOR,
-            FizzBuzzCalculator,
-            FizzBuzzCalculator::schedule(),
-        );
+        app.add_callback(CALCULATOR, FizzBuzzCalculator);
     }
-    app.add_callback(COLLECTOR, collected.clone(), StringCollector::schedule());
+    app.add_callback(COLLECTOR, collected.clone());
     app
 }
 

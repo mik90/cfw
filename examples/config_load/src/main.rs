@@ -33,7 +33,7 @@ impl MyTask {
 #[derive(Default)]
 struct ConfigLoader {}
 
-#[callback]
+#[callback(schedule = CallbackSchedule::on_start())]
 impl ConfigLoader {
     fn run(&self, #[cfw(channel = CONFIG_CHANNEL)] config_output: Output<MyConfig>) {
         let config_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/my_config.json");
@@ -71,12 +71,6 @@ impl ConfigLoader {
         );
         config_output.write(parsed_config).send();
     }
-
-    fn schedule() -> CallbackSchedule {
-        // Modelling config load executiond uration isn't really that important, but we do need
-        // to configure it.
-        CallbackSchedule::on_start().with_execution_duration(Duration::from_millis(10))
-    }
 }
 
 #[derive(Default)]
@@ -95,10 +89,6 @@ impl RuntimeTaskConfigurator {
             configured_task.config.value
         );
         task.write(configured_task).send();
-    }
-
-    fn schedule() -> CallbackSchedule {
-        CallbackSchedule::input_triggered().with_execution_duration(Duration::from_millis(10))
     }
 }
 
@@ -122,13 +112,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // - Changing the callback across different graphs, each with hardcoded path
         // - Expecting config to be at a certain path via symlink, and only resolving at runtime
         ConfigLoader::default(),
-        ConfigLoader::schedule(),
     );
-    application_builder.add_callback(
-        "TaskConfigurator",
-        RuntimeTaskConfigurator::default(),
-        RuntimeTaskConfigurator::schedule(),
-    );
+    application_builder.add_callback("TaskConfigurator", RuntimeTaskConfigurator::default());
 
     let storage = application_builder.allocate()?;
     let (graph, _) = storage.bind_and_build()?;

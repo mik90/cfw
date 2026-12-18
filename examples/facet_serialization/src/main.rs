@@ -121,7 +121,10 @@ facet_loggable!(MyCustomData);
 /// Publishes `MyCustomData` on the `custom_data` channel every 100ms.
 struct MyCallback {}
 
-#[callback]
+#[callback(
+    schedule = CallbackSchedule::periodic(Duration::from_millis(100)),
+    execution_duration = Duration::from_micros(100)
+)]
 impl MyCallback {
     fn run(
         &self,
@@ -161,12 +164,7 @@ fn run_live(
         return Ok(());
     }
     let mut app = ApplicationBuilder::new();
-    app.add_callback(
-        "CustomCallback",
-        MyCallback {},
-        CallbackSchedule::periodic(Duration::from_millis(100))
-            .with_execution_duration(Duration::from_micros(100)),
-    );
+    app.add_callback("CustomCallback", MyCallback {});
     let mut plan = app.plan()?;
     let captures = GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(32))?;
     let storage = plan.allocate()?;

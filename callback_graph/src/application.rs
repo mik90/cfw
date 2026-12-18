@@ -1,9 +1,7 @@
 //! Declaration-driven construction with externally owned channel storage.
 use callback::CallbackName;
 
-use crate::{
-    BuildError, CallbackDefinition, CallbackRegistration, CallbackSchedule, GraphPlan, GraphStorage,
-};
+use crate::{BuildError, CallbackDefinition, CallbackRegistration, GraphPlan, GraphStorage};
 
 /// Collect callbacks whose channel annotations provide the default wiring.
 #[derive(Default)]
@@ -16,15 +14,18 @@ impl ApplicationBuilder {
         Self::default()
     }
 
-    /// Configure per-instance wiring through the returned registration.
-    pub fn add_callback(
+    /// Register a callback with its declared schedule; the returned registration
+    /// supports per-instance schedule and channel overrides.
+    pub fn add_callback<C>(
         &mut self,
         name: impl Into<CallbackName>,
-        callback: impl CallbackDefinition + 'static,
-        schedule: CallbackSchedule,
-    ) -> &mut CallbackRegistration {
+        callback: C,
+    ) -> &mut CallbackRegistration
+    where
+        C: CallbackDefinition + 'static,
+    {
         self.callbacks
-            .push(CallbackRegistration::new(name, callback, schedule));
+            .push(CallbackRegistration::new(name, callback, C::schedule()));
         self.callbacks.last_mut().unwrap()
     }
 
