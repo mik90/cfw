@@ -261,22 +261,28 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             arguments.push(None);
             continue;
         }
-        let kind = match segment.ident.to_string().as_str() {
-            "Input" | "OptionalInput" | "InputSpan" if reference.is_none() => EndpointKind::Input,
-            "RequiredInput" if reference.is_none() => EndpointKind::Required,
-            "Output" if reference.is_none() => EndpointKind::Output,
-            "OutputDefault" if reference.is_none() => EndpointKind::OutputDefault,
-            "OutputUninit" if reference.is_none() => EndpointKind::Uninit,
-            "OutputSpan" if reference.is_none() => EndpointKind::OutputSpan,
-            "Iox2OptionalInput" if reference.is_none() => EndpointKind::IoxInput,
-            "Iox2SpanInput" if reference.is_none() => EndpointKind::IoxSpan,
-            "Iox2Output" if reference.is_none() => EndpointKind::IoxOutput,
-            "Iox2Event" if reference.is_none() => EndpointKind::IoxEvent,
-            "Iox2NotifyOutput" if reference.is_none() => EndpointKind::IoxNotifier,
+        let (kind, repeated) = match segment.ident.to_string().as_str() {
+            "Input" | "OptionalInput" | "InputSpan" if reference.is_none() => {
+                (EndpointKind::Input, false)
+            }
+            "RepeatedInput" if reference.is_none() => (EndpointKind::Input, true),
+            "RequiredInput" if reference.is_none() => (EndpointKind::Required, false),
+            "RepeatedRequiredInput" if reference.is_none() => (EndpointKind::Required, true),
+            "Output" if reference.is_none() => (EndpointKind::Output, false),
+            "RepeatedOutput" if reference.is_none() => (EndpointKind::Output, true),
+            "OutputDefault" if reference.is_none() => (EndpointKind::OutputDefault, false),
+            "RepeatedOutputDefault" if reference.is_none() => (EndpointKind::OutputDefault, true),
+            "OutputUninit" if reference.is_none() => (EndpointKind::Uninit, false),
+            "OutputSpan" if reference.is_none() => (EndpointKind::OutputSpan, false),
+            "Iox2OptionalInput" if reference.is_none() => (EndpointKind::IoxInput, false),
+            "Iox2SpanInput" if reference.is_none() => (EndpointKind::IoxSpan, false),
+            "Iox2Output" if reference.is_none() => (EndpointKind::IoxOutput, false),
+            "Iox2Event" if reference.is_none() => (EndpointKind::IoxEvent, false),
+            "Iox2NotifyOutput" if reference.is_none() => (EndpointKind::IoxNotifier, false),
             _ => {
                 return Err(syn::Error::new_spanned(
                     &arg.ty,
-                    "expected Input, RequiredInput, OptionalInput, InputSpan, Output, OutputDefault, OutputUninit, OutputSpan, or &Context",
+                    "expected Input, RequiredInput, OptionalInput, InputSpan, RepeatedInput, RepeatedRequiredInput, Output, OutputDefault, OutputUninit, OutputSpan, RepeatedOutput, RepeatedOutputDefault, or &Context",
                 ));
             }
         };
@@ -370,6 +376,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             forwardable,
             forwards,
             forwarded: None,
+            repeated,
             name,
             payload,
             kind,
@@ -452,6 +459,10 @@ mod tests {
             "impl Callback { fn run(&mut self, input: InputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, output: OutputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Iox2SpanInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(channel = \"x\")] input: RepeatedInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, input: RepeatedInput<u64, Forwardable>) {} }",
+            "impl Callback { fn run(&mut self, input: RepeatedInput<u64>, #[cfw(forwards(source = input))] output: Output<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(trigger = true)] output: RepeatedOutput<u64>) {} }",
         ] {
             assert!(
                 expand(

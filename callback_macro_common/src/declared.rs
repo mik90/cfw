@@ -193,22 +193,26 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         return Err(syn::Error::new_spanned(ty, "expected a typed endpoint"));
     };
     let segment = path.path.segments.last().unwrap();
-    let kind = match (input, segment.ident.to_string().as_str()) {
-        (true, "Input" | "OptionalInput" | "InputSpan") => EndpointKind::Input,
-        (true, "RequiredInput") => EndpointKind::Required,
-        (true, "Iox2OptionalInput") => EndpointKind::IoxInput,
-        (true, "Iox2SpanInput") => EndpointKind::IoxSpan,
-        (true, "Iox2Event") => EndpointKind::IoxEvent,
-        (false, "Output") => EndpointKind::Output,
-        (false, "OutputDefault") => EndpointKind::OutputDefault,
-        (false, "OutputUninit") => EndpointKind::Uninit,
-        (false, "OutputSpan") => EndpointKind::OutputSpan,
-        (false, "Iox2Output") => EndpointKind::IoxOutput,
-        (false, "Iox2NotifyOutput") => EndpointKind::IoxNotifier,
+    let (kind, repeated) = match (input, segment.ident.to_string().as_str()) {
+        (true, "Input" | "OptionalInput" | "InputSpan") => (EndpointKind::Input, false),
+        (true, "RepeatedInput") => (EndpointKind::Input, true),
+        (true, "RequiredInput") => (EndpointKind::Required, false),
+        (true, "RepeatedRequiredInput") => (EndpointKind::Required, true),
+        (true, "Iox2OptionalInput") => (EndpointKind::IoxInput, false),
+        (true, "Iox2SpanInput") => (EndpointKind::IoxSpan, false),
+        (true, "Iox2Event") => (EndpointKind::IoxEvent, false),
+        (false, "Output") => (EndpointKind::Output, false),
+        (false, "RepeatedOutput") => (EndpointKind::Output, true),
+        (false, "OutputDefault") => (EndpointKind::OutputDefault, false),
+        (false, "RepeatedOutputDefault") => (EndpointKind::OutputDefault, true),
+        (false, "OutputUninit") => (EndpointKind::Uninit, false),
+        (false, "OutputSpan") => (EndpointKind::OutputSpan, false),
+        (false, "Iox2Output") => (EndpointKind::IoxOutput, false),
+        (false, "Iox2NotifyOutput") => (EndpointKind::IoxNotifier, false),
         _ => {
             return Err(syn::Error::new_spanned(
                 &ty,
-                "expected Input, OptionalInput, InputSpan, RequiredInput, Output, OutputDefault, OutputUninit, OutputSpan, Iox2OptionalInput, Iox2SpanInput, Iox2Output, Iox2Event, or Iox2NotifyOutput",
+                "expected Input, OptionalInput, InputSpan, RepeatedInput, RequiredInput, RepeatedRequiredInput, Output, RepeatedOutput, OutputDefault, RepeatedOutputDefault, OutputUninit, OutputSpan, Iox2OptionalInput, Iox2SpanInput, Iox2Output, Iox2Event, or Iox2NotifyOutput",
             ));
         }
     };
@@ -318,6 +322,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         forwardable,
         forwards,
         forwarded,
+        repeated,
         name,
         payload,
         kind,

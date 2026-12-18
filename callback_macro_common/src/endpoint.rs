@@ -28,6 +28,7 @@ pub struct Endpoint {
     pub forwardable: bool,
     pub forwards: Vec<(syn::Ident, syn::Ident)>,
     pub forwarded: Option<ForwardedFamily>,
+    pub repeated: bool,
     pub name: syn::Ident,
     pub payload: Type,
     pub kind: EndpointKind,
@@ -101,6 +102,38 @@ pub(crate) fn validate_endpoint_policies(
 
 pub fn validate_endpoints(endpoints: &[Endpoint]) -> syn::Result<()> {
     for endpoint in endpoints {
+        if endpoint.repeated {
+            if endpoint.channel.is_some() {
+                return Err(syn::Error::new_spanned(
+                    &endpoint.name,
+                    "repeated endpoints take channels from graph configuration, not channel annotations",
+                ));
+            }
+            if endpoint.forwardable {
+                return Err(syn::Error::new_spanned(
+                    &endpoint.name,
+                    "repeated inputs are read-only",
+                ));
+            }
+            if !endpoint.forwards.is_empty() || endpoint.forwarded.is_some() {
+                return Err(syn::Error::new_spanned(
+                    &endpoint.name,
+                    "forwarding is not supported on repeated endpoints",
+                ));
+            }
+            if !matches!(
+                endpoint.kind,
+                EndpointKind::Input
+                    | EndpointKind::Required
+                    | EndpointKind::Output
+                    | EndpointKind::OutputDefault
+            ) {
+                return Err(syn::Error::new_spanned(
+                    &endpoint.name,
+                    "repeated endpoints support Input, RequiredInput, Output, and OutputDefault only",
+                ));
+            }
+        }
         if !endpoint.forwards.is_empty()
             && !matches!(
                 endpoint.kind,

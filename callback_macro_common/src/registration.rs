@@ -22,7 +22,7 @@ pub fn generate_registration(
             return quote!();
         }
     }
-    let mut channel_names = Vec::new();
+    let mut channel_lists = Vec::new();
     let mut keys = Vec::new();
     let mut bindings = Vec::new();
     let mut schema = Vec::new();
@@ -36,13 +36,9 @@ pub fn generate_registration(
             capacity,
             trigger,
             keep,
+            forwardable,
             ..
         } = endpoint;
-        let channel = endpoint
-            .channel
-            .as_ref()
-            .map(|c| quote!(#c))
-            .unwrap_or_else(|| quote!(stringify!(#name)));
         let direction = if matches!(
             endpoint.kind,
             EndpointKind::Input
@@ -55,67 +51,142 @@ pub fn generate_registration(
         } else {
             quote!(Output)
         };
-        schema.push(quote!((stringify!(#name), ::callback_graph::EndpointDirection::#direction)));
-        channel_names.push(quote!(__cfw_overrides.resolve(stringify!(#name), ::callback_graph::EndpointDirection::#direction, || {
-            let value = #channel;
-            ::callback_graph::ChannelName::new(::core::convert::AsRef::<str>::as_ref(&value))
-        })?));
+        let multiplicity = if endpoint.repeated {
+            quote!(Repeated)
+        } else {
+            quote!(Single)
+        };
+        schema.push(quote!((
+            stringify!(#name),
+            ::callback_graph::EndpointDirection::#direction,
+            ::callback_graph::EndpointMultiplicity::#multiplicity
+        )));
+        if endpoint.repeated {
+            channel_lists.push(quote!(
+                __cfw_overrides.resolve_repeated(
+                    stringify!(#name),
+                    ::callback_graph::EndpointDirection::#direction,
+                )?
+            ));
+        } else {
+            let channel = endpoint
+                .channel
+                .as_ref()
+                .map(|c| quote!(#c))
+                .unwrap_or_else(|| quote!(stringify!(#name)));
+            channel_lists.push(quote!(vec![__cfw_overrides.resolve(
+                stringify!(#name),
+                ::callback_graph::EndpointDirection::#direction,
+                || {
+                    let value = #channel;
+                    ::callback_graph::ChannelName::new(::core::convert::AsRef::<str>::as_ref(&value))
+                }
+            )?]));
+        }
         let family = endpoint
             .forwarded
             .clone()
             .or_else(|| forwarded_family(payload));
-        let (key, binding) = if let Some(ForwardedFamily { message, sources }) = &family {
-            if !matches!(endpoint.kind, EndpointKind::Input | EndpointKind::Required) {
-                let fields = endpoint.forwards.iter().map(|(field,input)| {
-                    let (idx, input_endpoint) = endpoints.iter().enumerate().find(|(_,p)| p.name == *input).unwrap();
-                    let ty = canonical_type(&input_endpoint.payload);
-                    quote!((stringify!(#field),stringify!(#input),__cfw_names[#idx].as_str(),::std::any::TypeId::of::<#ty>()))
-                });
-                mappings.push(quote!(__cfw_plan.map_forwarding::<#sources>(stringify!(#name),&__cfw_names[#index],&[#(#fields),*])?;));
+        let channel_ref = if endpoint.repeated {
+            quote!(__cfw_channel)
+        } else {
+            quote!(&__cfw_channels[#index][0])
+        };
+        let plan_call = |channel: proc_macro2::TokenStream| {
+            if let Some(ForwardedFamily { message, sources }) = &family {
+                match endpoint.kind {
+                    EndpointKind::Input | EndpointKind::Required => {
+                        quote!(__cfw_plan.bundle_subscriber::<#message,#sources>(#channel, #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
+                    }
+                    _ => {
+                        quote!(__cfw_plan.bundle_publisher::<#message,#sources>(#channel, #capacity))
+                    }
+                }
+            } else {
+                match endpoint.kind {
+                    EndpointKind::IoxInput | EndpointKind::IoxSpan => {
+                        quote!(::callback_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, #channel, #capacity, #keep))
+                    }
+                    EndpointKind::IoxOutput => {
+                        quote!(::callback_iox2::Iox2GraphPlanExt::ipc_publisher::<#payload>(__cfw_plan, #channel, #capacity))
+                    }
+                    EndpointKind::IoxEvent => {
+                        quote!(::callback_iox2::Iox2GraphPlanExt::event(__cfw_plan, #channel, #capacity))
+                    }
+                    EndpointKind::IoxNotifier => {
+                        quote!(::callback_iox2::Iox2GraphPlanExt::notifier(__cfw_plan, #channel))
+                    }
+                    EndpointKind::Input | EndpointKind::Required => {
+                        quote!(__cfw_plan.subscriber::<#payload>(#channel, #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
+                    }
+                    _ => {
+                        quote!(__cfw_plan.publisher::<#payload>(#channel, #capacity))
+                    }
+                }
             }
+        };
+        if endpoint.repeated {
+            let call = plan_call(quote!(__cfw_channel.as_str()));
+            keys.push(quote!({
+                let __cfw_field_channels = &__cfw_channels[#index];
+                let mut __cfw_keys = ::std::vec::Vec::with_capacity(__cfw_field_channels.len());
+                for (__cfw_slot, __cfw_channel) in __cfw_field_channels.iter().enumerate() {
+                    let __cfw_slot_name = format!("{}[{}]", stringify!(#name), __cfw_slot);
+                    let __cfw_key = #call.map_err(|error| ::callback_graph::BuildError(format!("endpoint '{}': {}", __cfw_slot_name, error)))?;
+                    __cfw_plan.annotate_last_endpoint(&__cfw_slot_name, #forwardable);
+                    __cfw_keys.push(__cfw_key);
+                }
+                __cfw_keys
+            }));
+        } else {
+            let call = plan_call(channel_ref.clone());
+            keys.push(quote!({
+                let key = #call.map_err(|error| ::callback_graph::BuildError(format!("endpoint '{}': {}", stringify!(#name), error)))?;
+                __cfw_plan.annotate_last_endpoint(stringify!(#name), #forwardable);
+                key
+            }));
+        }
+        let binding = if endpoint.repeated {
+            quote!({
+                let mut __cfw_bindings_for_endpoint = ::std::vec::Vec::with_capacity(__cfw_channels[#index].len());
+                for __cfw_channel in &__cfw_channels[#index] {
+                    __cfw_bindings_for_endpoint.push(__cfw_bindings.native::<#payload>(__cfw_channel)?);
+                }
+                __cfw_bindings_for_endpoint
+            })
+        } else if let Some(ForwardedFamily { message, sources }) = &family {
             match endpoint.kind {
-                EndpointKind::Input | EndpointKind::Required => (
-                    quote!(__cfw_plan.bundle_subscriber::<#message,#sources>(&__cfw_names[#index], #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep })),
-                    quote!(__cfw_bindings.bundle::<#message,#sources>(&__cfw_names[#index])?),
-                ),
+                EndpointKind::Input | EndpointKind::Required => {
+                    quote!(__cfw_bindings.bundle::<#message,#sources>(#channel_ref)?)
+                }
                 EndpointKind::IoxInput
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxOutput
                 | EndpointKind::IoxEvent
                 | EndpointKind::IoxNotifier => return quote!(),
-                _ => (
-                    quote!(__cfw_plan.bundle_publisher::<#message,#sources>(&__cfw_names[#index], #capacity)),
-                    quote!(__cfw_bindings.bundle::<#message,#sources>(&__cfw_names[#index])?),
-                ),
+                _ => quote!(__cfw_bindings.bundle::<#message,#sources>(#channel_ref)?),
             }
         } else {
             match endpoint.kind {
-                EndpointKind::IoxInput | EndpointKind::IoxSpan => (
-                    quote!(::callback_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, &__cfw_names[#index], #capacity, #keep)),
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, &__cfw_names[#index])?),
-                ),
-                EndpointKind::IoxOutput => (
-                    quote!(::callback_iox2::Iox2GraphPlanExt::ipc_publisher::<#payload>(__cfw_plan, &__cfw_names[#index], #capacity)),
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, &__cfw_names[#index])?),
-                ),
-                EndpointKind::IoxEvent => (
-                    quote!(::callback_iox2::Iox2GraphPlanExt::event(__cfw_plan, &__cfw_names[#index], #capacity)),
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, &__cfw_names[#index])?),
-                ),
-                EndpointKind::IoxNotifier => (
-                    quote!(::callback_iox2::Iox2GraphPlanExt::notifier(__cfw_plan, &__cfw_names[#index])),
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, &__cfw_names[#index])?),
-                ),
-                EndpointKind::Input | EndpointKind::Required => (
-                    quote!(__cfw_plan.subscriber::<#payload>(&__cfw_names[#index], #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep })),
-                    quote!(__cfw_bindings.native::<#payload>(&__cfw_names[#index])?),
-                ),
-                _ => (
-                    quote!(__cfw_plan.publisher::<#payload>(&__cfw_names[#index], #capacity)),
-                    quote!(__cfw_bindings.native::<#payload>(&__cfw_names[#index])?),
-                ),
+                EndpointKind::IoxInput | EndpointKind::IoxSpan => {
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
+                }
+                EndpointKind::IoxOutput => {
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
+                }
+                EndpointKind::IoxEvent => {
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, #channel_ref)?)
+                }
+                EndpointKind::IoxNotifier => {
+                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, #channel_ref)?)
+                }
+                EndpointKind::Input | EndpointKind::Required => {
+                    quote!(__cfw_bindings.native::<#payload>(#channel_ref)?)
+                }
+                _ => quote!(__cfw_bindings.native::<#payload>(#channel_ref)?),
             }
         };
+        bindings.push(binding);
         if let Some(ForwardedFamily { message, sources }) = &family {
             let retype = if matches!(endpoint.kind, EndpointKind::Input | EndpointKind::Required) {
                 quote!(subscriber_key)
@@ -128,28 +199,67 @@ pub fn generate_registration(
         } else {
             rebuilt_keys.push(quote!(__cfw_declaration.#name));
         }
-        let forwardable = endpoint.forwardable;
-        keys.push(quote!({
-            let key = #key.map_err(|error| ::callback_graph::BuildError(format!("endpoint '{}': {}", stringify!(#name), error)))?;
-            __cfw_plan.annotate_last_endpoint(stringify!(#name), #forwardable);
-            key
-        }));
-        bindings.push(binding);
-        let capture_kind = match endpoint.kind {
-            EndpointKind::IoxEvent | EndpointKind::IoxNotifier => None,
-            EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => Some(true),
-            _ => Some(false),
-        };
-        if let Some(ForwardedFamily { message, sources }) = family {
-            captures.push(quote!(::callback_graph::bundle::CaptureProbe::<#message,#sources>::default().register(__cfw_plan, &__cfw_names[#index])?;));
-        } else if let Some(iox2) = capture_kind {
-            if iox2 {
-                captures.push(quote!(::callback_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, &__cfw_names[#index])?;));
-                captures.push(quote!(::callback_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, &__cfw_names[#index])?;));
-            } else {
-                captures.push(quote!(::callback_graph::capture::CaptureProbe::<#payload>::default().register_native(__cfw_plan, &__cfw_names[#index])?;));
-                captures.push(quote!(::callback_graph::replay::DecodeProbe::<#payload>::default().register_native(__cfw_plan, &__cfw_names[#index])?;));
+        if let Some(ForwardedFamily { message, sources }) = &family {
+            captures.push(quote!(::callback_graph::bundle::CaptureProbe::<#message,#sources>::default().register(__cfw_plan, #channel_ref)?;));
+        } else {
+            let capture_kind = match endpoint.kind {
+                EndpointKind::IoxEvent | EndpointKind::IoxNotifier => None,
+                EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
+                    Some(true)
+                }
+                _ => Some(false),
+            };
+            if let Some(iox2) = capture_kind {
+                if endpoint.repeated {
+                    let capture = if iox2 {
+                        quote!(
+                            ::callback_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, __cfw_channel.as_str())?;
+                            ::callback_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, __cfw_channel.as_str())?;
+                        )
+                    } else {
+                        quote!(
+                            ::callback_graph::capture::CaptureProbe::<#payload>::default().register_native(__cfw_plan, __cfw_channel.as_str())?;
+                            ::callback_graph::replay::DecodeProbe::<#payload>::default().register_native(__cfw_plan, __cfw_channel.as_str())?;
+                        )
+                    };
+                    captures.push(quote!(
+                        for __cfw_channel in &__cfw_channels[#index] {
+                            #capture
+                        }
+                    ));
+                } else if iox2 {
+                    captures.push(quote!(::callback_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, #channel_ref)?;));
+                    captures.push(quote!(::callback_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, #channel_ref)?;));
+                } else {
+                    captures.push(quote!(::callback_graph::capture::CaptureProbe::<#payload>::default().register_native(__cfw_plan, #channel_ref)?;));
+                    captures.push(quote!(::callback_graph::replay::DecodeProbe::<#payload>::default().register_native(__cfw_plan, #channel_ref)?;));
+                }
             }
+        }
+        if let Some(ForwardedFamily { sources, .. }) = &family
+            && !matches!(endpoint.kind, EndpointKind::Input | EndpointKind::Required)
+        {
+            let fields = endpoint.forwards.iter().map(|(field, input)| {
+                let (input_index, input_endpoint) = endpoints
+                    .iter()
+                    .enumerate()
+                    .find(|(_, p)| p.name == *input)
+                    .unwrap();
+                let ty = canonical_type(&input_endpoint.payload);
+                quote!((
+                    stringify!(#field),
+                    stringify!(#input),
+                    __cfw_channels[#input_index][0].as_str(),
+                    ::std::any::TypeId::of::<#ty>()
+                ))
+            });
+            mappings.push(quote!(
+                __cfw_plan.map_forwarding::<#sources>(
+                    stringify!(#name),
+                    &__cfw_channels[#index][0],
+                    &[#(#fields),*]
+                )?;
+            ));
         }
     }
     let iox2_imports = if endpoints.iter().any(|endpoint| {
@@ -174,7 +284,7 @@ pub fn generate_registration(
             #schedule_method
             fn register(self: Box<Self>, __cfw_plan: &mut ::callback_graph::GraphPlan, __cfw_overrides: &::callback_graph::ChannelOverrides) -> Result<::callback_graph::CallbackBinding, ::callback_graph::BuildError> {
                 __cfw_overrides.validate(&[#(#schema),*])?;
-                let __cfw_names: Vec<::callback_graph::ChannelName> = vec![#(#channel_names),*];
+                let __cfw_channels: ::std::vec::Vec<::std::vec::Vec<::callback_graph::ChannelName>> = vec![#(#channel_lists),*];
                 let __cfw_declaration = #declaration::from_keys(#(#keys),*);
                 use ::callback_graph::capture::MaybeCapture as _;
                 use ::callback_graph::replay::MaybeDecode as _;

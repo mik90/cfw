@@ -340,3 +340,86 @@ impl<T> DerefMut for OutputSpanEntry<'_, '_, '_, T> {
         self.value_mut()
     }
 }
+
+/// Borrowed view over a variable-count output configured at graph build time.
+pub struct RepeatedOutput<'output, 'graph_storage, T> {
+    publishers: &'output mut [Publisher<'graph_storage, T>],
+}
+
+impl<'output, 'graph_storage, T> RepeatedOutput<'output, 'graph_storage, T> {
+    pub fn new(publishers: &'output mut [Publisher<'graph_storage, T>]) -> Self {
+        Self { publishers }
+    }
+
+    pub fn len(&self) -> usize {
+        self.publishers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.publishers.is_empty()
+    }
+
+    pub fn channel_name(&self, index: usize) -> Option<&str> {
+        self.publishers.get(index).map(Publisher::channel_name)
+    }
+
+    pub fn get_mut(&mut self, index: usize) -> Option<Output<'_, 'graph_storage, T>> {
+        let publisher = self.publishers.get_mut(index)?;
+        Some(
+            publisher
+                .loan_uninit()
+                .expect("callback output loan failed"),
+        )
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = Output<'_, 'graph_storage, T>> + '_ {
+        self.publishers.iter_mut().map(|publisher| {
+            publisher
+                .loan_uninit()
+                .expect("callback output loan failed")
+        })
+    }
+}
+
+/// Borrowed view over a variable-count default-initialized output configured at
+/// graph build time.
+pub struct RepeatedOutputDefault<'output, 'graph_storage, T> {
+    publishers: &'output mut [Publisher<'graph_storage, T>],
+}
+
+impl<'output, 'graph_storage, T> RepeatedOutputDefault<'output, 'graph_storage, T> {
+    pub fn new(publishers: &'output mut [Publisher<'graph_storage, T>]) -> Self {
+        Self { publishers }
+    }
+
+    pub fn len(&self) -> usize {
+        self.publishers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.publishers.is_empty()
+    }
+
+    pub fn channel_name(&self, index: usize) -> Option<&str> {
+        self.publishers.get(index).map(Publisher::channel_name)
+    }
+}
+
+impl<'output, 'graph_storage, T: Default> RepeatedOutputDefault<'output, 'graph_storage, T> {
+    pub fn get_mut(&mut self, index: usize) -> Option<OutputDefault<'_, 'graph_storage, T>> {
+        let publisher = self.publishers.get_mut(index)?;
+        Some(
+            publisher
+                .loan(T::default())
+                .expect("callback output loan failed"),
+        )
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = OutputDefault<'_, 'graph_storage, T>> + '_ {
+        self.publishers.iter_mut().map(|publisher| {
+            publisher
+                .loan(T::default())
+                .expect("callback output loan failed")
+        })
+    }
+}

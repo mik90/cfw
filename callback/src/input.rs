@@ -65,3 +65,80 @@ impl<MessageType, Modifiers> Deref for RequiredInput<'_, '_, MessageType, Modifi
         self.value()
     }
 }
+
+/// Borrowed view over a variable-count optional input configured at graph build time.
+pub struct RepeatedInput<'input, 'graph_storage, MessageType> {
+    subscribers: &'input [Subscriber<'graph_storage, MessageType>],
+}
+
+impl<'input, 'graph_storage, MessageType> RepeatedInput<'input, 'graph_storage, MessageType> {
+    pub fn new(subscribers: &'input [Subscriber<'graph_storage, MessageType>]) -> Self {
+        Self { subscribers }
+    }
+
+    pub fn len(&self) -> usize {
+        self.subscribers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.subscribers.is_empty()
+    }
+
+    pub fn channel_name(&self, index: usize) -> Option<&str> {
+        self.subscribers.get(index).map(Subscriber::channel_name)
+    }
+
+    pub fn get(&self, index: usize) -> Option<Input<'input, 'graph_storage, MessageType>> {
+        self.subscribers.get(index).map(Subscriber::input_readonly)
+    }
+
+    pub fn iter(
+        &self,
+    ) -> impl Iterator<Item = Input<'input, 'graph_storage, MessageType>> + 'input {
+        self.subscribers.iter().map(Subscriber::input_readonly)
+    }
+}
+
+/// Borrowed view over a variable-count required input group. A required group is
+/// only presented to the callback once every configured slot has a prepared message.
+pub struct RepeatedRequiredInput<'input, 'graph_storage, MessageType> {
+    subscribers: &'input [crate::Required<Subscriber<'graph_storage, MessageType>>],
+}
+
+impl<'input, 'graph_storage, MessageType>
+    RepeatedRequiredInput<'input, 'graph_storage, MessageType>
+{
+    pub fn new(
+        subscribers: &'input [crate::Required<Subscriber<'graph_storage, MessageType>>],
+    ) -> Self {
+        Self { subscribers }
+    }
+
+    pub fn len(&self) -> usize {
+        self.subscribers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.subscribers.is_empty()
+    }
+
+    pub fn channel_name(&self, index: usize) -> Option<&str> {
+        self.subscribers
+            .get(index)
+            .map(|subscriber| subscriber.0.channel_name())
+    }
+
+    pub fn get(&self, index: usize) -> Option<RequiredInput<'input, 'graph_storage, MessageType>> {
+        self.subscribers
+            .get(index)
+            .map(|subscriber| RequiredInput::new(&subscriber.0))
+    }
+
+    pub fn iter(
+        &self,
+    ) -> impl Iterator<Item = RequiredInput<'input, 'graph_storage, MessageType>> + 'input {
+        self.subscribers
+            .iter()
+            .map(|subscriber| RequiredInput::new(&subscriber.0))
+    }
+}

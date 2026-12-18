@@ -266,6 +266,7 @@ pub fn collection(endpoints: &[Endpoint], name: &syn::Ident, input: bool) -> Tok
         quote!(#name: #endpoint)
     });
     let names: Vec<_> = endpoints.iter().map(|p| &p.name).collect();
+    let repeats: Vec<_> = endpoints.iter().map(|p| p.repeated).collect();
     let (set, visitor, visitor_mut) = if input {
         (
             quote!(Inputs),
@@ -279,6 +280,20 @@ pub fn collection(endpoints: &[Endpoint], name: &syn::Ident, input: bool) -> Tok
             quote!(OutputVisitorMut),
         )
     };
+    let visits = names.iter().zip(&repeats).map(|(name, repeated)| {
+        if *repeated {
+            quote!(for __cfw_endpoint in &self.#name { visitor.visit(__cfw_endpoint); })
+        } else {
+            quote!(visitor.visit(&self.#name);)
+        }
+    });
+    let visits_mut = names.iter().zip(&repeats).map(|(name, repeated)| {
+        if *repeated {
+            quote!(for __cfw_endpoint in &mut self.#name { visitor.visit(__cfw_endpoint); })
+        } else {
+            quote!(visitor.visit(&mut self.#name);)
+        }
+    });
     quote! {
         pub(crate) struct #name<'graph_storage> {
             #(#fields,)*
@@ -286,10 +301,10 @@ pub fn collection(endpoints: &[Endpoint], name: &syn::Ident, input: bool) -> Tok
         }
         impl ::callback::#set for #name<'_> {
             fn visit(&self, visitor: &mut impl ::callback::#visitor) {
-                #(visitor.visit(&self.#names);)*
+                #(#visits)*
             }
             fn visit_mut(&mut self, visitor: &mut impl ::callback::#visitor_mut) {
-                #(visitor.visit(&mut self.#names);)*
+                #(#visits_mut)*
             }
         }
     }
@@ -358,7 +373,7 @@ impl Endpoint {
     }
     pub fn key_type(&self) -> TokenStream {
         let payload = &self.payload;
-        match self.kind {
+        let key = match self.kind {
             EndpointKind::IoxInput | EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2SubscriberKey<#payload>)
             }
@@ -369,10 +384,18 @@ impl Endpoint {
                 quote!(::callback::SubscriberKey<#payload>)
             }
             _ => quote!(::callback::PublisherKey<#payload>),
+        };
+        if self.repeated {
+            quote!(::std::vec::Vec<#key>)
+        } else {
+            key
         }
     }
     pub fn plan_type(&self) -> TokenStream {
         let payload = &self.payload;
+        if self.repeated {
+            return quote!(&mut [::callback::ChannelPlan<#payload>]);
+        }
         match self.kind {
             EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
                 quote!(&mut ::callback_iox2::Iox2ChannelPlan<#payload>)
@@ -385,6 +408,11 @@ impl Endpoint {
     }
     pub fn bindings_type(&self) -> TokenStream {
         let payload = &self.payload;
+        if self.repeated {
+            return quote!(
+                ::std::vec::Vec<&::callback::ChannelBindings<'graph_storage, #payload>>
+            );
+        }
         match self.kind {
             EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
                 quote!(&::callback_iox2::Iox2Bindings<#payload>)
@@ -397,7 +425,7 @@ impl Endpoint {
     }
     pub fn endpoint_type(&self) -> TokenStream {
         let payload = &self.payload;
-        match self.kind {
+        let endpoint = match self.kind {
             EndpointKind::Input => quote!(::callback::Subscriber<'graph_storage, #payload>),
             EndpointKind::Required => {
                 quote!(::callback::Required<::callback::Subscriber<'graph_storage, #payload>>)
@@ -411,6 +439,11 @@ impl Endpoint {
             }
             EndpointKind::IoxNotifier => quote!(::callback_iox2::Iox2Notifier),
             _ => quote!(::callback::Publisher<'graph_storage, #payload>),
+        };
+        if self.repeated {
+            quote!(::std::vec::Vec<#endpoint>)
+        } else {
+            endpoint
         }
     }
     pub fn user_arg_type(&self, input: bool) -> TokenStream {
@@ -420,6 +453,23 @@ impl Endpoint {
         } else {
             quote!('output)
         };
+        if self.repeated {
+            return match self.kind {
+                EndpointKind::Input => {
+                    quote!(::callback::RepeatedInput<#lifetime, 'graph_storage, #payload>)
+                }
+                EndpointKind::Required => {
+                    quote!(::callback::RepeatedRequiredInput<#lifetime, 'graph_storage, #payload>)
+                }
+                EndpointKind::Output | EndpointKind::Uninit => {
+                    quote!(::callback::RepeatedOutput<#lifetime, 'graph_storage, #payload>)
+                }
+                EndpointKind::OutputDefault => {
+                    quote!(::callback::RepeatedOutputDefault<#lifetime, 'graph_storage, #payload>)
+                }
+                _ => quote!(()),
+            };
+        }
         match self.kind {
             EndpointKind::Input if self.forwardable => {
                 quote!(::callback::Input<#lifetime, 'graph_storage, #payload, ::callback::Forwardable>)
@@ -467,6 +517,24 @@ impl Endpoint {
             keep,
             ..
         } = self;
+        if self.repeated {
+            let expression = match self.kind {
+                EndpointKind::Input | EndpointKind::Required => {
+                    quote!(__cfw_plan.subscriber_with_policy(#capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
+                }
+                EndpointKind::Output | EndpointKind::OutputDefault => {
+                    quote!(__cfw_plan.publisher(#capacity))
+                }
+                _ => quote!(unimplemented!("unsupported repeated endpoint")),
+            };
+            return quote!(#name: {
+                let mut __cfw_keys = ::std::vec::Vec::with_capacity(#name.len());
+                for __cfw_plan in #name.iter_mut() {
+                    __cfw_keys.push(#expression);
+                }
+                __cfw_keys
+            });
+        }
         let expression = match self.kind {
             EndpointKind::IoxEvent | EndpointKind::IoxNotifier => {
                 quote!(unimplemented!(
@@ -485,6 +553,32 @@ impl Endpoint {
     }
     pub fn bind(&self) -> TokenStream {
         let name = &self.name;
+        if self.repeated {
+            let take = if self.is_input() {
+                quote!(take_subscriber)
+            } else {
+                quote!(take_publisher)
+            };
+            let endpoint = quote!(__cfw_binding.#take(__cfw_key)?);
+            let endpoint = if matches!(self.kind, EndpointKind::Required) {
+                quote!(::callback::Required(#endpoint))
+            } else {
+                endpoint
+            };
+            return quote!(#name: {
+                let __cfw_keys = &__cfw_declaration.#name;
+                assert_eq!(
+                    __cfw_keys.len(),
+                    #name.len(),
+                    "repeated endpoint binding count mismatch"
+                );
+                let mut __cfw_endpoints = ::std::vec::Vec::with_capacity(__cfw_keys.len());
+                for (__cfw_key, __cfw_binding) in __cfw_keys.iter().zip(#name.iter()) {
+                    __cfw_endpoints.push(#endpoint);
+                }
+                __cfw_endpoints
+            });
+        }
         let take = match self.kind {
             EndpointKind::IoxEvent => quote!(take_event),
             EndpointKind::IoxNotifier => quote!(take_notifier),
@@ -500,6 +594,21 @@ impl Endpoint {
     }
     pub fn argument(&self) -> TokenStream {
         let name = &self.name;
+        if self.repeated {
+            return match self.kind {
+                EndpointKind::Input => quote!(::callback::RepeatedInput::new(&__cfw_inputs.#name)),
+                EndpointKind::Required => {
+                    quote!(::callback::RepeatedRequiredInput::new(&__cfw_inputs.#name))
+                }
+                EndpointKind::Output | EndpointKind::Uninit => {
+                    quote!(::callback::RepeatedOutput::new(&mut __cfw_outputs.#name))
+                }
+                EndpointKind::OutputDefault => {
+                    quote!(::callback::RepeatedOutputDefault::new(&mut __cfw_outputs.#name))
+                }
+                _ => quote!(()),
+            };
+        }
         match self.kind {
             EndpointKind::Input if self.forwardable => {
                 quote!(__cfw_inputs.#name.input_forwardable())

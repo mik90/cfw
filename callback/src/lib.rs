@@ -44,10 +44,13 @@ pub use context::Context;
 pub use execution_log_schema::{Direction, TransportId, TransportKind};
 pub use foreign_input::{ForeignInputPublisher, ForeignInputSource};
 pub use forwarded_message::{Forwarded, ForwardedSources};
-pub use input::{Forwardable, Input, InputSpan, OptionalInput, ReadOnly, RequiredInput};
+pub use input::{
+    Forwardable, Input, InputSpan, OptionalInput, ReadOnly, RepeatedInput, RepeatedRequiredInput,
+    RequiredInput,
+};
 pub use output::{
     Output, OutputDefault, OutputInit, OutputSpan, OutputSpanEntry, OutputSpanEntryUninit,
-    TakeEntry,
+    RepeatedOutput, RepeatedOutputDefault, TakeEntry,
 };
 pub use publisher::{LoanError, Publisher};
 pub use storage::StorageError;

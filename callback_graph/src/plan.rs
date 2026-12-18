@@ -73,49 +73,137 @@ impl EndpointDirection {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndpointMultiplicity {
+    Single,
+    Repeated,
+}
+
+#[derive(Debug, Clone)]
+enum EndpointChannels {
+    Single(ChannelName),
+    Repeated(Vec<ChannelName>),
+}
+
 /// Overrides refer to callback argument names, not to default channel names or
 /// channel endpoint indices. Resolution precedes all endpoint registration.
 #[derive(Debug, Clone, Default)]
 pub struct ChannelOverrides {
-    channels: BTreeMap<(EndpointDirection, String), ChannelName>,
+    channels: BTreeMap<(EndpointDirection, String), EndpointChannels>,
 }
 impl ChannelOverrides {
+    fn insert_single(
+        &mut self,
+        direction: EndpointDirection,
+        endpoint: impl Into<String>,
+        channel: impl Into<ChannelName>,
+    ) -> &mut Self {
+        self.channels.insert(
+            (direction, endpoint.into()),
+            EndpointChannels::Single(channel.into()),
+        );
+        self
+    }
+
+    fn insert_repeated(
+        &mut self,
+        direction: EndpointDirection,
+        endpoint: impl Into<String>,
+        channels: impl IntoIterator<Item = impl Into<ChannelName>>,
+    ) -> &mut Self {
+        self.channels.insert(
+            (direction, endpoint.into()),
+            EndpointChannels::Repeated(channels.into_iter().map(Into::into).collect()),
+        );
+        self
+    }
+
     pub fn input_channel(
         &mut self,
         endpoint: impl Into<String>,
         channel: impl Into<ChannelName>,
     ) -> &mut Self {
-        self.channels
-            .insert((EndpointDirection::Input, endpoint.into()), channel.into());
-        self
+        self.insert_single(EndpointDirection::Input, endpoint, channel)
     }
     pub fn output_channel(
         &mut self,
         endpoint: impl Into<String>,
         channel: impl Into<ChannelName>,
     ) -> &mut Self {
-        self.channels
-            .insert((EndpointDirection::Output, endpoint.into()), channel.into());
-        self
+        self.insert_single(EndpointDirection::Output, endpoint, channel)
     }
-    pub fn validate(&self, endpoints: &[(&str, EndpointDirection)]) -> Result<(), BuildError> {
-        for ((direction, name), channel) in &self.channels {
-            let (_, actual) = endpoints
+    pub fn input_channels(
+        &mut self,
+        endpoint: impl Into<String>,
+        channels: impl IntoIterator<Item = impl Into<ChannelName>>,
+    ) -> &mut Self {
+        self.insert_repeated(EndpointDirection::Input, endpoint, channels)
+    }
+    pub fn output_channels(
+        &mut self,
+        endpoint: impl Into<String>,
+        channels: impl IntoIterator<Item = impl Into<ChannelName>>,
+    ) -> &mut Self {
+        self.insert_repeated(EndpointDirection::Output, endpoint, channels)
+    }
+
+    pub fn validate(
+        &self,
+        endpoints: &[(&str, EndpointDirection, EndpointMultiplicity)],
+    ) -> Result<(), BuildError> {
+        for ((direction, name), channels) in &self.channels {
+            let (_, actual_direction, multiplicity) = endpoints
                 .iter()
-                .find(|(endpoint, _)| *endpoint == name)
+                .find(|(endpoint, _, _)| *endpoint == name)
                 .ok_or_else(|| {
                     BuildError(format!("unknown {} endpoint '{name}'", direction.name()))
                 })?;
-            if actual != direction {
+            if actual_direction != direction {
                 return Err(BuildError(format!(
                     "endpoint '{name}' is an {}, not an {}",
-                    actual.name(),
+                    actual_direction.name(),
                     direction.name()
                 )));
             }
-            if channel.as_str().is_empty() {
+            match (multiplicity, channels) {
+                (EndpointMultiplicity::Single, EndpointChannels::Single(channel)) => {
+                    if channel.as_str().is_empty() {
+                        return Err(BuildError(format!(
+                            "endpoint '{name}' has an empty channel override"
+                        )));
+                    }
+                }
+                (EndpointMultiplicity::Repeated, EndpointChannels::Repeated(channels)) => {
+                    if channels.iter().any(|channel| channel.as_str().is_empty()) {
+                        return Err(BuildError(format!(
+                            "repeated endpoint '{name}' has an empty channel name"
+                        )));
+                    }
+                }
+                (EndpointMultiplicity::Single, EndpointChannels::Repeated(_)) => {
+                    return Err(BuildError(format!(
+                        "endpoint '{name}' is a single endpoint; use {}_channel instead of {}_channels",
+                        direction.name(),
+                        direction.name()
+                    )));
+                }
+                (EndpointMultiplicity::Repeated, EndpointChannels::Single(_)) => {
+                    return Err(BuildError(format!(
+                        "endpoint '{name}' is repeated; use {}_channels to configure its channel list",
+                        direction.name()
+                    )));
+                }
+            }
+        }
+        for (name, direction, multiplicity) in endpoints {
+            if *multiplicity == EndpointMultiplicity::Repeated
+                && !self
+                    .channels
+                    .contains_key(&(*direction, (*name).to_owned()))
+            {
                 return Err(BuildError(format!(
-                    "endpoint '{name}' has an empty channel override"
+                    "repeated {} endpoint '{name}' is missing its channel list",
+                    direction.name()
                 )));
             }
         }
@@ -127,17 +215,45 @@ impl ChannelOverrides {
         direction: EndpointDirection,
         default: impl FnOnce() -> ChannelName,
     ) -> Result<ChannelName, BuildError> {
-        let name = self
-            .channels
-            .get(&(direction, endpoint.to_owned()))
-            .cloned()
-            .unwrap_or_else(default);
+        let name = match self.channels.get(&(direction, endpoint.to_owned())) {
+            Some(EndpointChannels::Single(name)) => name.clone(),
+            Some(EndpointChannels::Repeated(_)) => {
+                return Err(BuildError(format!(
+                    "repeated endpoint '{endpoint}' cannot be resolved as a single channel"
+                )));
+            }
+            None => default(),
+        };
         if name.as_str().is_empty() {
             return Err(BuildError(format!(
                 "endpoint '{endpoint}' has an empty channel name"
             )));
         }
         Ok(name)
+    }
+    pub fn resolve_repeated(
+        &self,
+        endpoint: &str,
+        direction: EndpointDirection,
+    ) -> Result<Vec<ChannelName>, BuildError> {
+        match self.channels.get(&(direction, endpoint.to_owned())) {
+            Some(EndpointChannels::Repeated(channels)) => {
+                if channels.iter().any(|channel| channel.as_str().is_empty()) {
+                    return Err(BuildError(format!(
+                        "repeated endpoint '{endpoint}' has an empty channel name"
+                    )));
+                }
+                Ok(channels.clone())
+            }
+            Some(EndpointChannels::Single(_)) => Err(BuildError(format!(
+                "endpoint '{endpoint}' is repeated; use {}_channels",
+                direction.name()
+            ))),
+            None => Err(BuildError(format!(
+                "repeated {} endpoint '{endpoint}' is missing its channel list",
+                direction.name()
+            ))),
+        }
     }
 }
 
@@ -180,6 +296,22 @@ impl CallbackRegistration {
         channel: impl Into<ChannelName>,
     ) -> &mut Self {
         self.channels.output_channel(endpoint, channel);
+        self
+    }
+    pub fn input_channels(
+        &mut self,
+        endpoint: impl Into<String>,
+        channels: impl IntoIterator<Item = impl Into<ChannelName>>,
+    ) -> &mut Self {
+        self.channels.input_channels(endpoint, channels);
+        self
+    }
+    pub fn output_channels(
+        &mut self,
+        endpoint: impl Into<String>,
+        channels: impl IntoIterator<Item = impl Into<ChannelName>>,
+    ) -> &mut Self {
+        self.channels.output_channels(endpoint, channels);
         self
     }
     pub fn register(self, plan: &mut GraphPlan) -> Result<(), BuildError> {
