@@ -19,3 +19,12 @@ callback_cxx_macros::define_cxx_callback! {
         report: Output<String> { channel: "input_span_out" },
     },
 }
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: StopProbe,
+    cxx_type: StopProbeCallback,
+    factory: make_stop_probe_callback,
+    subscribers: {},
+    publishers: {},
+}

@@ -62,10 +62,23 @@ cfw_cxx_callback(
     implementation = ":cxx_impl",
 )
 
+cfw_cxx_callback(
+    name = "stop_probe",
+    cxx_type = "StopProbeCallback",
+    factory = "make_stop_probe_callback",
+    headers = ["callback_cxx_tests/src/input_span.hpp"],
+    include_prefix = "callback_cxx_tests",
+    namespace = "cfw::callback_cxx_tests",
+    implementation = ":cxx_impl",
+)
+
 rust_library(
     name = "callback_cxx_tests",
     srcs = ["src/bazel_lib.rs"],
-    deps = [":input_span_probe_rust"],
+    deps = [
+        ":input_span_probe_rust",
+        ":stop_probe_rust",
+    ],
 )
 
 rust_test(
@@ -73,6 +86,8 @@ rust_test(
     srcs = ["tests/input_span.rs"],
     deps = [
         ":callback_cxx_tests",
+        "//callback_graph",
+        "//live_executor",
         "//testing",
     ],
 )

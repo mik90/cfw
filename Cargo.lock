@@ -221,6 +221,7 @@ dependencies = [
  "callback_graph",
  "cxx",
  "cxx-build",
+ "live_executor",
  "testing",
 ]
 

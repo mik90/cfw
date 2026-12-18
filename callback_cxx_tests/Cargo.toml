@@ -13,6 +13,7 @@ cxx = { workspace = true, optional = true }
 callback_cxx_macros = { path = "../callback_cxx_macros", optional = true }
 
 [dev-dependencies]
+live_executor = { path = "../live_executor" }
 testing = { path = "../testing" }
 
 [build-dependencies]

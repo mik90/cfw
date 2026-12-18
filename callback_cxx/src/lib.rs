@@ -159,7 +159,8 @@ pub mod ffi {
         pub id: u32,
     }
 
-    /// Executor-provided time and interned-name tables for one callback invocation.
+    /// Executor-provided time, interned-name tables, and stop control for one
+    /// callback invocation.
     #[derive(Clone, Copy, Debug, Default)]
     pub struct Context {
         /// Executor time for one callback invocation, in nanoseconds.
@@ -170,6 +171,9 @@ pub mod ffi {
         /// Callback-name table for this execution. Only valid during the C++ `run`
         /// call; do not retain it.
         callback_names: CallbackNameTable,
+        /// Pointer to the live Rust callback context for `request_stop`. Internal;
+        /// only valid during the C++ `run` call; do not use directly.
+        stop_context: *const u8,
     }
 
     /// Metadata attached to every message as it passes through the pub/sub system.
@@ -201,6 +205,23 @@ pub mod ffi {
         fn count(self: &ChannelNameInterner) -> usize;
         unsafe fn name<'a>(self: &'a ChannelNameInterner, id: u32) -> NameLookup<'a>;
         fn id(self: &ChannelNameInterner, name: &str) -> IdLookup;
+
+        /// Ask the executor running this callback to stop. The current callback
+        /// finishes normally; no new work is scheduled afterwards.
+        fn request_stop(self: &Context);
+    }
+}
+
+impl ffi::Context {
+    /// Ask the executor running this callback to stop. The current callback
+    /// finishes normally; no new work is scheduled afterwards.
+    pub fn request_stop(&self) {
+        if self.stop_context.is_null() {
+            return;
+        }
+        // SAFETY: `context()` points this field at the live callback context for
+        // the current invocation, and the C++ view never outlives that call.
+        unsafe { &*self.stop_context.cast::<callback::Context<'static>>() }.request_stop();
     }
 }
 
@@ -222,6 +243,7 @@ pub fn context(context: &callback::Context<'_>) -> ffi::Context {
         now_nanos: context.now().to_nanoseconds(),
         channel_names,
         callback_names,
+        stop_context: context as *const callback::Context<'_> as *const u8,
     }
 }
 
@@ -256,9 +278,35 @@ unsafe impl<T: cxx::memory::UniquePtrTarget> Send for SendCallback<T> {}
 
 #[cfg(test)]
 mod tests {
+    use callback::executor::ExecutorStopSignal;
     use callback::time::FrameworkTime;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
+
+    struct RecordingStopSignal(Arc<AtomicBool>);
+
+    impl ExecutorStopSignal for RecordingStopSignal {
+        fn request_stop(&self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    #[test]
+    fn context_request_stop_delegates_to_executor_signal() {
+        let stopped = Arc::new(AtomicBool::new(false));
+        let stop = RecordingStopSignal(stopped.clone());
+        let channels = callback::ChannelNameInterner::new();
+        let callbacks = callback::CallbackNameInterner::new();
+        let source =
+            callback::Context::new(FrameworkTime::from_nanos(7), &channels, &callbacks, &stop);
+        let view = context(&source);
+        view.request_stop();
+        assert!(stopped.load(Ordering::SeqCst));
+        assert!(ffi::Context::default().stop_context.is_null());
+        ffi::Context::default().request_stop();
+    }
 
     #[test]
     fn context_exposes_interned_names() {

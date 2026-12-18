@@ -68,4 +68,14 @@ std::unique_ptr<InputSpanProbeCallback> make_input_span_probe_callback() {
     return std::make_unique<InputSpanProbeCallback>();
 }
 
+void StopProbeCallback::run(StopProbeCxxInputs& /*inputs*/,
+                             StopProbeCxxOutputs& /*outputs*/,
+                             const Context& context) {
+    context.request_stop();
+}
+
+std::unique_ptr<StopProbeCallback> make_stop_probe_callback() {
+    return std::make_unique<StopProbeCallback>();
+}
+
 } // namespace cfw::callback_cxx_tests
