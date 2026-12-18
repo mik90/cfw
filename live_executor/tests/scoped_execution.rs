@@ -347,6 +347,29 @@ fn custom_deadline_uses_injected_clock_and_can_disable_its_timer() {
 }
 
 #[test]
+fn callback_can_request_executor_stop_through_context() {
+    let mut builder = GraphBuilder::new();
+    builder.add_scheduled_callback("stopper", CallbackSchedule::on_start(), || {
+        Ok(callback::testing::FakeCallback {
+            run_hook: Box::new(|context| {
+                context.request_stop();
+                Ok(())
+            }),
+            ..Default::default()
+        })
+    });
+    let executor = LiveExecutor::new_multi_pool_with_time(
+        ThreadPoolConfigList::try_from([1]).unwrap(),
+        builder.build().unwrap(),
+        Clock,
+    )
+    .unwrap();
+    let stop = executor.stop_signal();
+    executor.run().unwrap();
+    assert!(stop.is_stopped());
+}
+
+#[test]
 fn controller_panic_joins_sleeping_workers_and_periodic_thread() {
     let mut builder = GraphBuilder::new();
     builder.add_scheduled_callback(

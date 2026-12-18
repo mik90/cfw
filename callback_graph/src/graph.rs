@@ -455,7 +455,11 @@ impl GraphMetadata {
         }
     }
 
-    pub fn context(&self, now: FrameworkTime) -> Context<'_> {
-        Context::new(now, &self.channel_names, &self.callback_names)
+    pub fn context<'execution>(
+        &'execution self,
+        now: FrameworkTime,
+        stop_signal: &'execution dyn callback::executor::ExecutorStopSignal,
+    ) -> Context<'execution> {
+        Context::new(now, &self.channel_names, &self.callback_names, stop_signal)
     }
 }

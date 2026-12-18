@@ -184,8 +184,8 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
                             thread::Builder::new().name(name.clone()).spawn_scoped(
                                 scope,
                                 move || {
-                                    let _stop_on_exit = StopOnExit(stop);
-                                    work(id, pool, scheduler, nodes, metadata, clock)
+                                    let _stop_on_exit = StopOnExit(stop.clone());
+                                    work(id, pool, scheduler, nodes, metadata, clock, &stop)
                                 },
                             )
                         });

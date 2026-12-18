@@ -59,7 +59,12 @@ fn required_inputs_consume_one_message_per_run_unless_cleared() {
             );
             let channel_names = ChannelNameInterner::new();
             let callback_names = CallbackNameInterner::new();
-            let context = Context::new(timestamp(), &channel_names, &callback_names);
+            let context = Context::new(
+                timestamp(),
+                &channel_names,
+                &callback_names,
+                &callback::executor::NoopStopSignal,
+            );
             while execute_callback(&mut node, &context).unwrap() {}
         }
         observed

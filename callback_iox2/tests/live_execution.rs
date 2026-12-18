@@ -271,7 +271,12 @@ fn event_is_retained_until_required_native_input_allows_execution() {
         .unwrap();
     let channels = Default::default();
     let callbacks = Default::default();
-    let context = callback::Context::new(FrameworkTime::from_nanos(0), &channels, &callbacks);
+    let context = callback::Context::new(
+        FrameworkTime::from_nanos(0),
+        &channels,
+        &callbacks,
+        &callback::executor::NoopStopSignal,
+    );
     event_source
         .publish(callback_iox2::EventRecord {
             event_id: iceoryx2::prelude::EventId::new(0),

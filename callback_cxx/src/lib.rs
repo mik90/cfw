@@ -266,7 +266,12 @@ mod tests {
         let channel_id = channels.intern("input");
         let mut callbacks = callback::CallbackNameInterner::new();
         let callback_id = callbacks.intern("probe");
-        let source = callback::Context::new(FrameworkTime::from_nanos(7), &channels, &callbacks);
+        let source = callback::Context::new(
+            FrameworkTime::from_nanos(7),
+            &channels,
+            &callbacks,
+            &callback::executor::NoopStopSignal,
+        );
         let view = context(&source);
 
         // SAFETY: `view` borrows tables that outlive this test body.

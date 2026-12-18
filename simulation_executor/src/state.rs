@@ -414,7 +414,9 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             batch
                 .into_iter()
                 .map(|(_, index, callback)| (index, callback)),
-            &self.metadata.context(self.time),
+            &self
+                .metadata
+                .context(self.time, &callback::executor::NoopStopSignal),
             self.config.node_executor_thread_count,
             |executed| {
                 // Validate the whole batch's timing before publishing any outputs.

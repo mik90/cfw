@@ -3,6 +3,7 @@ use callback::executor::TimeSource;
 use callback_graph::{GraphMetadata, ScheduledCallback};
 use std::sync::Mutex;
 
+use crate::StopSignal;
 use crate::ThreadFailure;
 use crate::pool_state::{PoolState, Scheduler};
 
@@ -13,6 +14,7 @@ pub(crate) fn work<T: TimeSource>(
     nodes: &[Mutex<ScheduledCallback<'_>>],
     metadata: &GraphMetadata,
     clock: &T,
+    stop_signal: &StopSignal,
 ) -> Result<(), ThreadFailure> {
     while !scheduler.is_stopped() {
         crossbeam::select! {
@@ -23,7 +25,7 @@ pub(crate) fn work<T: TimeSource>(
                 scheduler.claim(index);
                 let (executed, requeue) = {
                     let mut node = nodes[index].lock().unwrap();
-                    let context = metadata.context(clock.now());
+                    let context = metadata.context(clock.now(), stop_signal);
                     let before = node.callback.required_input_count();
                     let executed = execute_callback(node.callback.as_mut(), &context).map_err(|source| ThreadFailure::Callback {
                         worker: id, callback: node.name.clone(), source,

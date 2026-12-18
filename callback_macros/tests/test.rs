@@ -146,7 +146,12 @@ fn arrival_after_input_snapshot_does_not_make_an_empty_required_view_ready() {
     };
     let channels = Default::default();
     let callbacks = Default::default();
-    let context = Context::new(FrameworkTime::from_nanos(10), &channels, &callbacks);
+    let context = Context::new(
+        FrameworkTime::from_nanos(10),
+        &channels,
+        &callbacks,
+        &callback::executor::NoopStopSignal,
+    );
     assert!(!callback::execute_callback(&mut callback, &context).unwrap());
     assert!(callback::Callback::required_inputs_available(&callback));
     assert!(!callback::Callback::required_inputs_ready(&callback));
@@ -195,6 +200,7 @@ fn pending_outputs_are_discarded_on_error_and_panic() {
                     FrameworkTime::from_nanos(0),
                     &Default::default(),
                     &Default::default(),
+                    &callback::executor::NoopStopSignal,
                 ),
             )
         }));
@@ -214,6 +220,7 @@ fn pending_outputs_are_discarded_on_error_and_panic() {
                     FrameworkTime::from_nanos(1),
                     &Default::default(),
                     &Default::default(),
+                    &callback::executor::NoopStopSignal,
                 ),
             )
         }));
@@ -354,6 +361,7 @@ fn span_outputs_cancel_sent_and_unsent_loans_on_failure() {
                         FrameworkTime::from_nanos(invocation),
                         &Default::default(),
                         &Default::default(),
+                        &callback::executor::NoopStopSignal,
                     ),
                 )
             }));
@@ -393,6 +401,7 @@ fn generated_uninitialized_output_publishes_on_success() {
             FrameworkTime::from_nanos(3),
             &Default::default(),
             &Default::default(),
+            &callback::executor::NoopStopSignal,
         ),
     )
     .unwrap();
@@ -453,6 +462,7 @@ fn generated_forwarding_retains_storage_without_static_payload_bounds() {
             FrameworkTime::from_nanos(1),
             &Default::default(),
             &Default::default(),
+            &callback::executor::NoopStopSignal,
         ),
     )
     .unwrap();
@@ -574,6 +584,7 @@ fn explicit_keys_allow_input_and_output_on_the_same_channel() {
             FrameworkTime::from_nanos(1),
             &Default::default(),
             &Default::default(),
+            &callback::executor::NoopStopSignal,
         ),
     )
     .unwrap();

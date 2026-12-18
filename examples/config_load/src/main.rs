@@ -1,14 +1,9 @@
-use std::{
-    num::NonZeroUsize,
-    path::Path,
-    thread::{self, sleep},
-    time::Duration,
-};
+use std::{num::NonZeroUsize, path::Path};
 
 use callback::callback;
-use callback::{Output, RequiredInput};
+use callback::{Context, Output, RequiredInput};
 use callback_graph::{ApplicationBuilder, CallbackSchedule, ThreadPoolConfig};
-use live_executor::{LiveExecutor, StopSignal};
+use live_executor::LiveExecutor;
 
 const CONFIG_CHANNEL: &str = "config";
 const TASK_CHANNEL: &str = "configured_task";
@@ -92,14 +87,18 @@ impl RuntimeTaskConfigurator {
     }
 }
 
-struct ExecutorStopper {
-    stop_signal: StopSignal,
-}
+#[derive(Default)]
+struct ExecutorStopper {}
 
 #[callback]
 impl ExecutorStopper {
-    fn run(&self, #[cfw(channel = TASK_CHANNEL, trigger = true)] _task: RequiredInput<MyTask>) {
-        self.stop_signal.request_stop();
+    fn run(
+        &self,
+        #[cfw(channel = TASK_CHANNEL, trigger = true)] _task: RequiredInput<MyTask>,
+        context: &Context,
+    ) {
+        println!("Stopping executor");
+        context.request_stop();
     }
 }
 
@@ -114,6 +113,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ConfigLoader::default(),
     );
     application_builder.add_callback("TaskConfigurator", RuntimeTaskConfigurator::default());
+    application_builder.add_callback("ExecutorStopper", ExecutorStopper::default());
 
     let storage = application_builder.plan()?.allocate()?;
     let (graph, _) = storage.bind_and_build()?;
@@ -121,14 +121,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     const THREAD_COUNT: NonZeroUsize = NonZeroUsize::new(1).unwrap();
 
     let executor = LiveExecutor::new(ThreadPoolConfig::new(THREAD_COUNT), graph)?;
-    let stop_signal = executor.stop_signal();
-    Ok(thread::scope(|s| {
-        s.spawn(|| {
-            // TODO expose some stopping interface to callbacks
-            sleep(Duration::from_secs(1));
-            println!("Stopping executor");
-            stop_signal.request_stop();
-        });
-        executor.run()
-    })?)
+    Ok(executor.run()?)
 }

@@ -178,7 +178,10 @@ fn execution_recording_is_allocation_free() {
     let parts = graph.into_parts();
     let mut nodes = parts.callbacks;
     let metadata = parts.metadata;
-    let context = metadata.context(FrameworkTime::from_nanos(1));
+    let context = metadata.context(
+        FrameworkTime::from_nanos(1),
+        &callback::executor::NoopStopSignal,
+    );
 
     ALLOCATIONS.store(0, Ordering::Relaxed);
     ARMED.store(true, Ordering::Relaxed);

@@ -425,7 +425,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             return Ok(skipped());
         }
         let completed = prepared
-            .run(&self.metadata.context(record.execution_time))
+            .run(&self.metadata.context(record.execution_time, &self.stop))
             .map_err(|e| ExactReplayStepError::Callback {
                 callback: name.clone(),
                 reason: format!("{e:?}"),
