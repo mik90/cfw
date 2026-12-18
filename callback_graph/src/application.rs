@@ -1,7 +1,7 @@
 //! Declaration-driven construction with externally owned channel storage.
 use callback::CallbackName;
 
-use crate::{BuildError, CallbackDefinition, CallbackRegistration, GraphPlan, GraphStorage};
+use crate::{BuildError, CallbackDefinition, CallbackRegistration, GraphPlan};
 
 /// Collect callbacks whose channel annotations provide the default wiring.
 #[derive(Default)]
@@ -39,9 +39,5 @@ impl ApplicationBuilder {
             callback.register(&mut channels)?;
         }
         Ok(channels)
-    }
-
-    pub fn allocate(self) -> Result<GraphStorage, BuildError> {
-        self.plan()?.allocate()
     }
 }

@@ -115,7 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     application_builder.add_callback("TaskConfigurator", RuntimeTaskConfigurator::default());
 
-    let storage = application_builder.allocate()?;
+    let storage = application_builder.plan()?.allocate()?;
     let (graph, _) = storage.bind_and_build()?;
 
     const THREAD_COUNT: NonZeroUsize = NonZeroUsize::new(1).unwrap();

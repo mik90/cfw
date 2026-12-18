@@ -669,7 +669,11 @@ impl GraphPlan {
 /// ```compile_fail,E0597
 /// use callback_graph::ApplicationBuilder;
 /// let graph = {
-///     let storage = ApplicationBuilder::new().allocate().unwrap();
+///     let storage = ApplicationBuilder::new()
+///         .plan()
+///         .unwrap()
+///         .allocate()
+///         .unwrap();
 ///     storage.build().unwrap()
 /// };
 /// drop(graph);

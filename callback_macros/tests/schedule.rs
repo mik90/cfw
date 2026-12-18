@@ -58,7 +58,7 @@ impl DynamicExpressionDuration {
 fn schedule_of(callback: impl callback_graph::CallbackDefinition + 'static) -> CallbackSchedule {
     let mut app = ApplicationBuilder::new();
     app.add_callback("callback", callback);
-    let storage = app.allocate().unwrap();
+    let storage = app.plan().unwrap().allocate().unwrap();
     let graph = storage.build().unwrap();
     graph
         .into_parts()
@@ -114,7 +114,7 @@ fn builder_overrides_schedule() {
         CallbackSchedule::periodic(Duration::from_millis(9))
             .with_execution_duration(Duration::from_millis(2)),
     );
-    let storage = app.allocate().unwrap();
+    let storage = app.plan().unwrap().allocate().unwrap();
     let graph = storage.build().unwrap();
     let schedule = &graph.into_parts().callbacks[0].schedule;
     assert!(schedule.run_on_start);

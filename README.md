@@ -104,7 +104,8 @@ app.add_callback("producer", IncrementingIntegerPublisher::default());
 app.add_callback("calculator", FizzBuzzCalculator);
 app.add_callback("collector", collected.clone())
     .schedule(callback_graph::CallbackSchedule::input_triggered());
-let storage = app.allocate()?;
+let plan = app.plan()?;
+let storage = plan.allocate()?;
 let graph = storage.build()?;
 // Hand graph to a live, simulation, or replay executor.
 ```

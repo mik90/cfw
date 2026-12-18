@@ -253,7 +253,7 @@ mod tests {
         app.add_callback("collector", collector.clone()).schedule(
             CallbackSchedule::input_triggered().with_execution_duration(Duration::from_millis(1)),
         );
-        let storage = app.allocate().unwrap();
+        let storage = app.plan().unwrap().allocate().unwrap();
         let (graph, bindings) = storage.bind_and_build().unwrap();
         live_executor::LiveExecutor::new(
             callback_graph::ThreadPoolConfig::try_from(2).unwrap(),

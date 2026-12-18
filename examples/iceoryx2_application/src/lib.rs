@@ -205,7 +205,7 @@ pub fn with_fizzer_graph<R>(
     .input_channel("acknowledgment", &acknowledgment)
     .input_channel("_event", &acknowledgment)
     .output_channel("integer", channel);
-    let storage = app.allocate()?;
+    let storage = app.plan()?.allocate()?;
     Ok(run(storage.build()?))
 }
 
@@ -231,6 +231,6 @@ pub fn with_buzzer_graph<R>(
     );
     app.add_callback("summary", MetricsSummary { count, complete });
     app.add_callback("printer", Printer { printed });
-    let storage = app.allocate()?;
+    let storage = app.plan()?.allocate()?;
     Ok(run(storage.build()?))
 }

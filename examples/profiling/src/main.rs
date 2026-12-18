@@ -146,7 +146,11 @@ fn main() {
             counter: counter.clone(),
         },
     );
-    let storage = app.allocate().expect("allocate profiling graph");
+    let storage = app
+        .plan()
+        .expect("plan profiling graph")
+        .allocate()
+        .expect("allocate profiling graph");
     let graph = storage.build().expect("build profiling graph");
 
     if args.print {

@@ -31,7 +31,7 @@ def _application_src_impl(ctx):
         )
         lines.append("    ::%s::add_to(&mut app, pool_%d);" % (pool.crate_name, index))
     lines.extend([
-        "    let storage = app.allocate()?;",
+        "    let storage = app.plan()?.allocate()?;",
         "    let graph = storage.build()?;",
         "    ::live_executor::LiveExecutor::new_multi_pool(",
         "        pools,",
