@@ -8,6 +8,13 @@ def _include_kwargs(include_prefix):
         return {}
     return {"include_prefix": include_prefix}
 
+def _generated_library_kwargs(kwargs):
+    tags = list(kwargs.get("tags", []))
+    if "no-lint" not in tags:
+        tags.append("no-lint")
+    kwargs["tags"] = tags
+    return kwargs
+
 def _cxx_bridge_library(name, source, header, include_prefix, deps, **kwargs):
     cc_library(
         name = "%s/include" % name,
@@ -22,7 +29,7 @@ def _cxx_bridge_library(name, source, header, include_prefix, deps, **kwargs):
             ":%s/include" % name,
             "//bazel:cxx_runtime",
         ],
-        **kwargs
+        **_generated_library_kwargs(kwargs)
     )
 
 def rust_cxx_bridge(name, src, deps = [], include_prefix = "", **kwargs):

@@ -44,6 +44,12 @@ build:vtune --@rules_rust//rust/settings:extra_rustc_flag=--codegen=split-debugi
 build:lint --aspects=@rules_rust//rust:defs.bzl%rust_clippy_aspect
 build:lint --output_groups=clippy_checks
 
+# Run clang-tidy across C++ targets:
+#   bazel build --config=cxx-lint <cc targets>
+build:cxx-lint --aspects=//tools/lint:linters.bzl%clang_tidy
+build:cxx-lint --output_groups=rules_lint_human
+build:cxx-lint --@aspect_rules_lint//lint:fail_on_violation
+
 # CI-friendly output and behavior. Deny rustc warnings in first-party crates
 # (mirrors lint.sh's `RUSTFLAGS=-D warnings`); generated third-party crates
 # opt out via skip_per_crate_rustc_flags.

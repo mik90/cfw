@@ -67,8 +67,31 @@ bazel-miri-full *flags:
     set -euo pipefail
     bazel test //:miri "$@"
 
+cxx-compile-commands:
+    bazel run @wolfd_bazel_compile_commands//:generate_compile_commands -- //...
+
+cxx-format:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git ls-files -z --cached --others --exclude-standard -- '*.cpp' '*.hpp' '*.cc' '*.h' \
+        | xargs -0 --no-run-if-empty clang-format -i
+
+cxx-format-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git ls-files -z --cached --others --exclude-standard -- '*.cpp' '*.hpp' '*.cc' '*.h' \
+        | xargs -0 --no-run-if-empty clang-format --dry-run --Werror
+
+cxx-tidy:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    mapfile -t targets < <(bazel query 'kind("cc_.*", //...)')
+    bazel build --config=cxx-lint "${targets[@]}"
+
+cxx-check: cxx-format-check cxx-tidy
+
 no-std:
     cargo check -p base -p callback --no-default-features --target thumbv7em-none-eabihf
 
 # Little bit of everything
-mini-ci: lint bazel-lint test bazel-test bazel-miri no-std no-default-features
+mini-ci: lint bazel-lint test bazel-test bazel-miri no-std no-default-features cxx-check

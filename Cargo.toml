@@ -25,7 +25,7 @@ members = [
     "test_callbacks",
     "logging_test",
     "integration_tests",
-    "callback_cxx_tests",
+    "callback_cxx/tests",
 
     "examples/*",
 ]

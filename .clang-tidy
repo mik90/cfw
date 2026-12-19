@@ -1,0 +1,14 @@
+Checks: >
+  bugprone-*,
+  clang-analyzer-*,
+  performance-*,
+  portability-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-throwing-static-initialization,
+  -portability-avoid-pragma-once,
+  -clang-diagnostic-builtin-macro-redefined
+WarningsAsErrors: '*, -clang-diagnostic-builtin-macro-redefined'
+HeaderFilterRegex: '.*'
+ExcludeHeaderFilterRegex: '(^|/)external/|/bin/external/|\.rs\.h$'
+FormatStyle: file
+SystemHeaders: false

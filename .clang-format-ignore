@@ -1,0 +1,7 @@
+# Generated C++ bridge and shim files.
+**/gen/**
+**/*_gen/**
+
+# Bazel and Cargo build output.
+bazel-*/**
+target/**
