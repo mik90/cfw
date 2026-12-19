@@ -3,6 +3,8 @@ name = "callback_cxx"
 version = "0.1.0"
 edition = "2024"
 publish = false
+exclude = ["/tests"]
+autotests = false
 # Exposes the cxx-generated header to dependent callback bridge crates.
 links = "callback_cxx"
 

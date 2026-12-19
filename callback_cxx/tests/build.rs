@@ -6,17 +6,17 @@ fn main() {}
 fn main() {
     use std::path::PathBuf;
 
-    println!("cargo:rerun-if-changed=src/callbacks.rs");
-    println!("cargo:rerun-if-changed=src/input_span.cpp");
-    println!("cargo:rerun-if-changed=src/input_span.hpp");
-    println!("cargo:rerun-if-changed=src/required_span.cpp");
-    println!("cargo:rerun-if-changed=src/required_span.hpp");
-    println!("cargo:rerun-if-changed=src/repeated_probe.cpp");
-    println!("cargo:rerun-if-changed=src/repeated_probe.hpp");
-    println!("cargo:rerun-if-changed=src/iox2_probe.cpp");
-    println!("cargo:rerun-if-changed=src/iox2_observer.cpp");
-    println!("cargo:rerun-if-changed=src/iox2_repeated_probe.cpp");
-    println!("cargo:rerun-if-changed=src/iox2_probe.hpp");
+    println!("cargo:rerun-if-changed=callbacks.rs");
+    println!("cargo:rerun-if-changed=input_span_test.cpp");
+    println!("cargo:rerun-if-changed=input_span_test.hpp");
+    println!("cargo:rerun-if-changed=required_span_test.cpp");
+    println!("cargo:rerun-if-changed=required_span_test.hpp");
+    println!("cargo:rerun-if-changed=repeated_probe_test.cpp");
+    println!("cargo:rerun-if-changed=repeated_probe_test.hpp");
+    println!("cargo:rerun-if-changed=iox2_probe_test.cpp");
+    println!("cargo:rerun-if-changed=iox2_observer_test.cpp");
+    println!("cargo:rerun-if-changed=iox2_repeated_probe_test.cpp");
+    println!("cargo:rerun-if-changed=iox2_probe_test.hpp");
 
     let crate_name = std::env::var("CARGO_PKG_NAME").unwrap();
     let bridge_path = "input_span_probe_gen/input_span_probe_cxx_bridge.rs";
@@ -25,7 +25,7 @@ fn main() {
     let include_root = out_dir.join("cxxbridge/include").join(&crate_name);
     let shim_path = include_root.join("input_span_probe_gen/input_span_probe_cxx_bridge.h");
     callback_cxx_codegen::generate_bridge_file(
-        "src/callbacks.rs",
+        "callbacks.rs",
         bridge_path,
         &shim_path,
         &bridge_include,
@@ -44,12 +44,13 @@ fn main() {
     }
 
     cxx_build::bridge(bridge_path)
-        .file("src/input_span.cpp")
-        .file("src/required_span.cpp")
-        .file("src/repeated_probe.cpp")
-        .file("src/iox2_probe.cpp")
-        .file("src/iox2_observer.cpp")
-        .file("src/iox2_repeated_probe.cpp")
+        .file("input_span_test.cpp")
+        .file("required_span_test.cpp")
+        .file("repeated_probe_test.cpp")
+        .file("iox2_probe_test.cpp")
+        .file("iox2_observer_test.cpp")
+        .file("iox2_repeated_probe_test.cpp")
         .std("c++17")
+        .include("../..")
         .compile("callback_cxx_tests");
 }

@@ -1,0 +1,46 @@
+[package]
+name = "callback_cxx_tests"
+version = "0.1.0"
+edition = "2024"
+# End-to-end tests for the generated C++ views.
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[[test]]
+name = "input_span_test"
+path = "input_span_test.rs"
+
+[dependencies]
+callback = { path = "../../callback", optional = true }
+callback_graph = { path = "../../callback_graph", optional = true }
+callback_cxx = { path = "../../callback_cxx", optional = true }
+callback_iox2 = { path = "../../callback_iox2", optional = true }
+cxx = { workspace = true, optional = true }
+callback_cxx_macros = { path = "../../callback_cxx_macros", optional = true }
+
+[dev-dependencies]
+live_executor = { path = "../../live_executor" }
+testing = { path = "../../testing" }
+
+[build-dependencies]
+cxx-build = { workspace = true, optional = true }
+callback_cxx_codegen = { path = "../../callback_cxx_codegen", optional = true }
+
+[features]
+default = ["cxx"]
+cxx = [
+    "dep:cxx",
+    "dep:cxx-build",
+    "dep:callback_cxx_codegen",
+    "dep:callback_cxx_macros",
+    "dep:callback",
+    "dep:callback_graph",
+    "dep:callback_cxx",
+    "dep:callback_iox2",
+    "callback_cxx/cxx",
+]
+
+[lints]
+workspace = true

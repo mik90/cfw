@@ -1,10 +1,10 @@
 callback_cxx_macros::define_cxx_bridge! {
     namespace: "cfw::callback_cxx_tests",
     headers: [
-        "callback_cxx_tests/src/input_span.hpp",
-        "callback_cxx_tests/src/required_span.hpp",
-        "callback_cxx_tests/src/repeated_probe.hpp",
-        "callback_cxx_tests/src/iox2_probe.hpp",
+        "callback_cxx/tests/input_span_test.hpp",
+        "callback_cxx/tests/required_span_test.hpp",
+        "callback_cxx/tests/repeated_probe_test.hpp",
+        "callback_cxx/tests/iox2_probe_test.hpp",
     ],
     payloads: {},
 }

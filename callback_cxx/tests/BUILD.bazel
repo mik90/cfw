@@ -1,6 +1,493 @@
-load("@rules_cc//cc:defs.bzl", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+load("//bazel:rust.bzl", "rust_library", "rust_test")
+load(
+    "//bazel_callback_graph:defs.bzl",
+    "cfw_channel",
+    "cfw_cxx_callback",
+    "cfw_publisher",
+    "cfw_subscriber",
+)
 
 package(default_visibility = ["//visibility:public"])
+
+cc_library(
+    name = "cxx_impl",
+    srcs = ["input_span_test.cpp"],
+    hdrs = ["input_span_test.hpp"],
+    include_prefix = "callback_cxx/tests",
+    deps = [
+        ":input_span_probe_include",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
+        "@cxx.rs//:core",
+    ],
+)
+
+cfw_channel(
+    name = "input_span_in",
+    payload = "u64",
+)
+
+cfw_channel(
+    name = "input_span_out",
+    payload = "String",
+)
+
+cfw_channel(
+    name = "required_span_in",
+    payload = "u64",
+)
+
+cfw_channel(
+    name = "required_span_out",
+    payload = "String",
+)
+
+cc_library(
+    name = "required_span_impl",
+    srcs = ["required_span_test.cpp"],
+    hdrs = ["required_span_test.hpp"],
+    include_prefix = "callback_cxx/tests",
+    deps = [
+        ":required_span_probe_include",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
+        "@cxx.rs//:core",
+    ],
+)
+
+cfw_subscriber(
+    name = "required_span_value",
+    channel = ":required_span_in",
+    field = "value",
+    keep_across_runs = False,
+    kind = "required_span",
+    min_count = 2,
+    queue_capacity = 8,
+    trigger = True,
+)
+
+cfw_publisher(
+    name = "required_span_report",
+    channel = ":required_span_out",
+    field = "report",
+    kind = "output",
+)
+
+cfw_cxx_callback(
+    name = "required_span_probe",
+    cxx_type = "RequiredSpanProbeCallback",
+    factory = "make_required_span_probe_callback",
+    headers = ["callback_cxx/tests/required_span_test.hpp"],
+    include_prefix = "callback_cxx_tests",
+    namespace = "cfw::callback_cxx_tests",
+    publishers = [":required_span_report"],
+    subscribers = [":required_span_value"],
+    implementation = ":required_span_impl",
+)
+
+cfw_channel(
+    name = "repeated_req_a",
+    channel_name = "req-a",
+    payload = "u64",
+)
+
+cfw_channel(
+    name = "repeated_req_b",
+    channel_name = "req-b",
+    payload = "u64",
+)
+
+cfw_channel(
+    name = "repeated_opt_a",
+    channel_name = "opt-a",
+    payload = "u64",
+)
+
+cfw_channel(
+    name = "repeated_opt_b",
+    channel_name = "opt-b",
+    payload = "u64",
+)
+
+cfw_channel(
+    name = "repeated_res_a",
+    channel_name = "res-a",
+    payload = "String",
+)
+
+cfw_channel(
+    name = "repeated_res_b",
+    channel_name = "res-b",
+    payload = "String",
+)
+
+cfw_subscriber(
+    name = "input_span_value",
+    channel = ":input_span_in",
+    field = "value",
+    keep_across_runs = False,
+    kind = "span",
+    queue_capacity = 4,
+    trigger = True,
+)
+
+cfw_publisher(
+    name = "input_span_report",
+    channel = ":input_span_out",
+    field = "report",
+    kind = "output",
+)
+
+cfw_cxx_callback(
+    name = "input_span_probe",
+    cxx_type = "InputSpanProbeCallback",
+    factory = "make_input_span_probe_callback",
+    headers = ["callback_cxx/tests/input_span_test.hpp"],
+    include_prefix = "callback_cxx_tests",
+    namespace = "cfw::callback_cxx_tests",
+    publishers = [":input_span_report"],
+    subscribers = [":input_span_value"],
+    implementation = ":cxx_impl",
+)
+
+cc_library(
+    name = "repeated_probe_impl",
+    srcs = ["repeated_probe_test.cpp"],
+    hdrs = ["repeated_probe_test.hpp"],
+    include_prefix = "callback_cxx/tests",
+    deps = [
+        ":repeated_probe_include",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
+        "@cxx.rs//:core",
+    ],
+)
+
+cfw_subscriber(
+    name = "repeated_required",
+    channels = [
+        ":repeated_req_a",
+        ":repeated_req_b",
+    ],
+    field = "required",
+    keep_across_runs = False,
+    kind = "repeated_required",
+    queue_capacity = 4,
+    trigger = True,
+)
+
+cfw_subscriber(
+    name = "repeated_optional",
+    channels = [
+        ":repeated_opt_a",
+        ":repeated_opt_b",
+    ],
+    field = "optional",
+    kind = "repeated_optional",
+    queue_capacity = 4,
+)
+
+cfw_publisher(
+    name = "repeated_results",
+    channels = [
+        ":repeated_res_a",
+        ":repeated_res_b",
+    ],
+    field = "results",
+    kind = "repeated_output",
+    queue_capacity = 2,
+)
+
+cfw_cxx_callback(
+    name = "repeated_probe",
+    cxx_type = "RepeatedProbeCallback",
+    factory = "make_repeated_probe_callback",
+    headers = ["callback_cxx/tests/repeated_probe_test.hpp"],
+    include_prefix = "callback_cxx_tests",
+    namespace = "cfw::callback_cxx_tests",
+    publishers = [":repeated_results"],
+    subscribers = [
+        ":repeated_required",
+        ":repeated_optional",
+    ],
+    implementation = ":repeated_probe_impl",
+)
+
+cfw_cxx_callback(
+    name = "stop_probe",
+    cxx_type = "StopProbeCallback",
+    factory = "make_stop_probe_callback",
+    headers = ["callback_cxx/tests/input_span_test.hpp"],
+    include_prefix = "callback_cxx_tests",
+    namespace = "cfw::callback_cxx_tests",
+    implementation = ":cxx_impl",
+)
+
+cfw_channel(
+    name = "iox2_in",
+    channel_name = "iox2_in",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_out",
+    channel_name = "iox2_out",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_events",
+    channel_name = "iox2_events",
+    kind = "iox2_event",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_notify",
+    channel_name = "iox2_notify",
+    kind = "iox2_event",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_notify_seen",
+    channel_name = "iox2_notify_seen",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_rep_in_a",
+    channel_name = "iox2_rep_in_a",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_rep_in_b",
+    channel_name = "iox2_rep_in_b",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_rep_events",
+    channel_name = "iox2_rep_events",
+    kind = "iox2_event",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_rep_out_a",
+    channel_name = "iox2_rep_out_a",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_channel(
+    name = "iox2_rep_out_b",
+    channel_name = "iox2_rep_out_b",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_subscriber(
+    name = "iox2_probe_input",
+    channel = ":iox2_in",
+    field = "input",
+    keep_across_runs = False,
+    kind = "iox2_input",
+    queue_capacity = 4,
+)
+
+cfw_subscriber(
+    name = "iox2_probe_events",
+    channel = ":iox2_events",
+    field = "events",
+    kind = "iox2_event",
+    queue_capacity = 4,
+)
+
+cfw_publisher(
+    name = "iox2_probe_output",
+    channel = ":iox2_out",
+    field = "output",
+    kind = "iox2_output",
+    queue_capacity = 1,
+)
+
+cfw_publisher(
+    name = "iox2_probe_notify",
+    channel = ":iox2_notify",
+    field = "notify",
+    kind = "iox2_notifier",
+)
+
+cfw_subscriber(
+    name = "iox2_observer_events",
+    channel = ":iox2_notify",
+    field = "events",
+    kind = "iox2_event",
+    queue_capacity = 4,
+)
+
+cfw_publisher(
+    name = "iox2_observer_seen",
+    channel = ":iox2_notify_seen",
+    field = "seen",
+    kind = "iox2_output",
+    queue_capacity = 1,
+)
+
+cfw_subscriber(
+    name = "iox2_repeated_inputs",
+    channels = [
+        ":iox2_rep_in_a",
+        ":iox2_rep_in_b",
+    ],
+    field = "inputs",
+    keep_across_runs = False,
+    kind = "iox2_repeated_input",
+    queue_capacity = 4,
+)
+
+cfw_subscriber(
+    name = "iox2_repeated_events",
+    channel = ":iox2_rep_events",
+    field = "events",
+    kind = "iox2_event",
+    queue_capacity = 4,
+)
+
+cfw_publisher(
+    name = "iox2_repeated_results",
+    channels = [
+        ":iox2_rep_out_a",
+        ":iox2_rep_out_b",
+    ],
+    field = "results",
+    kind = "iox2_repeated_output",
+    queue_capacity = 2,
+)
+
+cc_library(
+    name = "iox2_probe_header",
+    hdrs = ["iox2_probe_test.hpp"],
+    include_prefix = "callback_cxx/tests",
+)
+
+cc_library(
+    name = "iox2_probe_impl",
+    srcs = ["iox2_probe_test.cpp"],
+    deps = [
+        ":iox2_probe_header",
+        ":iox2_probe_include",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
+        "@cxx.rs//:core",
+    ],
+)
+
+cc_library(
+    name = "iox2_observer_impl",
+    srcs = ["iox2_observer_test.cpp"],
+    deps = [
+        ":iox2_observer_include",
+        ":iox2_probe_header",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
+        "@cxx.rs//:core",
+    ],
+)
+
+cc_library(
+    name = "iox2_repeated_probe_impl",
+    srcs = ["iox2_repeated_probe_test.cpp"],
+    deps = [
+        ":iox2_probe_header",
+        ":iox2_repeated_probe_include",
+        "//callback_cxx:bridge/include",
+        "//callback_cxx:output_headers",
+        "@cxx.rs//:core",
+    ],
+)
+
+cfw_cxx_callback(
+    name = "iox2_probe",
+    cxx_type = "Iox2ProbeCallback",
+    factory = "make_iox2_probe_callback",
+    headers = ["callback_cxx/tests/iox2_probe_test.hpp"],
+    include_prefix = "callback_cxx_tests",
+    iox2 = True,
+    namespace = "cfw::callback_cxx_tests",
+    publishers = [
+        ":iox2_probe_notify",
+        ":iox2_probe_output",
+    ],
+    subscribers = [
+        ":iox2_probe_events",
+        ":iox2_probe_input",
+    ],
+    implementation = ":iox2_probe_impl",
+)
+
+cfw_cxx_callback(
+    name = "iox2_observer",
+    cxx_type = "Iox2ObserverCallback",
+    factory = "make_iox2_observer_callback",
+    headers = ["callback_cxx/tests/iox2_probe_test.hpp"],
+    include_prefix = "callback_cxx_tests",
+    iox2 = True,
+    namespace = "cfw::callback_cxx_tests",
+    publishers = [":iox2_observer_seen"],
+    subscribers = [":iox2_observer_events"],
+    implementation = ":iox2_observer_impl",
+)
+
+cfw_cxx_callback(
+    name = "iox2_repeated_probe",
+    cxx_type = "Iox2RepeatedProbeCallback",
+    factory = "make_iox2_repeated_probe_callback",
+    headers = ["callback_cxx/tests/iox2_probe_test.hpp"],
+    include_prefix = "callback_cxx_tests",
+    iox2 = True,
+    namespace = "cfw::callback_cxx_tests",
+    publishers = [":iox2_repeated_results"],
+    subscribers = [
+        ":iox2_repeated_events",
+        ":iox2_repeated_inputs",
+    ],
+    implementation = ":iox2_repeated_probe_impl",
+)
+
+rust_library(
+    name = "callback_cxx_tests",
+    srcs = ["bazel_lib.rs"],
+    deps = [
+        ":input_span_probe_rust",
+        ":iox2_observer_rust",
+        ":iox2_probe_rust",
+        ":iox2_repeated_probe_rust",
+        ":repeated_probe_rust",
+        ":required_span_probe_rust",
+        ":stop_probe_rust",
+    ],
+)
+
+rust_test(
+    name = "input_span_test",
+    srcs = ["input_span_test.rs"],
+    deps = [
+        ":callback_cxx_tests",
+        "//callback_graph",
+        "//callback_iox2",
+        "//live_executor",
+        "//testing",
+    ],
+)
 
 cc_test(
     name = "output_test",

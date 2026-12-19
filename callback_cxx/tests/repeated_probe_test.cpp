@@ -1,14 +1,13 @@
-#include "callback_cxx_tests/repeated_probe_gen/repeated_probe_cxx_bridge.h"
+#include "callback_cxx/tests/repeated_probe_test.hpp"
 
 #include <string>
 
-#include "callback_cxx_tests/src/repeated_probe.hpp"
+#include "callback_cxx_tests/repeated_probe_gen/repeated_probe_cxx_bridge.h"
 
 namespace cfw::callback_cxx_tests {
 
-void RepeatedProbeCallback::run(RepeatedProbeCxxInputs& raw_inputs,
-                                 RepeatedProbeCxxOutputs& raw_outputs,
-                                 const Context& /*context*/) {
+void RepeatedProbeCallback::run(RepeatedProbeCxxInputs& raw_inputs, RepeatedProbeCxxOutputs& raw_outputs,
+                                const Context& /*context*/) {
     RepeatedProbeRequiredInputView required(raw_inputs);
     RepeatedProbeOptionalInputView optional(raw_inputs);
     RepeatedProbeResultsOutputView results(raw_outputs);
@@ -17,10 +16,9 @@ void RepeatedProbeCallback::run(RepeatedProbeCxxInputs& raw_inputs,
     for (auto slot : required) {
         const auto header = slot.header();
         (void)header;
-        report += std::to_string(slot.index()) + "=" +
-                  std::to_string(slot.value()) + ";";
+        report += std::to_string(slot.index()) + "=" + std::to_string(slot.value()) + ";";
     }
-    report += "|";
+    report.push_back('|');
     for (auto slot : optional) {
         report += std::to_string(slot.index()) + "=";
         if (slot.has_value()) {
@@ -38,7 +36,7 @@ void RepeatedProbeCallback::run(RepeatedProbeCxxInputs& raw_inputs,
         } else {
             report += "none";
         }
-        report += ";";
+        report.push_back(';');
     }
     for (auto slot : results) {
         slot.value() = report + std::to_string(slot.index());
@@ -50,4 +48,4 @@ std::unique_ptr<RepeatedProbeCallback> make_repeated_probe_callback() {
     return std::make_unique<RepeatedProbeCallback>();
 }
 
-} // namespace cfw::callback_cxx_tests
+}  // namespace cfw::callback_cxx_tests
