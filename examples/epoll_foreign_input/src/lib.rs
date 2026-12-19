@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use callback::Input;
 use callback::callback;
-use callback::executor::ExecutorStopToken;
+use callback::executor::{ExecutorStopToken, TimeSource};
 use callback::foreign_input::{ForeignInputError, ForeignInputPublisher, ForeignInputSource};
 use callback::wake::Wake;
 use callback_graph::{ApplicationBuilder, BuildError, ThreadPoolConfig};
@@ -114,17 +114,17 @@ impl<'graph_storage> EpollSource<'graph_storage> {
         }
     }
 
-    fn publish_wakeup(&mut self) -> io::Result<()> {
+    fn publish_wakeup(&mut self, clock: &dyn TimeSource) -> io::Result<()> {
         let mut bytes = [0_u8; 8];
         self.wakeups.read_exact(&mut bytes)?;
         let count = u64::from_le_bytes(bytes);
         self.publisher
-            .send(count)
+            .send(count, clock)
             .map_err(|error| io::Error::other(format!("publish failed: {error:?}")))?;
         Ok(())
     }
 
-    fn epoll_loop(&mut self) -> io::Result<()> {
+    fn epoll_loop(&mut self, clock: &dyn TimeSource) -> io::Result<()> {
         let mut events = [libc::epoll_event { events: 0, u64: 0 }; 2];
         loop {
             // SAFETY: `events` is a valid buffer of `events.len()` entries.
@@ -140,7 +140,7 @@ impl<'graph_storage> EpollSource<'graph_storage> {
             }
             for event in &events[..ready as usize] {
                 match event.u64 {
-                    WAKE_TOKEN => self.publish_wakeup()?,
+                    WAKE_TOKEN => self.publish_wakeup(clock)?,
                     STOP_TOKEN => {
                         let mut byte = [0_u8; 1];
                         let _ = self.stop.read(&mut byte);
@@ -171,7 +171,11 @@ impl ForeignInputSource for EpollSource<'_> {
         "epoll_wakeups"
     }
 
-    fn run(&mut self, stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError> {
+    fn run(
+        &mut self,
+        stop: &dyn ExecutorStopToken,
+        clock: &dyn TimeSource,
+    ) -> Result<(), ForeignInputError> {
         let stop_wake = self
             .stop_wake
             .take()
@@ -179,7 +183,7 @@ impl ForeignInputSource for EpollSource<'_> {
         stop.on_stop(Arc::new(StopWake {
             writer: Mutex::new(stop_wake),
         }));
-        Ok(self.epoll_loop()?)
+        Ok(self.epoll_loop(clock)?)
     }
 
     fn stop(&mut self) -> Result<(), callback::foreign_input::ForeignInputStopError> {

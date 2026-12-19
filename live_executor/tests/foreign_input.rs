@@ -1,11 +1,11 @@
 use callback::Input;
 use callback::callback;
-use callback::executor::ExecutorStopToken;
+use callback::executor::{ExecutorStopToken, TimeSource};
 use callback::foreign_input::{
     ForeignInputError, ForeignInputPublisher, ForeignInputSource, ForeignInputStopError,
 };
 use callback::time::FrameworkTime;
-use callback_graph::{ApplicationBuilder, ThreadPoolConfig};
+use callback_graph::{ApplicationBuilder, ThreadPoolConfig, ThreadPoolConfigList};
 use live_executor::{LiveExecutor, LiveExecutorError, ThreadFailure};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -41,14 +41,25 @@ struct ImmediateSource<'a> {
     publisher: ForeignInputPublisher<'a, u64>,
 }
 
+struct FixedClock;
+impl TimeSource for FixedClock {
+    fn now(&self) -> FrameworkTime {
+        FrameworkTime::from_nanos(7)
+    }
+}
+
 impl ForeignInputSource for ImmediateSource<'_> {
     fn name(&self) -> &str {
         "immediate"
     }
 
-    fn run(&mut self, stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError> {
+    fn run(
+        &mut self,
+        stop: &dyn ExecutorStopToken,
+        clock: &dyn TimeSource,
+    ) -> Result<(), ForeignInputError> {
         self.publisher
-            .send_with_time(42, FrameworkTime::from_nanos(7))
+            .send(42, clock)
             .map_err(|error| format!("publish failed: {error:?}"))?;
         stop.wait();
         Ok(())
@@ -70,7 +81,11 @@ fn foreign_source_publishes_and_stops_with_the_executor()
         Ok(ImmediateSource { publisher })
     })?;
 
-    let executor = LiveExecutor::new(ThreadPoolConfig::try_from(1)?, graph)?;
+    let executor = LiveExecutor::new_multi_pool_with_time(
+        ThreadPoolConfigList::from(ThreadPoolConfig::try_from(1)?),
+        graph,
+        FixedClock,
+    )?;
     executor.run_with(|stop| {
         let deadline = Instant::now() + Duration::from_secs(5);
         while total.load(Ordering::Relaxed) < 42 {
@@ -98,7 +113,11 @@ impl ForeignInputSource for FailingSource<'_> {
         "failing"
     }
 
-    fn run(&mut self, _stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError> {
+    fn run(
+        &mut self,
+        _stop: &dyn ExecutorStopToken,
+        _clock: &dyn TimeSource,
+    ) -> Result<(), ForeignInputError> {
         Err("boom".into())
     }
 }
@@ -143,7 +162,11 @@ impl ForeignInputSource for StopFailingSource<'_> {
         "stop_failing"
     }
 
-    fn run(&mut self, stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError> {
+    fn run(
+        &mut self,
+        stop: &dyn ExecutorStopToken,
+        _clock: &dyn TimeSource,
+    ) -> Result<(), ForeignInputError> {
         stop.wait();
         Ok(())
     }

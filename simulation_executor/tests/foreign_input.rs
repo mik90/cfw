@@ -1,4 +1,4 @@
-use callback::executor::ExecutorStopToken;
+use callback::executor::{ExecutorStopToken, TimeSource};
 use callback::foreign_input::{ForeignInputError, ForeignInputSource};
 use callback_graph::GraphPlan;
 use simulation_executor::{SimulationState, StepError};
@@ -12,7 +12,11 @@ impl ForeignInputSource for NoopSource<'_> {
         "noop"
     }
 
-    fn run(&mut self, _stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError> {
+    fn run(
+        &mut self,
+        _stop: &dyn ExecutorStopToken,
+        _clock: &dyn TimeSource,
+    ) -> Result<(), ForeignInputError> {
         Ok(())
     }
 }

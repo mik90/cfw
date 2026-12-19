@@ -223,13 +223,14 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
                     let thread_name = format!("cfw_foreign_{}", source.name());
                     let handle_name = thread_name.clone();
                     let stop = stop.clone();
+                    let clock = clock.as_ref();
                     let spawn = before_spawn(spawn_index).and_then(|()| {
                         thread::Builder::new()
                             .name(thread_name.clone())
                             .spawn_scoped(scope, move || {
                                 let _stop_on_exit = StopOnExit(stop.clone());
                                 let mut source = source;
-                                let run = source.run(&stop);
+                                let run = source.run(&stop, clock);
                                 let stopped = source.stop();
                                 match (run, stopped) {
                                     (Err(error), _) => Err(ThreadFailure::ForeignInput {

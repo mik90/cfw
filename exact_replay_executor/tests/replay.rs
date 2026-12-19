@@ -1027,7 +1027,7 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
 
 #[test]
 fn exact_replay_rejects_live_foreign_sources() {
-    use callback::executor::ExecutorStopToken;
+    use callback::executor::{ExecutorStopToken, TimeSource};
     use callback::foreign_input::{ForeignInputError, ForeignInputSource};
     use callback_graph::GraphPlan;
 
@@ -1038,7 +1038,11 @@ fn exact_replay_rejects_live_foreign_sources() {
         fn name(&self) -> &str {
             "noop"
         }
-        fn run(&mut self, _stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError> {
+        fn run(
+            &mut self,
+            _stop: &dyn ExecutorStopToken,
+            _clock: &dyn TimeSource,
+        ) -> Result<(), ForeignInputError> {
             Ok(())
         }
     }

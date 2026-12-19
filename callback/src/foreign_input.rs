@@ -4,8 +4,7 @@
 //! user code instead of a callback. [`ForeignInputSource`] is the lifecycle the
 //! live executor runs for such a producer; [`ForeignInputPublisher`] is the
 //! write handle it owns.
-use crate::executor::ExecutorStopToken;
-use crate::time::FrameworkTime;
+use crate::executor::{ExecutorStopToken, TimeSource};
 use crate::{LoanError, Publisher};
 use alloc::boxed::Box;
 
@@ -26,8 +25,13 @@ pub trait ForeignInputSource: Send {
 
     /// Publish until `stop` is requested. Sources that block on their own
     /// primitive should register a wakeup with
-    /// [`ExecutorStopToken::on_stop`] before blocking.
-    fn run(&mut self, stop: &dyn ExecutorStopToken) -> Result<(), ForeignInputError>;
+    /// [`ExecutorStopToken::on_stop`] before blocking. `clock` is the
+    /// executor's time source for stamping published values.
+    fn run(
+        &mut self,
+        stop: &dyn ExecutorStopToken,
+        clock: &dyn TimeSource,
+    ) -> Result<(), ForeignInputError>;
 
     /// Release resources after `run` returns. The default relies on `Drop`.
     fn stop(&mut self) -> Result<(), ForeignInputStopError> {
@@ -45,20 +49,10 @@ impl<'graph_storage, T> ForeignInputPublisher<'graph_storage, T> {
         Self { publisher }
     }
 
-    /// Publish one value and flush it with an explicit timestamp.
-    // TODO expose wall-clock callback on publisher to avoid pulling in std here
-    pub fn send_with_time(&mut self, value: T, at: FrameworkTime) -> Result<(), LoanError> {
+    /// Publish one value and flush it with the executor's current time.
+    pub fn send(&mut self, value: T, clock: &dyn TimeSource) -> Result<(), LoanError> {
         self.publisher.publish(value)?;
-        self.publisher.flush(at);
-        Ok(())
-    }
-
-    /// Publish one value and flush it with the current wall-clock time.
-    // Std due to the requirement on wall clock.
-    #[cfg(feature = "std")]
-    pub fn send(&mut self, value: T) -> Result<(), LoanError> {
-        self.publisher.publish(value)?;
-        self.publisher.flush(FrameworkTime::from_wall_clock());
+        self.publisher.flush(clock.now());
         Ok(())
     }
 
