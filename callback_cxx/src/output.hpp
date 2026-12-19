@@ -13,7 +13,7 @@ namespace cfw {
 
 namespace detail {
 using SlotThunk = void (*)(void*, std::size_t);
-} // namespace detail
+}  // namespace detail
 
 template <typename T>
 class Output;
@@ -41,8 +41,7 @@ struct OutputUninit {
     template <typename T, typename... Args>
     Output<T> init(Args&&... args) && {
         void* slot = std::exchange(payload, nullptr);
-        return Output<T>(typename Output<T>::InitInPlace{}, slot, context,
-                         send, discard, index,
+        return Output<T>(typename Output<T>::InitInPlace{}, slot, context, send, discard, index,
                          std::forward<Args>(args)...);
     }
 
@@ -51,8 +50,7 @@ struct OutputUninit {
     template <typename T>
     Output<T> adopt() && {
         void* slot = std::exchange(payload, nullptr);
-        return Output<T>(typename Output<T>::RustOwned{}, slot, context, send,
-                         discard, index);
+        return Output<T>(typename Output<T>::RustOwned{}, slot, context, send, discard, index);
     }
 
     friend struct SpanHandle;
@@ -73,8 +71,10 @@ class Output {
 
     Output(Output&& other) noexcept
         : payload_(std::exchange(other.payload_, nullptr)),
-          context_(other.context_), send_(other.send_),
-          discard_(other.discard_), index_(other.index_),
+          context_(other.context_),
+          send_(other.send_),
+          discard_(other.discard_),
+          index_(other.index_),
           owns_payload_(other.owns_payload_) {}
 
     Output& operator=(Output&& other) noexcept {
@@ -125,18 +125,21 @@ class Output {
     struct RustOwned {};
 
     template <typename... Args>
-    Output(InitInPlace, void* slot, void* context, detail::SlotThunk send,
-           detail::SlotThunk discard, std::size_t index, Args&&... args)
-        : payload_(slot == nullptr
-                       ? nullptr
-                       : ::new (slot) T(std::forward<Args>(args)...)),
-          context_(context), send_(send), discard_(discard), index_(index),
+    Output(InitInPlace, void* slot, void* context, detail::SlotThunk send, detail::SlotThunk discard, std::size_t index,
+           Args&&... args)
+        : payload_(slot == nullptr ? nullptr : ::new (slot) T(std::forward<Args>(args)...)),
+          context_(context),
+          send_(send),
+          discard_(discard),
+          index_(index),
           owns_payload_(true) {}
 
-    Output(RustOwned, void* slot, void* context, detail::SlotThunk send,
-           detail::SlotThunk discard, std::size_t index)
+    Output(RustOwned, void* slot, void* context, detail::SlotThunk send, detail::SlotThunk discard, std::size_t index)
         : payload_(slot == nullptr ? nullptr : static_cast<T*>(slot)),
-          context_(context), send_(send), discard_(discard), index_(index),
+          context_(context),
+          send_(send),
+          discard_(discard),
+          index_(index),
           owns_payload_(false) {}
 
     void reset() noexcept {
@@ -189,13 +192,12 @@ struct SpanHandle {
     std::optional<OutputUninit> take_entry_uninit() const {
         SpanEntryOutcome outcome = take_entry_uninit_fn(context);
         switch (outcome.status) {
-        case SpanEntryStatus::Taken:
-            return outcome.output;
-        case SpanEntryStatus::Full:
-            return std::nullopt;
-        case SpanEntryStatus::ArenaExhausted:
-            throw std::runtime_error(
-                "cfw span entry exceeded planned publisher arena capacity");
+            case SpanEntryStatus::Taken:
+                return outcome.output;
+            case SpanEntryStatus::Full:
+                return std::nullopt;
+            case SpanEntryStatus::ArenaExhausted:
+                throw std::runtime_error("cfw span entry exceeded planned publisher arena capacity");
         }
         throw std::runtime_error("cfw span entry returned an unknown status");
     }
@@ -212,14 +214,12 @@ struct SpanHandle {
         T* staged = ::new (static_cast<void*>(storage)) T(std::move(value));
         SpanEntryOutcome outcome = take_entry_fn(context, staged);
         switch (outcome.status) {
-        case SpanEntryStatus::Taken:
-            return std::optional<Output<T>>(
-                std::move(outcome.output).adopt<T>());
-        case SpanEntryStatus::Full:
-            return std::nullopt;
-        case SpanEntryStatus::ArenaExhausted:
-            throw std::runtime_error(
-                "cfw span entry exceeded planned publisher arena capacity");
+            case SpanEntryStatus::Taken:
+                return std::optional<Output<T>>(std::move(outcome.output).adopt<T>());
+            case SpanEntryStatus::Full:
+                return std::nullopt;
+            case SpanEntryStatus::ArenaExhausted:
+                throw std::runtime_error("cfw span entry exceeded planned publisher arena capacity");
         }
         throw std::runtime_error("cfw span entry returned an unknown status");
     }
@@ -228,4 +228,4 @@ struct SpanHandle {
 static_assert(std::is_trivially_move_constructible_v<SpanHandle>);
 static_assert(std::is_trivially_destructible_v<SpanHandle>);
 
-} // namespace cfw
+}  // namespace cfw

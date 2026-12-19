@@ -1,12 +1,9 @@
-#include "callback_cxx/src/names_decl.hpp"
-
 #include "callback_cxx/src/lib.rs.h"
+#include "callback_cxx/src/names_decl.hpp"
 
 namespace cfw {
 
-std::size_t ChannelNameTable::size() const noexcept {
-    return interner == nullptr ? 0 : interner->count();
-}
+std::size_t ChannelNameTable::size() const noexcept { return interner == nullptr ? 0 : interner->count(); }
 
 std::optional<std::string_view> ChannelNameTable::name(std::uint32_t id) const {
     if (interner == nullptr) {
@@ -30,9 +27,7 @@ std::optional<std::uint32_t> ChannelNameTable::id(std::string_view name) const {
     return lookup.id;
 }
 
-std::size_t CallbackNameTable::size() const noexcept {
-    return interner == nullptr ? 0 : interner->count();
-}
+std::size_t CallbackNameTable::size() const noexcept { return interner == nullptr ? 0 : interner->count(); }
 
 std::optional<std::string_view> CallbackNameTable::name(std::uint32_t id) const {
     if (interner == nullptr) {
@@ -56,4 +51,4 @@ std::optional<std::uint32_t> CallbackNameTable::id(std::string_view name) const 
     return lookup.id;
 }
 
-} // namespace cfw
+}  // namespace cfw

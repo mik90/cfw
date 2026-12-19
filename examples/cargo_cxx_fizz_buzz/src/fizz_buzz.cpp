@@ -1,4 +1,4 @@
-#include "cxx_fizz_buzz/gen/bridge.h"
+#include "cxx_fizz_buzz/src/fizz_buzz.hpp"
 
 #include <array>
 #include <cmath>
@@ -9,13 +9,12 @@
 #include <string>
 #include <utility>
 
-#include "cxx_fizz_buzz/src/fizz_buzz.hpp"
+#include "cxx_fizz_buzz/gen/bridge.h"
 
 namespace cfw::fizz_buzz {
 
-void FizzBuzzCallback::run(FizzBuzzCalculatorCxxInputs& inputs,
-                       FizzBuzzCalculatorCxxOutputs& outputs,
-                       const Context& /*context*/) {
+void FizzBuzzCallback::run(FizzBuzzCalculatorCxxInputs& inputs, FizzBuzzCalculatorCxxOutputs& outputs,
+                           const Context& /*context*/) {
     const std::uint64_t value = inputs.integer();
     std::string result;
     const bool is_fizz = value % 3 == 0;
@@ -33,13 +32,10 @@ void FizzBuzzCallback::run(FizzBuzzCalculatorCxxInputs& inputs,
     outputs.fizz_buzz_string_send();
 }
 
-std::unique_ptr<FizzBuzzCallback> make_fizz_buzz_callback() {
-    return std::make_unique<FizzBuzzCallback>();
-}
+std::unique_ptr<FizzBuzzCallback> make_fizz_buzz_callback() { return std::make_unique<FizzBuzzCallback>(); }
 
-void OptionalProbeCallback::run(OptionalProbeCxxInputs& inputs,
-                            OptionalProbeCxxOutputs& outputs,
-                            const Context& /*context*/) {
+void OptionalProbeCallback::run(OptionalProbeCxxInputs& inputs, OptionalProbeCxxOutputs& outputs,
+                                const Context& /*context*/) {
     const std::uint64_t* head = inputs.value_try_value();
     if (head == nullptr) {
         return;
@@ -64,12 +60,9 @@ std::unique_ptr<OptionalProbeCallback> make_optional_probe_callback() {
     return std::make_unique<OptionalProbeCallback>();
 }
 
-void NormCallback::run(NormCalculatorCxxInputs& inputs,
-                   NormCalculatorCxxOutputs& outputs,
-                   const Context& /*context*/) {
+void NormCallback::run(NormCalculatorCxxInputs& inputs, NormCalculatorCxxOutputs& outputs, const Context& /*context*/) {
     const cfw::messages::Vec3& value = inputs.value();
-    const double length = std::sqrt(value.x * value.x + value.y * value.y +
-                                    value.z * value.z);
+    const double length = std::sqrt(value.x * value.x + value.y * value.y + value.z * value.z);
     if (length == 0.0) {
         throw std::runtime_error("zero-length vector");
     }
@@ -77,13 +70,9 @@ void NormCallback::run(NormCalculatorCxxInputs& inputs,
     outputs.length_send();
 }
 
-std::unique_ptr<NormCallback> make_norm_callback() {
-    return std::make_unique<NormCallback>();
-}
+std::unique_ptr<NormCallback> make_norm_callback() { return std::make_unique<NormCallback>(); }
 
-void SpanProbeCallback::run(SpanProbeCxxInputs& inputs,
-                        SpanProbeCxxOutputs& outputs,
-                        const Context& /*context*/) {
+void SpanProbeCallback::run(SpanProbeCxxInputs& inputs, SpanProbeCxxOutputs& outputs, const Context& /*context*/) {
     const std::uint64_t count = inputs.count();
     auto span = outputs.numbers_span();
 
@@ -109,8 +98,7 @@ void SpanProbeCallback::run(SpanProbeCxxInputs& inputs,
 
     // In-place string output: the handle construction uses placement new and
     // owns the value until sent (or destroys it on early return).
-    auto label = outputs.label_uninit().init<rust::String>(
-        "span:" + std::to_string(entries));
+    auto label = outputs.label_uninit().init<rust::String>("span:" + std::to_string(entries));
     if (count == 0) {
         return;
     }
@@ -127,8 +115,6 @@ void SpanProbeCallback::run(SpanProbeCxxInputs& inputs,
     }
 }
 
-std::unique_ptr<SpanProbeCallback> make_span_probe_callback() {
-    return std::make_unique<SpanProbeCallback>();
-}
+std::unique_ptr<SpanProbeCallback> make_span_probe_callback() { return std::make_unique<SpanProbeCallback>(); }
 
-} // namespace cfw::fizz_buzz
+}  // namespace cfw::fizz_buzz

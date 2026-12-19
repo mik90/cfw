@@ -23,8 +23,7 @@ class RepeatedView {
         using pointer = void;
         using reference = SlotType;
 
-        iterator(Raw& view, std::size_t index) noexcept
-            : view_(&view), index_(index) {}
+        iterator(Raw& view, std::size_t index) noexcept : view_(&view), index_(index) {}
 
         SlotType operator*() const noexcept { return SlotType(*view_, index_); }
         iterator& operator++() noexcept {
@@ -36,12 +35,8 @@ class RepeatedView {
             ++index_;
             return copy;
         }
-        bool operator==(const iterator& other) const noexcept {
-            return view_ == other.view_ && index_ == other.index_;
-        }
-        bool operator!=(const iterator& other) const noexcept {
-            return !(*this == other);
-        }
+        bool operator==(const iterator& other) const noexcept { return view_ == other.view_ && index_ == other.index_; }
+        bool operator!=(const iterator& other) const noexcept { return !(*this == other); }
 
       private:
         Raw* view_;
@@ -64,8 +59,7 @@ class RepeatedView {
 template <typename Raw, auto Value, auto Header>
 class RepeatedRequiredInputSlot {
   public:
-    RepeatedRequiredInputSlot(Raw& view, std::size_t index) noexcept
-        : view_(&view), index_(index) {}
+    RepeatedRequiredInputSlot(Raw& view, std::size_t index) noexcept : view_(&view), index_(index) {}
 
     std::size_t index() const noexcept { return index_; }
     decltype(auto) value() const { return (view_->*Value)(index_); }
@@ -77,12 +71,10 @@ class RepeatedRequiredInputSlot {
 };
 
 /// Per-slot proxy for an optional repeated input.
-template <typename Raw, auto HasValue, auto Len, auto Value, auto TryValue,
-          auto At, auto Pop, auto Clear, auto Header>
+template <typename Raw, auto HasValue, auto Len, auto Value, auto TryValue, auto At, auto Pop, auto Clear, auto Header>
 class RepeatedOptionalInputSlot {
   public:
-    RepeatedOptionalInputSlot(Raw& view, std::size_t index) noexcept
-        : view_(&view), index_(index) {}
+    RepeatedOptionalInputSlot(Raw& view, std::size_t index) noexcept : view_(&view), index_(index) {}
 
     std::size_t index() const noexcept { return index_; }
     bool has_value() const { return (view_->*HasValue)(index_); }
@@ -90,9 +82,7 @@ class RepeatedOptionalInputSlot {
     bool empty() const { return len() == 0; }
     decltype(auto) value() const { return (view_->*Value)(index_); }
     decltype(auto) try_value() const { return (view_->*TryValue)(index_); }
-    decltype(auto) at(std::size_t message) const {
-        return (view_->*At)(index_, message);
-    }
+    decltype(auto) at(std::size_t message) const { return (view_->*At)(index_, message); }
     bool pop() { return (view_->*Pop)(index_); }
     void clear() { (view_->*Clear)(index_); }
     decltype(auto) header() const { return (view_->*Header)(index_); }
@@ -106,8 +96,7 @@ class RepeatedOptionalInputSlot {
 template <typename Raw, auto Value, auto Send>
 class RepeatedOutputSlot {
   public:
-    RepeatedOutputSlot(Raw& view, std::size_t index) noexcept
-        : view_(&view), index_(index) {}
+    RepeatedOutputSlot(Raw& view, std::size_t index) noexcept : view_(&view), index_(index) {}
 
     std::size_t index() const noexcept { return index_; }
     decltype(auto) value() { return (view_->*Value)(index_); }
@@ -118,4 +107,4 @@ class RepeatedOutputSlot {
     std::size_t index_;
 };
 
-} // namespace cfw
+}  // namespace cfw

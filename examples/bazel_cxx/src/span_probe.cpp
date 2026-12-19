@@ -1,19 +1,16 @@
-#include "cxx_fizz_buzz/span_probe_gen/span_probe_cxx_bridge.rs.h"
-
 #include <array>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <utility>
 
+#include "cxx_fizz_buzz/span_probe_gen/span_probe_cxx_bridge.rs.h"
 #include "cxx_fizz_buzz/src/fizz_buzz.hpp"
 #include "rust/cxx.h"
 
 namespace cfw::fizz_buzz {
 
-void SpanProbeCallback::run(SpanProbeCxxInputs& inputs,
-                        SpanProbeCxxOutputs& outputs,
-                        const Context& /*context*/) {
+void SpanProbeCallback::run(SpanProbeCxxInputs& inputs, SpanProbeCxxOutputs& outputs, const Context& /*context*/) {
     const std::uint64_t count = inputs.count();
     auto span = outputs.numbers_span();
 
@@ -39,8 +36,7 @@ void SpanProbeCallback::run(SpanProbeCxxInputs& inputs,
 
     // In-place string output: the handle construction uses placement new and
     // owns the value until sent (or destroys it on early return).
-    auto label = outputs.label_uninit().init<rust::String>(
-        "span:" + std::to_string(entries));
+    auto label = outputs.label_uninit().init<rust::String>("span:" + std::to_string(entries));
     if (count == 0) {
         return;
     }
@@ -57,8 +53,6 @@ void SpanProbeCallback::run(SpanProbeCxxInputs& inputs,
     }
 }
 
-std::unique_ptr<SpanProbeCallback> make_span_probe_callback() {
-    return std::make_unique<SpanProbeCallback>();
-}
+std::unique_ptr<SpanProbeCallback> make_span_probe_callback() { return std::make_unique<SpanProbeCallback>(); }
 
-} // namespace cfw::fizz_buzz
+}  // namespace cfw::fizz_buzz

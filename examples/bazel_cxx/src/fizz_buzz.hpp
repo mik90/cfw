@@ -7,12 +7,12 @@ namespace cfw {
 // Defined by the cxx-generated header for callback_cxx.
 struct Context;
 struct MessageHeader;
-} // namespace cfw
+}  // namespace cfw
 
 namespace cfw::messages {
 // Defined by the cxx-generated header for cxx_fizz_buzz_messages.
 struct Vec3;
-} // namespace cfw::messages
+}  // namespace cfw::messages
 
 namespace cfw::fizz_buzz {
 
@@ -29,8 +29,7 @@ struct SpanProbeCxxOutputs;
 
 class FizzBuzzCallback {
   public:
-    void run(FizzBuzzCalculatorCxxInputs& inputs,
-             FizzBuzzCalculatorCxxOutputs& outputs, const Context& context);
+    void run(FizzBuzzCalculatorCxxInputs& inputs, FizzBuzzCalculatorCxxOutputs& outputs, const Context& context);
 };
 
 std::unique_ptr<FizzBuzzCallback> make_fizz_buzz_callback();
@@ -39,8 +38,7 @@ std::unique_ptr<FizzBuzzCallback> make_fizz_buzz_callback();
 /// publication time, then pops.
 class OptionalProbeCallback {
   public:
-    void run(OptionalProbeCxxInputs& inputs, OptionalProbeCxxOutputs& outputs,
-             const Context& context);
+    void run(OptionalProbeCxxInputs& inputs, OptionalProbeCxxOutputs& outputs, const Context& context);
 };
 
 std::unique_ptr<OptionalProbeCallback> make_optional_probe_callback();
@@ -49,8 +47,7 @@ std::unique_ptr<OptionalProbeCallback> make_optional_probe_callback();
 /// vector to exercise the exception-to-panic bridge.
 class NormCallback {
   public:
-    void run(NormCalculatorCxxInputs& inputs, NormCalculatorCxxOutputs& outputs,
-             const Context& context);
+    void run(NormCalculatorCxxInputs& inputs, NormCalculatorCxxOutputs& outputs, const Context& context);
 };
 
 std::unique_ptr<NormCallback> make_norm_callback();
@@ -59,10 +56,9 @@ std::unique_ptr<NormCallback> make_norm_callback();
 /// exercising capacity exhaustion, per-index sends, and an in-place String.
 class SpanProbeCallback {
   public:
-    void run(SpanProbeCxxInputs& inputs, SpanProbeCxxOutputs& outputs,
-             const Context& context);
+    void run(SpanProbeCxxInputs& inputs, SpanProbeCxxOutputs& outputs, const Context& context);
 };
 
 std::unique_ptr<SpanProbeCallback> make_span_probe_callback();
 
-} // namespace cfw::fizz_buzz
+}  // namespace cfw::fizz_buzz

@@ -24,4 +24,4 @@ struct Context {
     void request_stop() const noexcept;
 };
 
-} // namespace cfw
+}  // namespace cfw

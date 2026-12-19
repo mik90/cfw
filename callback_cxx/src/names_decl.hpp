@@ -35,4 +35,4 @@ struct CallbackNameTable {
     std::optional<std::uint32_t> id(std::string_view name) const;
 };
 
-} // namespace cfw
+}  // namespace cfw
