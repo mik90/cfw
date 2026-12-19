@@ -10,6 +10,7 @@ cc_library(
     hdrs = [
         "src/names_decl.hpp",
         "src/output.hpp",
+        "src/repeated.hpp",
     ],
 )
 

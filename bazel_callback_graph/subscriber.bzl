@@ -17,7 +17,8 @@ CfwSubscriberInfo = provider(
     doc = "A configured cfw subscriber endpoint.",
     fields = {
         "capacity": "Queue capacity.",
-        "channel_name": "Framework channel name.",
+        "channel_name": "Framework channel name for scalar endpoints.",
+        "channel_names": "Framework channel names for repeated endpoints.",
         "crate_name": "Rust crate that re-exports Payload.",
         "field": "Callback input field name.",
         "forwardable": "Whether the input supports forwarding.",
@@ -26,13 +27,40 @@ CfwSubscriberInfo = provider(
         "keep_across_runs": "Whether the input is retained across runs.",
         "kind": "Endpoint kind.",
         "payload_type": "Rust payload type path, or empty for iox2 event endpoints.",
+        "repeated": "Whether this is a repeated endpoint group.",
         "trigger": "Whether the input triggers execution. Native only.",
     },
 )
 
+def _repeated_endpoint_info(label, channels, kind):
+    if not channels:
+        fail("%s: repeated kind '%s' requires a non-empty channels list" % (label, kind))
+    infos = [channel[CfwChannelInfo] for channel in channels]
+    first = infos[0]
+    for channel in infos:
+        if channel.kind != "data" or channel.transport != "native":
+            fail("%s: repeated kind '%s' requires native data channels" % (label, kind))
+        if channel.payload_type != first.payload_type:
+            fail("%s: repeated channel payload types must match" % label)
+    validate_endpoint_transport(label, kind, first)
+    return infos
+
 def _subscriber_info_impl(ctx):
-    channel = ctx.attr.channel[CfwChannelInfo]
-    validate_endpoint_transport(ctx.label.name, ctx.attr.kind, channel)
+    repeated = ctx.attr.kind in ["repeated_required", "repeated_optional"]
+    if repeated:
+        channels = _repeated_endpoint_info(ctx.label.name, ctx.attr.channels, ctx.attr.kind)
+        first = channels[0]
+        channel_names = [channel.channel_name for channel in channels]
+        channel_name = ""
+        payload_type = first.payload_type
+        forwarded = False
+    else:
+        channel = ctx.attr.channel[CfwChannelInfo]
+        validate_endpoint_transport(ctx.label.name, ctx.attr.kind, channel)
+        channel_names = [channel.channel_name]
+        channel_name = channel.channel_name
+        payload_type = channel.payload_type
+        forwarded = channel.kind == "forwarded"
     if ctx.attr.forwardable and ctx.attr.kind not in ["required", "optional"]:
         fail(
             "%s: forwardable applies to required or optional inputs only" % ctx.label.name,
@@ -40,15 +68,17 @@ def _subscriber_info_impl(ctx):
     return [
         CfwSubscriberInfo(
             capacity = ctx.attr.capacity,
-            channel_name = channel.channel_name,
+            channel_name = channel_name,
+            channel_names = channel_names,
             crate_name = ctx.attr.crate_name,
             field = ctx.attr.field,
             forwardable = ctx.attr.forwardable,
-            forwarded = channel.kind == "forwarded",
+            forwarded = forwarded,
             has_payload = ctx.attr.kind != "iox2_event",
             keep_across_runs = ctx.attr.keep_across_runs,
             kind = ctx.attr.kind,
-            payload_type = channel.payload_type,
+            payload_type = payload_type,
+            repeated = repeated,
             trigger = ctx.attr.trigger,
         ),
     ]
@@ -58,7 +88,10 @@ _subscriber_info = rule(
     attrs = {
         "capacity": attr.int(mandatory = True),
         "channel": attr.label(
-            mandatory = True,
+            providers = [CfwChannelInfo],
+        ),
+        "channels": attr.label_list(
+            default = [],
             providers = [CfwChannelInfo],
         ),
         "crate_name": attr.string(mandatory = True),
@@ -73,44 +106,61 @@ _subscriber_info = rule(
 def _subscriber_impl(
         name,
         visibility,
-        channel,
-        field,
-        kind,
-        queue_capacity,
-        trigger,
-        keep_across_runs,
-        forwardable,
+        channel = None,
+        channels = [],
+        field = "",
+        kind = "required",
+        queue_capacity = 0,
+        trigger = False,
+        keep_across_runs = True,
+        forwardable = False,
         **kwargs):
     if kind not in [
         "required",
         "optional",
         "span",
+        "repeated_required",
+        "repeated_optional",
         "iox2_input",
         "iox2_span",
         "iox2_event",
     ]:
         fail(
-            "subscriber '%s': kind must be required, optional, span, iox2_input, iox2_span, or iox2_event" % name,
+            "subscriber '%s': kind must be required, optional, span, repeated_required, repeated_optional, iox2_input, iox2_span, or iox2_event" % name,
         )
+    repeated = kind in ["repeated_required", "repeated_optional"]
+    if repeated:
+        if channel != None:
+            fail("subscriber '%s': repeated kinds must use channels instead of channel" % name)
+        if not channels:
+            fail("subscriber '%s': repeated kinds require a non-empty channels list" % name)
+        payload_channel = channels[0]
+    else:
+        if channel == None:
+            fail("subscriber '%s': requires channel" % name)
+        if channels:
+            fail("subscriber '%s': channels applies to repeated kinds only" % name)
+        payload_channel = channel
     if forwardable and kind not in ["required", "optional"]:
         fail(
             "subscriber '%s': forwardable applies to required or optional inputs only" % name,
         )
     payload_alias_src(
         name = name + "_src",
-        channel = info_label(channel),
+        channel = info_label(payload_channel),
     )
     rust_library(
         name = name,
         srcs = [":" + name + "_src"],
-        deps = [channel],
+        deps = [payload_channel],
         visibility = visibility,
         **kwargs
     )
     _subscriber_info(
         name = name + "_info",
         capacity = endpoint_default_capacity(name, kind, queue_capacity),
-        channel = info_label(channel),
+        channel = info_label(payload_channel),
+        channels = [info_label(channel_target) for channel_target in channels],
         crate_name = field_name(name),
         field = field or field_name(name),
         forwardable = forwardable,
@@ -123,9 +173,13 @@ def _subscriber_impl(
 cfw_subscriber = macro(
     attrs = {
         "channel": attr.label(
-            mandatory = True,
             configurable = False,
             doc = "Channel target produced by cfw_channel().",
+        ),
+        "channels": attr.label_list(
+            default = [],
+            configurable = False,
+            doc = "Channel targets for repeated endpoint kinds.",
         ),
         "field": attr.string(
             default = "",
@@ -138,6 +192,8 @@ cfw_subscriber = macro(
                 "required",
                 "optional",
                 "span",
+                "repeated_required",
+                "repeated_optional",
                 "iox2_input",
                 "iox2_span",
                 "iox2_event",

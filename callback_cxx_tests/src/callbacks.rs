@@ -1,6 +1,9 @@
 callback_cxx_macros::define_cxx_bridge! {
     namespace: "cfw::callback_cxx_tests",
-    headers: ["callback_cxx_tests/src/input_span.hpp"],
+    headers: [
+        "callback_cxx_tests/src/input_span.hpp",
+        "callback_cxx_tests/src/repeated_probe.hpp",
+    ],
     payloads: {},
 }
 
@@ -27,4 +30,18 @@ callback_cxx_macros::define_cxx_callback! {
     factory: make_stop_probe_callback,
     subscribers: {},
     publishers: {},
+}
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: RepeatedProbe,
+    cxx_type: RepeatedProbeCallback,
+    factory: make_repeated_probe_callback,
+    subscribers: {
+        required: RepeatedRequiredInput<u64> { capacity: 4, trigger: true },
+        optional: RepeatedInput<u64> { capacity: 4 },
+    },
+    publishers: {
+        results: RepeatedOutput<String> { capacity: 2 },
+    },
 }

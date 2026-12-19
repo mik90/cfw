@@ -22,7 +22,9 @@ CfwCallbackInfo = provider(
         "callback_name": "Name used in ApplicationBuilder.",
         "implementation": "Rust crate that defines the callback type.",
         "input_channels": "Endpoint-name to channel overrides for inputs.",
+        "input_channel_lists": "Endpoint-name to channel lists for repeated inputs.",
         "output_channels": "Endpoint-name to channel overrides for outputs.",
+        "output_channel_lists": "Endpoint-name to channel lists for repeated outputs.",
         "rust_type": "Fully qualified Rust type of the callback.",
         "schedule": "Rust expression producing a CallbackSchedule.",
     },
@@ -38,6 +40,8 @@ def _wrapper_type(kind, input):
             "required": "RequiredInput",
             "optional": "Input",
             "span": "InputSpan",
+            "repeated_required": "RepeatedRequiredInput",
+            "repeated_optional": "RepeatedInput",
             "iox2_input": "Iox2OptionalInput",
             "iox2_span": "Iox2SpanInput",
             "iox2_event": "Iox2Event",
@@ -47,6 +51,8 @@ def _wrapper_type(kind, input):
             "output": "OutputDefault",
             "output_span": "OutputSpan",
             "uninit": "OutputUninit",
+            "repeated_output": "RepeatedOutput",
+            "repeated_output_default": "RepeatedOutputDefault",
             "publisher": "Publisher",
             "iox2_output": "Iox2Output",
             "iox2_notifier": "Iox2NotifyOutput",
@@ -85,9 +91,10 @@ def _callback_api_src_impl(ctx):
             type_expr = wrapper
         lines = [
             "        %s: %s {" % (endpoint.field, type_expr),
-            '            channel: "%s",' % endpoint.channel_name,
-            "            capacity: %d," % endpoint.capacity,
         ]
+        if not endpoint.repeated:
+            lines.append('            channel: "%s",' % endpoint.channel_name)
+        lines.append("            capacity: %d," % endpoint.capacity)
         if not endpoint.kind.startswith("iox2_"):
             lines.append("            trigger: %s," % _bool_literal(endpoint.trigger))
         if endpoint.kind != "iox2_event":
@@ -122,8 +129,9 @@ def _callback_api_src_impl(ctx):
             type_expr = wrapper
         lines = [
             "        %s: %s {" % (endpoint.field, type_expr),
-            '            channel: "%s",' % endpoint.channel_name,
         ]
+        if not endpoint.repeated:
+            lines.append('            channel: "%s",' % endpoint.channel_name)
         if endpoint.kind != "iox2_notifier":
             lines.append("            capacity: %d," % endpoint.capacity)
         if endpoint.forwarded:
@@ -222,12 +230,24 @@ _callback_schedule_src = rule(
 )
 
 def _callback_meta_impl(ctx):
+    input_channel_lists = dict(ctx.attr.input_channel_lists)
+    output_channel_lists = dict(ctx.attr.output_channel_lists)
+    for target in ctx.attr.subscribers:
+        info = target[CfwSubscriberInfo]
+        if info.repeated and info.field not in input_channel_lists:
+            input_channel_lists[info.field] = info.channel_names
+    for target in ctx.attr.publishers:
+        info = target[CfwPublisherInfo]
+        if info.repeated and info.field not in output_channel_lists:
+            output_channel_lists[info.field] = info.channel_names
     return [
         CfwCallbackInfo(
             callback_name = ctx.attr.callback_name,
             implementation = ctx.attr.implementation,
             input_channels = ctx.attr.input_channels,
+            input_channel_lists = input_channel_lists,
             output_channels = ctx.attr.output_channels,
+            output_channel_lists = output_channel_lists,
             rust_type = ctx.attr.rust_type,
             schedule = ctx.attr.schedule,
         ),
@@ -239,9 +259,19 @@ cfw_callback_meta = rule(
         "callback_name": attr.string(mandatory = True),
         "implementation": attr.label(mandatory = True),
         "input_channels": attr.string_dict(default = {}),
+        "input_channel_lists": attr.string_list_dict(default = {}),
         "output_channels": attr.string_dict(default = {}),
+        "output_channel_lists": attr.string_list_dict(default = {}),
+        "publishers": attr.label_list(
+            default = [],
+            providers = [CfwPublisherInfo],
+        ),
         "rust_type": attr.string(mandatory = True),
         "schedule": attr.string(),
+        "subscribers": attr.label_list(
+            default = [],
+            providers = [CfwSubscriberInfo],
+        ),
     },
 )
 
@@ -275,7 +305,9 @@ def _callback_impl(
         publishers,
         schedule,
         input_channels,
+        input_channel_lists,
         output_channels,
+        output_channel_lists,
         callback_name,
         iox2,
         **kwargs):
@@ -314,9 +346,13 @@ def _callback_impl(
         callback_name = callback_name or name,
         implementation = implementation,
         input_channels = input_channels,
+        input_channel_lists = input_channel_lists,
         output_channels = output_channels,
+        output_channel_lists = output_channel_lists,
+        publishers = publisher_info,
         rust_type = rust_type,
         schedule = schedule_expression,
+        subscribers = subscriber_info,
         visibility = visibility,
     )
 
@@ -353,10 +389,20 @@ cfw_callback = macro(
             configurable = False,
             doc = "Per-instance input channel overrides.",
         ),
+        "input_channel_lists": attr.string_list_dict(
+            default = {},
+            configurable = False,
+            doc = "Per-instance channel lists for repeated input endpoints.",
+        ),
         "output_channels": attr.string_dict(
             default = {},
             configurable = False,
             doc = "Per-instance output channel overrides.",
+        ),
+        "output_channel_lists": attr.string_list_dict(
+            default = {},
+            configurable = False,
+            doc = "Per-instance channel lists for repeated output endpoints.",
         ),
         "callback_name": attr.string(
             default = "",

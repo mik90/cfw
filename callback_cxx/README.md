@@ -31,3 +31,27 @@ void MyCallback::run(MyCxxInputs& inputs, MyCxxOutputs& outputs,
 
 The current callback finishes normally and commits its outputs; no new work is
 scheduled afterwards. The context is only valid during the C++ `run` call.
+
+## Repeated endpoints
+
+Generated bridges also emit a C++ shim header (`*_cxx_bridge.h`) that includes
+the cxx-generated header and adds typed per-slot proxy views for repeated
+inputs and outputs:
+
+```cpp
+#include "my_crate/my_callback_gen/my_callback_cxx_bridge.h"
+
+void MyCallback::run(MyCallbackCxxInputs& raw_inputs,
+                     MyCallbackCxxOutputs& raw_outputs,
+                     const Context&) {
+    MyCallbackInputsInputView inputs(raw_inputs);
+    for (auto slot : inputs) {
+        if (slot.has_value()) {
+            // slot.value(), slot.len(), slot.pop(), ...
+        }
+    }
+}
+```
+
+Repeated endpoints omit `channel:` in their declarations and receive their
+channel lists from graph registration (`input_channels` / `output_channels`).

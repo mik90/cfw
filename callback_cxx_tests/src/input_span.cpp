@@ -1,4 +1,4 @@
-#include "callback_cxx_tests/input_span_probe_gen/input_span_probe_cxx_bridge.rs.h"
+#include "callback_cxx_tests/input_span_probe_gen/input_span_probe_cxx_bridge.h"
 
 #include <cstdint>
 #include <limits>

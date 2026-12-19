@@ -17,7 +17,8 @@ CfwPublisherInfo = provider(
     doc = "A configured cfw publisher endpoint.",
     fields = {
         "capacity": "Queue capacity.",
-        "channel_name": "Framework channel name.",
+        "channel_name": "Framework channel name for scalar endpoints.",
+        "channel_names": "Framework channel names for repeated endpoints.",
         "crate_name": "Rust crate that re-exports Payload.",
         "field": "Callback output field name.",
         "forwarded": "Whether the endpoint carries a forwarded payload.",
@@ -25,27 +26,51 @@ CfwPublisherInfo = provider(
         "has_payload": "Whether the endpoint carries a payload type.",
         "kind": "Endpoint kind.",
         "payload_type": "Rust payload type path, or empty for iox2 event endpoints.",
+        "repeated": "Whether this is a repeated endpoint group.",
     },
 )
 
 def _publisher_info_impl(ctx):
-    channel = ctx.attr.channel[CfwChannelInfo]
-    validate_endpoint_transport(ctx.label.name, ctx.attr.kind, channel)
-    if ctx.attr.forwards and channel.kind != "forwarded":
-        fail(
-            "%s: forwards requires a forwarded channel" % ctx.label.name,
-        )
+    repeated = ctx.attr.kind in ["repeated_output", "repeated_output_default"]
+    if repeated:
+        if not ctx.attr.channels:
+            fail("%s: repeated kind '%s' requires a non-empty channels list" % (ctx.label.name, ctx.attr.kind))
+        channels = [channel[CfwChannelInfo] for channel in ctx.attr.channels]
+        first = channels[0]
+        for channel in channels:
+            if channel.kind != "data" or channel.transport != "native":
+                fail("%s: repeated kind '%s' requires native data channels" % (ctx.label.name, ctx.attr.kind))
+            if channel.payload_type != first.payload_type:
+                fail("%s: repeated channel payload types must match" % ctx.label.name)
+        validate_endpoint_transport(ctx.label.name, ctx.attr.kind, first)
+        channel_name = ""
+        channel_names = [channel.channel_name for channel in channels]
+        payload_type = first.payload_type
+        forwarded = False
+    else:
+        channel = ctx.attr.channel[CfwChannelInfo]
+        validate_endpoint_transport(ctx.label.name, ctx.attr.kind, channel)
+        if ctx.attr.forwards and channel.kind != "forwarded":
+            fail(
+                "%s: forwards requires a forwarded channel" % ctx.label.name,
+            )
+        channel_name = channel.channel_name
+        channel_names = [channel.channel_name]
+        payload_type = channel.payload_type
+        forwarded = channel.kind == "forwarded"
     return [
         CfwPublisherInfo(
             capacity = ctx.attr.capacity,
-            channel_name = channel.channel_name,
+            channel_name = channel_name,
+            channel_names = channel_names,
             crate_name = ctx.attr.crate_name,
             field = ctx.attr.field,
-            forwarded = channel.kind == "forwarded",
+            forwarded = forwarded,
             forwards = ctx.attr.forwards,
             has_payload = ctx.attr.kind != "iox2_notifier",
             kind = ctx.attr.kind,
-            payload_type = channel.payload_type,
+            payload_type = payload_type,
+            repeated = repeated,
         ),
     ]
 
@@ -54,7 +79,10 @@ _publisher_info = rule(
     attrs = {
         "capacity": attr.int(mandatory = True),
         "channel": attr.label(
-            mandatory = True,
+            providers = [CfwChannelInfo],
+        ),
+        "channels": attr.label_list(
+            default = [],
             providers = [CfwChannelInfo],
         ),
         "crate_name": attr.string(mandatory = True),
@@ -64,22 +92,48 @@ _publisher_info = rule(
     },
 )
 
-def _publisher_impl(name, visibility, channel, field, kind, queue_capacity, forwards, **kwargs):
+def _publisher_impl(
+        name,
+        visibility,
+        channel = None,
+        channels = [],
+        field = "",
+        kind = "output",
+        queue_capacity = 0,
+        forwards = {},
+        **kwargs):
     if kind not in [
         "output",
         "output_span",
         "uninit",
+        "repeated_output",
+        "repeated_output_default",
         "publisher",
         "iox2_output",
         "iox2_notifier",
     ]:
         fail(
-            "publisher '%s': kind must be output, output_span, uninit, publisher, iox2_output, or iox2_notifier" % name,
+            "publisher '%s': kind must be output, output_span, uninit, repeated_output, repeated_output_default, publisher, iox2_output, or iox2_notifier" % name,
         )
+    repeated = kind in ["repeated_output", "repeated_output_default"]
+    if repeated:
+        if channel != None:
+            fail("publisher '%s': repeated kinds must use channels instead of channel" % name)
+        if not channels:
+            fail("publisher '%s': repeated kinds require a non-empty channels list" % name)
+        payload_channel = channels[0]
+    else:
+        if channel == None:
+            fail("publisher '%s': requires channel" % name)
+        if channels:
+            fail("publisher '%s': channels applies to repeated kinds only" % name)
+        payload_channel = channel
     if forwards and kind not in [
         "output",
         "output_span",
         "uninit",
+        "repeated_output",
+        "repeated_output_default",
         "publisher",
     ]:
         fail(
@@ -87,19 +141,20 @@ def _publisher_impl(name, visibility, channel, field, kind, queue_capacity, forw
         )
     payload_alias_src(
         name = name + "_src",
-        channel = info_label(channel),
+        channel = info_label(payload_channel),
     )
     rust_library(
         name = name,
         srcs = [":" + name + "_src"],
-        deps = [channel],
+        deps = [payload_channel],
         visibility = visibility,
         **kwargs
     )
     _publisher_info(
         name = name + "_info",
         capacity = endpoint_default_capacity(name, kind, queue_capacity),
-        channel = info_label(channel),
+        channel = info_label(payload_channel),
+        channels = [info_label(channel_target) for channel_target in channels],
         crate_name = field_name(name),
         field = field or field_name(name),
         forwards = forwards,
@@ -110,9 +165,13 @@ def _publisher_impl(name, visibility, channel, field, kind, queue_capacity, forw
 cfw_publisher = macro(
     attrs = {
         "channel": attr.label(
-            mandatory = True,
             configurable = False,
             doc = "Channel target produced by cfw_channel().",
+        ),
+        "channels": attr.label_list(
+            default = [],
+            configurable = False,
+            doc = "Channel targets for repeated endpoint kinds.",
         ),
         "field": attr.string(
             default = "",
@@ -125,6 +184,8 @@ cfw_publisher = macro(
                 "output",
                 "output_span",
                 "uninit",
+                "repeated_output",
+                "repeated_output_default",
                 "publisher",
                 "iox2_output",
                 "iox2_notifier",

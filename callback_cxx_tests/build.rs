@@ -4,18 +4,34 @@ fn main() {}
 
 #[cfg(feature = "cxx")]
 fn main() {
+    use std::path::PathBuf;
+
     println!("cargo:rerun-if-changed=src/callbacks.rs");
     println!("cargo:rerun-if-changed=src/input_span.cpp");
     println!("cargo:rerun-if-changed=src/input_span.hpp");
+    println!("cargo:rerun-if-changed=src/repeated_probe.cpp");
+    println!("cargo:rerun-if-changed=src/repeated_probe.hpp");
 
+    let crate_name = std::env::var("CARGO_PKG_NAME").unwrap();
+    let bridge_path = "input_span_probe_gen/input_span_probe_cxx_bridge.rs";
+    let bridge_include = format!("{crate_name}/{bridge_path}.h");
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let include_root = out_dir.join("cxxbridge/include").join(&crate_name);
+    let shim_path = include_root.join("input_span_probe_gen/input_span_probe_cxx_bridge.h");
     callback_cxx_codegen::generate_bridge_file(
         "src/callbacks.rs",
-        "input_span_probe_gen/input_span_probe_cxx_bridge.rs",
+        bridge_path,
+        &shim_path,
+        &bridge_include,
     )
     .unwrap();
+    let repeated_shim = include_root.join("repeated_probe_gen/repeated_probe_cxx_bridge.h");
+    std::fs::create_dir_all(repeated_shim.parent().unwrap()).unwrap();
+    std::fs::copy(&shim_path, &repeated_shim).unwrap();
 
-    cxx_build::bridge("input_span_probe_gen/input_span_probe_cxx_bridge.rs")
+    cxx_build::bridge(bridge_path)
         .file("src/input_span.cpp")
+        .file("src/repeated_probe.cpp")
         .std("c++17")
         .compile("callback_cxx_tests");
 }

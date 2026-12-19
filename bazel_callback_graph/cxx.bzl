@@ -19,12 +19,15 @@ _CXX_SUBSCRIBER_KINDS = {
     "required": "RequiredInput",
     "optional": "Input",
     "span": "InputSpan",
+    "repeated_required": "RepeatedRequiredInput",
+    "repeated_optional": "RepeatedInput",
 }
 
 _CXX_PUBLISHER_KINDS = {
     "output": "Output",
     "output_span": "OutputSpan",
     "uninit": "OutputUninit",
+    "repeated_output": "RepeatedOutput",
 }
 
 def _include_kwargs(include_prefix):
@@ -32,10 +35,10 @@ def _include_kwargs(include_prefix):
         return {}
     return {"include_prefix": include_prefix}
 
-def _cxx_bridge_library(name, source, header, include_prefix, deps, visibility = None, **kwargs):
+def _cxx_bridge_library(name, source, header, shim_header, include_prefix, deps, visibility = None, **kwargs):
     cc_library(
         name = "%s/include" % name,
-        hdrs = [header],
+        hdrs = [header, shim_header],
         deps = ["@cxx.rs//:core"],
         visibility = visibility,
         **_include_kwargs(include_prefix)
@@ -68,7 +71,9 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
     bridge = output_prefix + "%s.rs" % name
     combined = output_prefix + "%s_lib.rs" % name
     header = bridge + ".h"
+    shim_header = output_prefix + "%s.h" % name
     source = bridge + ".cc"
+    bridge_include = (include_prefix + "/" if include_prefix else "") + header
 
     run_binary(
         name = "%s/generate" % name,
@@ -76,6 +81,7 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
         outs = [
             bridge,
             combined,
+            shim_header,
         ],
         args = [
             "--callbacks",
@@ -84,6 +90,10 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
             "$(location %s)" % bridge,
             "--combined-out",
             "$(location %s)" % combined,
+            "--shim-out",
+            "$(location %s)" % shim_header,
+            "--bridge-include",
+            bridge_include,
         ],
         tool = "//callback_cxx_codegen:callback_cxx_bridge_gen",
     )
@@ -120,6 +130,7 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
         name,
         source,
         header,
+        shim_header,
         include_prefix,
         deps + [
             "//callback_cxx:bridge/include",
@@ -185,9 +196,10 @@ def _endpoint_lines(endpoint, wrapper, type_name, input):
             wrapper,
             type_name,
         ),
-        "            channel: %s," % _string_literal(endpoint.channel_name),
-        "            capacity: %d," % endpoint.capacity,
     ]
+    if not endpoint.repeated:
+        lines.append("            channel: %s," % _string_literal(endpoint.channel_name))
+    lines.append("            capacity: %d," % endpoint.capacity)
     if input:
         lines.extend([
             "            trigger: %s," % _bool_literal(endpoint.trigger),
@@ -370,7 +382,9 @@ def _cxx_callback_impl(
         deps,
         rust_deps,
         input_channels,
+        input_channel_lists,
         output_channels,
+        output_channel_lists,
         **kwargs):
     if not headers:
         fail("C++ callback '%s' requires at least one C++ header" % name)
@@ -385,6 +399,8 @@ def _cxx_callback_impl(
     rust_crate = name + "_rust"
     rust_name = _rust_ident(name)
     crate_name = field_name(name)
+    subscriber_info = [info_label(subscriber) for subscriber in subscribers]
+    publisher_info = [info_label(publisher) for publisher in publishers]
 
     _cxx_callback_src(
         name = name + "_cxx_decl",
@@ -393,8 +409,8 @@ def _cxx_callback_impl(
         headers = headers,
         namespace = namespace,
         payloads = payloads,
-        publishers = [info_label(publisher) for publisher in publishers],
-        subscribers = [info_label(subscriber) for subscriber in subscribers],
+        publishers = publisher_info,
+        subscribers = subscriber_info,
         rust_name = rust_name,
         visibility = visibility,
     )
@@ -441,9 +457,13 @@ def _cxx_callback_impl(
         callback_name = callback_name or name,
         implementation = ":" + rust_crate,
         input_channels = input_channels,
+        input_channel_lists = input_channel_lists,
         output_channels = output_channels,
+        output_channel_lists = output_channel_lists,
+        publishers = publisher_info,
         rust_type = "::%s::%s" % (crate_name, rust_name),
         schedule = "::%s::__cfw_schedule()" % field_name(name + "_schedule_bridge"),
+        subscribers = subscriber_info,
         visibility = visibility,
     )
 
@@ -521,10 +541,20 @@ cfw_cxx_callback = macro(
             configurable = False,
             doc = "Per-instance input channel overrides.",
         ),
+        "input_channel_lists": attr.string_list_dict(
+            default = {},
+            configurable = False,
+            doc = "Per-instance channel lists for repeated input endpoints.",
+        ),
         "output_channels": attr.string_dict(
             default = {},
             configurable = False,
             doc = "Per-instance output channel overrides.",
+        ),
+        "output_channel_lists": attr.string_list_dict(
+            default = {},
+            configurable = False,
+            doc = "Per-instance channel lists for repeated output endpoints.",
         ),
     },
     implementation = _cxx_callback_impl,

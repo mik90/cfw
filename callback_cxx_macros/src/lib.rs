@@ -86,6 +86,16 @@ pub fn define_cxx_bridge(input: TokenStream) -> TokenStream {
 ///   `fn foo_span(&mut self) -> SpanHandle`; C++ calls
 ///   `span.take_entry_uninit()` or `span.take_entry(value)`, and each returned
 ///   `cfw::Output<T>` sends or releases only its own slot
+/// - repeated inputs (`RepeatedInput` / `RepeatedRequiredInput`): the same
+///   input methods with an extra leading `slot: usize` parameter, plus
+///   `foo_count(&self) -> usize` for the configured channel count
+/// - repeated outputs (`RepeatedOutput` / `RepeatedOutputDefault`):
+///   `foo_count(&self) -> usize`, `unsafe fn foo_value(&mut self, slot: usize)
+///   -> &mut T`, and `foo_send(&mut self, slot: usize)`
+///
+/// Generated C++ shim headers wrap these indexed methods in per-field `View`
+/// and `Slot` proxy classes so user C++ code does not need to include the cxx
+/// bridge header before the proxy definitions.
 ///
 /// Both input kinds also expose `foo_header(&self) -> MessageHeader`, where the
 /// bridge aliases `type MessageHeader = ::callback_cxx::ffi::MessageHeader`.
@@ -181,6 +191,16 @@ fn view_definitions(
     let input_fields = input_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let payload = &endpoint.payload;
+        if endpoint.repeated {
+            return match endpoint.kind {
+                EndpointKind::Required => quote!(
+                    #name: *const ::callback::RepeatedRequiredInput<'static, 'static, #payload>
+                ),
+                _ => quote!(
+                    #name: *const ::callback::RepeatedInput<'static, 'static, #payload>
+                ),
+            };
+        }
         match endpoint.kind {
             EndpointKind::Required => quote!(
                 #name: *const ::callback::RequiredInput<'static, 'static, #payload>
@@ -191,6 +211,14 @@ fn view_definitions(
     let input_params = input_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let payload = &endpoint.payload;
+        if endpoint.repeated {
+            return match endpoint.kind {
+                EndpointKind::Required => {
+                    quote!(#name: &::callback::RepeatedRequiredInput<'_, '_, #payload>)
+                }
+                _ => quote!(#name: &::callback::RepeatedInput<'_, '_, #payload>),
+            };
+        }
         match endpoint.kind {
             EndpointKind::Required => quote!(#name: &::callback::RequiredInput<'_, '_, #payload>),
             _ => quote!(#name: &mut ::callback::Input<'_, '_, #payload>),
@@ -199,6 +227,18 @@ fn view_definitions(
     let input_inits = input_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let payload = &endpoint.payload;
+        if endpoint.repeated {
+            return match endpoint.kind {
+                EndpointKind::Required => quote!(
+                    #name: #name as *const ::callback::RepeatedRequiredInput<'_, '_, #payload>
+                        as *const ::callback::RepeatedRequiredInput<'static, 'static, #payload>
+                ),
+                _ => quote!(
+                    #name: #name as *const ::callback::RepeatedInput<'_, '_, #payload>
+                        as *const ::callback::RepeatedInput<'static, 'static, #payload>
+                ),
+            };
+        }
         match endpoint.kind {
             EndpointKind::Required => quote!(
                 #name: #name as *const ::callback::RequiredInput<'_, '_, #payload>
@@ -213,6 +253,9 @@ fn view_definitions(
     let input_methods = input_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let payload = &endpoint.payload;
+        if endpoint.repeated {
+            return repeated_input_methods(endpoint);
+        }
         let header = format_ident!("{name}_header");
         match endpoint.kind {
             EndpointKind::Required => quote! {
@@ -305,6 +348,17 @@ fn view_definitions(
     let output_fields = output_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let ty = &endpoint.payload;
+        if endpoint.repeated {
+            let slots = repeated_output_slots_ident(endpoint);
+            return match endpoint.kind {
+                EndpointKind::Output | EndpointKind::OutputDefault => quote!(
+                    #slots: *mut ::std::vec::Vec<
+                        ::core::option::Option<::callback::OutputDefault<'static, 'static, #ty>>
+                    >
+                ),
+                _ => quote!(),
+            };
+        }
         match endpoint.kind {
             EndpointKind::Output | EndpointKind::OutputDefault => quote!(
                 #name: *mut ::core::option::Option<
@@ -330,6 +384,17 @@ fn view_definitions(
     let output_params = output_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let ty = &endpoint.payload;
+        if endpoint.repeated {
+            let slots = repeated_output_slots_ident(endpoint);
+            return match endpoint.kind {
+                EndpointKind::Output | EndpointKind::OutputDefault => quote!(
+                    #slots: &mut ::std::vec::Vec<
+                        ::core::option::Option<::callback::OutputDefault<'_, '_, #ty>>
+                    >
+                ),
+                _ => quote!(),
+            };
+        }
         match endpoint.kind {
             EndpointKind::Output | EndpointKind::OutputDefault => quote!(
                 #name: &mut ::core::option::Option<::callback::OutputDefault<'_, '_, #ty>>
@@ -346,6 +411,19 @@ fn view_definitions(
     let output_inits = output_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let ty = &endpoint.payload;
+        if endpoint.repeated {
+            let slots = repeated_output_slots_ident(endpoint);
+            return match endpoint.kind {
+                EndpointKind::Output | EndpointKind::OutputDefault => quote!(
+                    #slots: #slots as *mut ::std::vec::Vec<
+                        ::core::option::Option<::callback::OutputDefault<'_, '_, #ty>>
+                    > as *mut ::std::vec::Vec<
+                        ::core::option::Option<::callback::OutputDefault<'static, 'static, #ty>>
+                    >
+                ),
+                _ => quote!(),
+            };
+        }
         match endpoint.kind {
             EndpointKind::Output | EndpointKind::OutputDefault => quote!(
                 #name: #name as *mut ::core::option::Option<
@@ -375,6 +453,9 @@ fn view_definitions(
     let output_methods = output_endpoints.iter().map(|endpoint| {
         let name = &endpoint.name;
         let ty = &endpoint.payload;
+        if endpoint.repeated {
+            return repeated_output_methods(endpoint);
+        }
         match endpoint.kind {
             EndpointKind::Output | EndpointKind::OutputDefault => {
                 let value = format_ident!("{name}_value");
@@ -716,6 +797,192 @@ fn view_definitions(
     }
 }
 
+fn repeated_output_slots_ident(endpoint: &Endpoint) -> Ident {
+    let name = &endpoint.name;
+    format_ident!("{name}_slots")
+}
+
+fn repeated_input_methods(endpoint: &Endpoint) -> TokenStream2 {
+    let name = &endpoint.name;
+    let payload = &endpoint.payload;
+    let count = format_ident!("{name}_count");
+    let header = format_ident!("{name}_header");
+    match endpoint.kind {
+        EndpointKind::Required => quote! {
+            pub fn #count(&self) -> usize {
+                // SAFETY: view construction guarantees the endpoint outlives the view.
+                unsafe { &*self.#name }.len()
+            }
+
+            /// # Safety
+            /// The returned reference is only valid for the duration of the C++ `run` call.
+            pub unsafe fn #name(&self, slot: usize) -> &#payload {
+                // SAFETY: view construction guarantees the endpoint outlives the view.
+                let input = unsafe { &*self.#name }
+                    .get(slot)
+                    .expect("repeated input index out of range");
+                let value = input.value() as *const #payload;
+                // SAFETY: the slot buffer is retained for the duration of the `run` call.
+                unsafe { &*value }
+            }
+
+            pub fn #header(&self, slot: usize) -> ::callback_cxx::ffi::MessageHeader {
+                // SAFETY: view construction guarantees the endpoint outlives the view.
+                let input = unsafe { &*self.#name }
+                    .get(slot)
+                    .expect("repeated input index out of range");
+                ::callback_cxx::message_header(input.header())
+            }
+        },
+        _ => {
+            let has_value = format_ident!("{name}_has_value");
+            let len = format_ident!("{name}_len");
+            let value = format_ident!("{name}_value");
+            let try_value = format_ident!("{name}_try_value");
+            let at = format_ident!("{name}_at");
+            let pop = format_ident!("{name}_pop");
+            let clear = format_ident!("{name}_clear");
+            quote! {
+                pub fn #count(&self) -> usize {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    unsafe { &*self.#name }.len()
+                }
+
+                pub fn #has_value(&self, slot: usize) -> bool {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range")
+                        .value()
+                        .is_some()
+                }
+
+                pub fn #len(&self, slot: usize) -> usize {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range")
+                        .len()
+                }
+
+                /// # Safety
+                /// The returned reference is only valid for the duration of the C++ `run` call.
+                pub unsafe fn #value(&self, slot: usize) -> &#payload {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    let input = unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range");
+                    let value = input
+                        .value()
+                        .expect("input value accessed while empty") as *const #payload;
+                    // SAFETY: the slot buffer is retained for the duration of the `run` call.
+                    unsafe { &*value }
+                }
+
+                /// Returns null when the input queue is empty. The pointer is only
+                /// valid for the duration of the C++ `run` call.
+                pub fn #try_value(&self, slot: usize) -> *const #payload {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range")
+                        .value()
+                        .map_or(::core::ptr::null(), |value| value as *const #payload)
+                }
+
+                /// # Safety
+                /// The returned reference is only valid for the duration of the C++ `run` call.
+                pub unsafe fn #at(&self, slot: usize, index: usize) -> &#payload {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    let input = unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range");
+                    let value = input
+                        .inputs()
+                        .nth(index)
+                        .map(|message| &message.message)
+                        .expect("input index out of range") as *const #payload;
+                    // SAFETY: the slot buffer is retained for the duration of the `run` call.
+                    unsafe { &*value }
+                }
+
+                /// Drops the front message in a slot and reports whether one existed.
+                pub fn #pop(&mut self, slot: usize) -> bool {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    let mut input = unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range");
+                    input.pop().is_some()
+                }
+
+                /// Drops every queued message in a slot.
+                pub fn #clear(&mut self, slot: usize) {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    let mut input = unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range");
+                    while input.pop().is_some() {}
+                }
+
+                pub fn #header(&self, slot: usize) -> ::callback_cxx::ffi::MessageHeader {
+                    // SAFETY: view construction guarantees the endpoint outlives the view.
+                    let input = unsafe { &*self.#name }
+                        .get(slot)
+                        .expect("repeated input index out of range");
+                    ::callback_cxx::message_header(
+                        input
+                            .header()
+                            .expect("input header accessed while empty"),
+                    )
+                }
+            }
+        }
+    }
+}
+
+fn repeated_output_methods(endpoint: &Endpoint) -> TokenStream2 {
+    let name = &endpoint.name;
+    let ty = &endpoint.payload;
+    let slots = repeated_output_slots_ident(endpoint);
+    let count = format_ident!("{name}_count");
+    let value = format_ident!("{name}_value");
+    let send = format_ident!("{name}_send");
+    quote! {
+        pub fn #count(&self) -> usize {
+            // SAFETY: view construction guarantees the slots outlive the view.
+            unsafe { &*self.#slots }.len()
+        }
+
+        /// # Safety
+        /// The returned reference is only valid until the next `#send` call and
+        /// must not escape the C++ `run` call.
+        pub unsafe fn #value(&mut self, slot: usize) -> &mut #ty {
+            // SAFETY: view construction guarantees the slots outlive the view;
+            // the `&mut self` borrow makes access exclusive for its duration.
+            let slots = unsafe { &mut *self.#slots };
+            slots
+                .get_mut(slot)
+                .expect("repeated output index out of range")
+                .as_mut()
+                .expect("output value accessed after send")
+                .value_mut()
+        }
+
+        pub fn #send(&mut self, slot: usize) {
+            // SAFETY: view construction guarantees the slots outlive the view;
+            // the `&mut self` borrow makes access exclusive for its duration.
+            let slots = unsafe { &mut *self.#slots };
+            if let ::core::option::Option::Some(output) = slots
+                .get_mut(slot)
+                .expect("repeated output index out of range")
+                .take()
+            {
+                output.send();
+            }
+        }
+    }
+}
+
 fn uninit_thunk_idents(callback_ident: &Ident, endpoint: &Endpoint) -> (Ident, Ident) {
     let name = &endpoint.name;
     (
@@ -756,6 +1023,22 @@ fn invocation(
     for endpoint in endpoints {
         let endpoint_name = &endpoint.name;
         if endpoint.is_input() {
+            if endpoint.repeated {
+                match endpoint.kind {
+                    EndpointKind::Required => {
+                        prelude.push(quote!(
+                            let #endpoint_name = ::callback::RepeatedRequiredInput::new(&__cfw_inputs.#endpoint_name);
+                        ));
+                    }
+                    _ => {
+                        prelude.push(quote!(
+                            let #endpoint_name = ::callback::RepeatedInput::new(&__cfw_inputs.#endpoint_name);
+                        ));
+                    }
+                }
+                input_args.push(quote!(&#endpoint_name));
+                continue;
+            }
             match endpoint.kind {
                 EndpointKind::Required => {
                     prelude.push(quote!(
@@ -769,6 +1052,22 @@ fn invocation(
                     ));
                     input_args.push(quote!(&mut #endpoint_name));
                 }
+            }
+        } else if endpoint.repeated {
+            let slots = repeated_output_slots_ident(endpoint);
+            match endpoint.kind {
+                EndpointKind::Output | EndpointKind::OutputDefault => {
+                    prelude.push(quote! {
+                        let mut #slots = ::std::vec::Vec::with_capacity(__cfw_outputs.#endpoint_name.len());
+                        for __cfw_publisher in &mut __cfw_outputs.#endpoint_name {
+                            #slots.push(::core::option::Option::Some(
+                                __cfw_publisher.loan(::core::default::Default::default())?
+                            ));
+                        }
+                    });
+                    output_args.push(quote!(&mut #slots));
+                }
+                _ => {}
             }
         } else {
             match endpoint.kind {
@@ -867,6 +1166,49 @@ mod tests {
             "pub fn raw_uninit",
             "pub fn numbers_span",
             "ProbenumbersSpanSlot",
+        ] {
+            assert!(
+                tokens.contains(expected),
+                "missing `{expected}` in generated tokens:\n{tokens}"
+            );
+        }
+    }
+
+    #[test]
+    fn generates_repeated_endpoint_views() {
+        let tokens = expand_source(
+            r#"
+            bridge: ffi,
+            name: Probe,
+            cxx_type: ProbeCallback,
+            factory: make_probe_callback,
+            subscribers: {
+                required: RepeatedRequiredInput<u64> { capacity: 4, trigger: true },
+                optional: RepeatedInput<f64> { capacity: 4 },
+            },
+            publishers: {
+                results: RepeatedOutput<String> { capacity: 2 },
+            },
+            "#,
+        )
+        .unwrap()
+        .to_string();
+        for expected in [
+            "pub fn required_count",
+            "pub unsafe fn required",
+            "pub fn required_header",
+            "pub fn optional_count",
+            "pub fn optional_has_value",
+            "pub unsafe fn optional_value",
+            "pub fn optional_try_value",
+            "pub unsafe fn optional_at",
+            "pub fn optional_pop",
+            "pub fn optional_clear",
+            "pub fn results_count",
+            "pub unsafe fn results_value",
+            "pub fn results_send",
+            "RepeatedRequiredInput",
+            "RepeatedInput",
         ] {
             assert!(
                 tokens.contains(expected),

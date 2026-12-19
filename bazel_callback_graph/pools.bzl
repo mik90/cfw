@@ -50,8 +50,22 @@ def _pool_src_impl(ctx):
         overrides = []
         for field, channel in callback.input_channels.items():
             overrides.append('        .input_channel("%s", "%s")' % (field, channel))
+        for field, channels in callback.input_channel_lists.items():
+            overrides.append(
+                '        .input_channels("%s", [%s])' % (
+                    field,
+                    ", ".join(['"%s"' % channel for channel in channels]),
+                ),
+            )
         for field, channel in callback.output_channels.items():
             overrides.append('        .output_channel("%s", "%s")' % (field, channel))
+        for field, channels in callback.output_channel_lists.items():
+            overrides.append(
+                '        .output_channels("%s", [%s])' % (
+                    field,
+                    ", ".join(['"%s"' % channel for channel in channels]),
+                ),
+            )
         if overrides:
             lines.extend(overrides)
         lines[-1] += ";"
