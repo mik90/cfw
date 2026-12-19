@@ -1,3 +1,4 @@
+load("//bazel:qemu.bzl", "qemu_arm_binary")
 load("//bazel:rust.bzl", "rust_library")
 load(
     "//bazel_callback_graph:defs.bzl",
@@ -136,4 +137,9 @@ cfw_pool(
 cfw_live_application(
     name = "live",
     pools = [":forwarding_pool"],
+)
+
+qemu_arm_binary(
+    name = "live_arm",
+    binary = ":live",
 )

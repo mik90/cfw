@@ -1,6 +1,7 @@
 load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel:cxx.bzl", "rust_cxx_bridge")
+load("//bazel:qemu.bzl", "qemu_arm_test")
 load("//bazel:rust.bzl", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -53,4 +54,9 @@ rust_test(
     crate_features = ["cxx"],
     include_default_features = False,
     deps = all_crate_deps(normal_dev = True) + ["//callback"],
+)
+
+qemu_arm_test(
+    name = "callback_cxx_link_test_arm",
+    binary = ":callback_cxx_link_test",
 )

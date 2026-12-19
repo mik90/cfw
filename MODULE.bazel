@@ -13,6 +13,7 @@ bazel_dep(name = "wolfd_bazel_compile_commands", version = "0.5.2", dev_dependen
 
 bazel_dep(name = "rules_cc", version = "0.2.25")
 bazel_dep(name = "rules_shell", version = "0.8.0")
+bazel_dep(name = "rules_qemu", version = "0.4.0")
 
 # Bazel-native cxx codegen and C++ runtime. Keep this version in sync with the
 # cxx/cxx-build versions in Cargo.lock; //bazel:cxx_version_test enforces it.
@@ -34,9 +35,9 @@ single_version_override(
 #
 # Pin the Bazel Rust toolchain to Rust 1.100.0 with edition 2024. The Bazel
 # toolchain is deliberately kept separate from Cargo (Cargo has no pinned
-# toolchain). We only need x86_64-unknown-linux-gnu for now, but the rules_rs
-# toolchain extension provisions the full supported matrix; unused archives
-# are only fetched lazily.
+# toolchain). The rules_rs toolchain extension provisions the full supported
+# matrix; unused archives are only fetched lazily. aarch64-unknown-linux-musl
+# is used for the QEMU-run arm examples and tests.
 # ---------------------------------------------------------------------------
 toolchains = use_extension("@rules_rs//rs/toolchains:module_extension.bzl", "toolchains")
 toolchains.toolchain(
@@ -62,18 +63,29 @@ use_repo(
 rules_rust = use_extension("@rules_rs//rs:rules_rust.bzl", "rules_rust")
 use_repo(rules_rust, "rules_rust")
 
+# Hermetic qemu-user toolchains for running aarch64 test binaries on x86_64.
+qemu = use_extension("@rules_qemu//qemu/extension:qemu.bzl", "qemu")
+use_repo(
+    qemu,
+    "qemu_prebuilts",
+    "qemu_system_toolchains",
+    "qemu_user_toolchains",
+)
+
 register_toolchains(
     "@default_rust_toolchains//...",
     "@llvm//toolchain:all",
     # Experimental Miri toolchains (rules_rs); used only by `miri_test` targets.
     "@miri_toolchains//:all",
+    "@qemu_user_toolchains//:all",
 )
 
 # ---------------------------------------------------------------------------
 # Cargo dependency resolution.
 #
 # Cargo.toml and Cargo.lock remain the single source of truth for Rust
-# dependencies. Only x86_64-unknown-linux-gnu participates for now.
+# dependencies. x86_64-unknown-linux-gnu is the exec platform; the musl triple
+# is the static target used for QEMU-run arm binaries.
 # ---------------------------------------------------------------------------
 crate = use_extension("@rules_rs//rs:extensions.bzl", "crate")
 crate.from_cargo(
@@ -83,6 +95,7 @@ crate.from_cargo(
     generate_lint_config = True,
     platform_triples = [
         "x86_64-unknown-linux-gnu",
+        "aarch64-unknown-linux-musl",
     ],
 )
 use_repo(crate, "crates")

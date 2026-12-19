@@ -1,4 +1,5 @@
 load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:qemu.bzl", "qemu_arm_binary")
 load("//bazel:rust.bzl", "rust_binary")
 
 package(default_visibility = ["//visibility:public"])
@@ -7,4 +8,9 @@ rust_binary(
     name = "profiling",
     srcs = ["src/main.rs"],
     deps = all_crate_deps(normal = True),
+)
+
+qemu_arm_binary(
+    name = "profiling_arm",
+    binary = ":profiling",
 )

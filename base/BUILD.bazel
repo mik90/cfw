@@ -1,4 +1,5 @@
 load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:qemu.bzl", "qemu_arm_test")
 load("//bazel:rust.bzl", "miri_test", "rust_benchmark", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -23,6 +24,11 @@ rust_test(
     ],
     include_default_features = False,
     deps = all_crate_deps(normal_dev = True),
+)
+
+qemu_arm_test(
+    name = "base_unit_tests_arm",
+    binary = ":base_unit_tests",
 )
 
 rust_benchmark(

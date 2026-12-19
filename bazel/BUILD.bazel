@@ -6,6 +6,8 @@ package(default_visibility = ["//visibility:public"])
 exports_files([
     "cxx.bzl",
     "common.bzl",
+    "qemu.bzl",
+    "qemu_exec_test.sh",
     "rust.bzl",
     "settings.bzl",
 ])

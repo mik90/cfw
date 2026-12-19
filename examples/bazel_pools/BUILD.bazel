@@ -1,6 +1,7 @@
 # Bazel-only example: callback API crates are generated into bazel-out, so this
 # package is not a Cargo workspace member.
 
+load("//bazel:qemu.bzl", "qemu_arm_binary")
 load("//bazel:rust.bzl", "rust_library")
 load(
     "//bazel_callback_graph:defs.bzl",
@@ -182,4 +183,9 @@ cfw_pool(
 cfw_live_application(
     name = "live",
     pools = [":control"],
+)
+
+qemu_arm_binary(
+    name = "live_arm",
+    binary = ":live",
 )

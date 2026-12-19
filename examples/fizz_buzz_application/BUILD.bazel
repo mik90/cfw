@@ -1,4 +1,5 @@
 load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:qemu.bzl", "qemu_arm_binary", "qemu_arm_test")
 load("//bazel:rust.bzl", "rust_binary", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -13,6 +14,11 @@ rust_binary(
     name = "fizz_buzz_bin",
     srcs = ["src/main.rs"],
     deps = [":fizz_buzz_application"] + all_crate_deps(normal = True),
+)
+
+qemu_arm_binary(
+    name = "fizz_buzz_bin_arm",
+    binary = ":fizz_buzz_bin",
 )
 
 # The test resolves its resources via env!("CARGO_MANIFEST_DIR") at runtime.
@@ -37,4 +43,9 @@ rust_test(
         normal = True,
         normal_dev = True,
     ),
+)
+
+qemu_arm_test(
+    name = "exact_replay_integration_test_arm",
+    binary = ":exact_replay_integration_test",
 )

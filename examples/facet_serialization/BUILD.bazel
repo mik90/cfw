@@ -1,4 +1,5 @@
 load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:qemu.bzl", "qemu_arm_binary", "qemu_arm_test")
 load("//bazel:rust.bzl", "miri_test", "rust_binary", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
@@ -9,6 +10,11 @@ rust_binary(
     deps = all_crate_deps(normal = True),
 )
 
+qemu_arm_binary(
+    name = "facet_serialization_arm",
+    binary = ":facet_serialization",
+)
+
 rust_test(
     name = "facet_serialization_test",
     crate = ":facet_serialization",
@@ -16,6 +22,11 @@ rust_test(
         normal = True,
         normal_dev = True,
     ),
+)
+
+qemu_arm_test(
+    name = "facet_serialization_test_arm",
+    binary = ":facet_serialization_test",
 )
 
 miri_test(

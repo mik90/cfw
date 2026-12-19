@@ -1,0 +1,20 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:qemu.bzl", "qemu_arm_binary")
+load("//bazel:rust.bzl", "rust_binary")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_binary(
+    name = "config_load",
+    srcs = ["src/main.rs"],
+    data = ["resources/my_config.json"],
+    rustc_env = {
+        "CARGO_MANIFEST_DIR": "examples/config_load",
+    },
+    deps = all_crate_deps(normal = True),
+)
+
+qemu_arm_binary(
+    name = "config_load_arm",
+    binary = ":config_load",
+)

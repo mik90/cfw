@@ -1,0 +1,36 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:qemu.bzl", "qemu_arm_binary", "qemu_arm_test")
+load("//bazel:rust.bzl", "rust_binary", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_library(
+    name = "epoll_foreign_input",
+    srcs = ["src/lib.rs"],
+    deps = all_crate_deps(normal = True),
+)
+
+rust_binary(
+    name = "epoll_foreign_input_bin",
+    srcs = ["src/main.rs"],
+    deps = [":epoll_foreign_input"] + all_crate_deps(normal = True),
+)
+
+rust_test(
+    name = "epoll_test",
+    srcs = ["tests/epoll.rs"],
+    deps = [":epoll_foreign_input"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+qemu_arm_binary(
+    name = "epoll_foreign_input_bin_arm",
+    binary = ":epoll_foreign_input_bin",
+)
+
+qemu_arm_test(
+    name = "epoll_test_arm",
+    binary = ":epoll_test",
+)

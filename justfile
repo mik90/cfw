@@ -54,7 +54,13 @@ bazel-lint:
 bazel-test *flags:
     #!/usr/bin/env bash
     set -euo pipefail
-    bazel test //... "$@"
+    bazel test --test_tag_filters=-arm //... "$@"
+
+# Runs the aarch64 QEMU test suite.
+bazel-arm-test *flags:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    bazel test --test_tag_filters=arm //... "$@"
 
 # Avoids tests tagged as slow. I have better tagging in bazel than cargo.
 bazel-miri *flags:
