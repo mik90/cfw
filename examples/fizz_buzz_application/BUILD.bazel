@@ -48,4 +48,6 @@ rust_test(
 qemu_arm_test(
     name = "exact_replay_integration_test_arm",
     binary = ":exact_replay_integration_test",
+    # Wall-clock replay is sensitive to CPU contention under QEMU.
+    tags = ["resources:cpu:4"],
 )

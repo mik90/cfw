@@ -33,4 +33,6 @@ qemu_arm_binary(
 qemu_arm_test(
     name = "epoll_test_arm",
     binary = ":epoll_test",
+    # Foreign-input shutdown is sensitive to CPU contention under QEMU.
+    tags = ["resources:cpu:4"],
 )
