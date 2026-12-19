@@ -93,6 +93,7 @@ pub fn callback_endpoints(
     for endpoint in &endpoints {
         match endpoint.kind {
             EndpointKind::Required
+            | EndpointKind::RequiredSpan
             | EndpointKind::Input
             | EndpointKind::IoxInput
             | EndpointKind::Output
@@ -105,7 +106,7 @@ pub fn callback_endpoints(
             _ => {
                 return Err(syn::Error::new_spanned(
                     &endpoint.name,
-                    "C++ callbacks support RequiredInput, OptionalInput, InputSpan, \
+                    "C++ callbacks support RequiredInput, RequiredSpan, OptionalInput, InputSpan, \
                      RepeatedInput, RepeatedRequiredInput, Iox2OptionalInput, \
                      Iox2RepeatedInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, \
                      Iox2NotifyOutput, Output, RepeatedOutput, OutputDefault, \
@@ -705,7 +706,7 @@ fn input_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
             quote!(unsafe fn #name(self: &#view) -> &#ty;),
             quote!(fn #header(self: &#view) -> MessageHeader;),
         ],
-        EndpointKind::Input | EndpointKind::IoxInput => {
+        EndpointKind::Input | EndpointKind::RequiredSpan | EndpointKind::IoxInput => {
             let has_value = format_ident!("{name}_has_value");
             let len = format_ident!("{name}_len");
             let value = format_ident!("{name}_value");
@@ -857,6 +858,7 @@ mod tests {
                 required: RequiredInput<u64> { channel: "required", trigger: true },
                 optional: OptionalInput<f64> { channel: "optional", capacity: 4 },
                 span_in: InputSpan<u32> { channel: "span_in", capacity: 4 },
+                required_span: RequiredSpan<u32> { channel: "required_span", capacity: 8, trigger: true, min_count: 2 },
             },
             publishers: {
                 value: Output<String> { channel: "value" },
@@ -905,6 +907,12 @@ mod tests {
             "fn optional_pop(self: &mut ProbeCxxInputs) -> bool;",
             "fn optional_clear(self: &mut ProbeCxxInputs);",
             "fn span_in_header(self: &ProbeCxxInputs) -> MessageHeader;",
+            "fn required_span_has_value(self: &ProbeCxxInputs) -> bool;",
+            "fn required_span_len(self: &ProbeCxxInputs) -> usize;",
+            "unsafe fn required_span_value(self: &ProbeCxxInputs) -> &u32;",
+            "fn required_span_pop(self: &mut ProbeCxxInputs) -> bool;",
+            "fn required_span_clear(self: &mut ProbeCxxInputs);",
+            "fn required_span_header(self: &ProbeCxxInputs) -> MessageHeader;",
             "unsafe fn value_value(self: &mut ProbeCxxOutputs) -> &mut String;",
             "fn value_send(self: &mut ProbeCxxOutputs);",
             "unsafe fn default_value(self: &mut ProbeCxxOutputs) -> &mut u64;",

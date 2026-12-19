@@ -6,7 +6,8 @@ mod input_span {
         INPUT_SPAN_IN_CHANNEL, INPUT_SPAN_OUT_CHANNEL, IOX2_EVENT_CHANNEL, IOX2_IN_CHANNEL,
         IOX2_NOTIFY_SEEN_CHANNEL, IOX2_OUT_CHANNEL, IOX2_REPEATED_EVENT, IOX2_REPEATED_IN_A,
         IOX2_REPEATED_IN_B, IOX2_REPEATED_OUT_A, IOX2_REPEATED_OUT_B, InputSpanProbe, Iox2Observer,
-        Iox2Probe, Iox2RepeatedProbe, RepeatedProbe, StopProbe,
+        Iox2Probe, Iox2RepeatedProbe, RepeatedProbe, REQUIRED_SPAN_IN_CHANNEL,
+        REQUIRED_SPAN_OUT_CHANNEL, RequiredSpanProbe, StopProbe,
     };
     use callback_iox2::{EventId, Iox2Runtime, Iox2TestingBuilderExt};
     use testing::UnitTestExecutorBuilder;
@@ -31,6 +32,39 @@ mod input_span {
             reports,
             vec!["4:10:1:3:11:0:0:probe:input_span_in:0:0".to_string()]
         );
+    }
+
+    #[test]
+    fn required_span_waits_for_min_count() {
+        let mut builder = UnitTestExecutorBuilder::new();
+        builder.add_callback(
+            "required_span_probe",
+            RequiredSpanProbe::new(),
+            Duration::from_millis(1),
+        );
+        let mut input = builder.add_test_publisher::<u64>(REQUIRED_SPAN_IN_CHANNEL);
+        let output = builder.add_test_subscriber::<String>(REQUIRED_SPAN_OUT_CHANNEL);
+        let mut reports = Vec::new();
+        builder.run(|mut executor| {
+            input.send(10);
+            executor.step();
+            assert_eq!(output.consume(&executor, |_, _| panic!("not ready")), 0);
+
+            input.send(20);
+            executor.step();
+            output.consume(&executor, |_, message| {
+                reports.push(message.message.clone())
+            });
+
+            for value in [30, 40, 50] {
+                input.send(value);
+            }
+            executor.step();
+            output.consume(&executor, |_, message| {
+                reports.push(message.message.clone())
+            });
+        });
+        assert_eq!(reports, ["2:10:20", "3:30:40:50"]);
     }
 
     #[test]

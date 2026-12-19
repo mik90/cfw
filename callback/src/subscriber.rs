@@ -76,6 +76,11 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
         &self.channel
     }
 
+    /// Maximum messages retained in each buffer half.
+    pub fn capacity(&self) -> usize {
+        self.buffer.single_buffer_capacity()
+    }
+
     /// Install the executor's waker. Called once during executor setup, before
     /// workers run. Some execution paths intentionally omit wakers (manual
     /// bindings, benchmarks, exact replay) and rely on explicit readiness checks;

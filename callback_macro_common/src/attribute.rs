@@ -29,6 +29,7 @@ struct EndpointArgs {
     capacity: Option<syn::Expr>,
     trigger: Option<syn::Expr>,
     keep: Option<syn::Expr>,
+    min_count: Option<syn::Expr>,
     forwards: Option<Vec<(Ident, Ident)>>,
 }
 
@@ -42,6 +43,7 @@ impl Parse for EndpointArgs {
                 "capacity" => parse_option(input, &key, &mut args.capacity)?,
                 "trigger" => parse_option(input, &key, &mut args.trigger)?,
                 "keep_across_runs" => parse_option(input, &key, &mut args.keep)?,
+                "min_count" => parse_option(input, &key, &mut args.min_count)?,
                 "forwards" => {
                     if args.forwards.is_some() {
                         return Err(syn::Error::new_spanned(key, "duplicate endpoint option"));
@@ -68,7 +70,7 @@ impl Parse for EndpointArgs {
                 _ => {
                     return Err(syn::Error::new_spanned(
                         key,
-                        "expected channel, capacity, trigger, keep_across_runs, or forwards",
+                        "expected channel, capacity, trigger, keep_across_runs, min_count, or forwards",
                     ));
                 }
             }
@@ -89,6 +91,16 @@ fn parse_option(input: ParseStream, key: &Ident, slot: &mut Option<syn::Expr>) -
     input.parse::<Token![=]>()?;
     *slot = Some(input.parse()?);
     Ok(())
+}
+
+fn int_literal(expr: &syn::Expr) -> Option<usize> {
+    match expr {
+        syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Int(lit),
+            ..
+        }) => lit.base10_parse().ok(),
+        _ => None,
+    }
 }
 
 #[derive(Default)]
@@ -267,6 +279,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             }
             "RepeatedInput" if reference.is_none() => (EndpointKind::Input, true),
             "RequiredInput" if reference.is_none() => (EndpointKind::Required, false),
+            "RequiredSpan" if reference.is_none() => (EndpointKind::RequiredSpan, false),
             "RepeatedRequiredInput" if reference.is_none() => (EndpointKind::Required, true),
             "Output" if reference.is_none() => (EndpointKind::Output, false),
             "RepeatedOutput" if reference.is_none() => (EndpointKind::Output, true),
@@ -284,7 +297,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             _ => {
                 return Err(syn::Error::new_spanned(
                     &arg.ty,
-                    "expected Input, RequiredInput, OptionalInput, InputSpan, RepeatedInput, RepeatedRequiredInput, Output, OutputDefault, OutputUninit, OutputSpan, RepeatedOutput, RepeatedOutputDefault, Iox2OptionalInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, Iox2NotifyOutput, or &Context",
+                    "expected Input, RequiredInput, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RepeatedRequiredInput, Output, OutputDefault, OutputUninit, OutputSpan, RepeatedOutput, RepeatedOutputDefault, Iox2OptionalInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, Iox2NotifyOutput, or &Context",
                 ));
             }
         };
@@ -317,7 +330,12 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
                     _ => None,
                 })
                 .collect();
-            if payloads.len() == 2 && matches!(kind, EndpointKind::Input | EndpointKind::Required) {
+            if payloads.len() == 2
+                && matches!(
+                    kind,
+                    EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan
+                )
+            {
                 match payloads[1] {
                     Type::Path(path)
                         if path.path.segments.last().unwrap().ident == "Forwardable" =>
@@ -355,10 +373,41 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             capacity,
             trigger,
             keep,
+            min_count,
             forwards,
         } = endpoint_args.unwrap_or_default();
         let forwards = forwards.unwrap_or_default();
-        validate_endpoint_policies(kind, trigger.is_some(), keep.is_some(), &arg.ty)?;
+        validate_endpoint_policies(
+            kind,
+            trigger.is_some(),
+            keep.is_some(),
+            min_count.is_some(),
+            &arg.ty,
+        )?;
+        if matches!(kind, EndpointKind::RequiredSpan) && min_count.is_none() {
+            return Err(syn::Error::new_spanned(
+                &arg.ty,
+                "RequiredSpan requires an explicit #[cfw(min_count = ...)]",
+            ));
+        }
+        if let Some(min_count) = &min_count {
+            if let Some(0) = int_literal(min_count) {
+                return Err(syn::Error::new_spanned(
+                    min_count,
+                    "min_count must be positive",
+                ));
+            }
+            if let (Some(min_value), Some(capacity_value)) = (
+                int_literal(min_count),
+                capacity.as_ref().and_then(int_literal),
+            ) && min_value > capacity_value
+            {
+                return Err(syn::Error::new_spanned(
+                    min_count,
+                    "min_count cannot exceed capacity",
+                ));
+            }
+        }
         arg.attrs.retain(|a| !a.path().is_ident("cfw"));
         let span = span_endpoint(segment);
         let capacity = match capacity {
@@ -386,6 +435,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             capacity,
             trigger,
             keep,
+            min_count,
         });
     }
     if !matches!(run.sig.output, ReturnType::Default) {
@@ -461,6 +511,11 @@ mod tests {
             "impl Callback { fn run(&mut self, input: InputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, output: OutputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Iox2SpanInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4)] input: RequiredSpan<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 0)] input: RequiredSpan<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 5)] input: RequiredSpan<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 2)] input: InputSpan<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 2)] input: RequiredInput<u64>) {} }",
             "impl Callback { fn run(&mut self, #[cfw(channel = \"x\")] input: RepeatedInput<u64>) {} }",
             "impl Callback { fn run(&mut self, input: RepeatedInput<u64, Forwardable>) {} }",
             "impl Callback { fn run(&mut self, input: RepeatedInput<u64>, #[cfw(forwards(source = input))] output: Output<u64>) {} }",
@@ -474,6 +529,35 @@ mod tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn accepts_required_span_min_count() {
+        let callback = parse_callback(
+            syn::parse_str(
+                r#"impl Callback {
+                    fn run(
+                        &mut self,
+                        #[cfw(capacity = 4, trigger = true, min_count = 2)]
+                        input: RequiredSpan<u64, Forwardable>,
+                    ) {}
+                }"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let input = &callback.endpoints[0];
+        assert!(matches!(input.kind, EndpointKind::RequiredSpan));
+        assert!(input.forwardable);
+        assert_eq!(
+            input
+                .min_count
+                .as_ref()
+                .unwrap()
+                .to_token_stream()
+                .to_string(),
+            "2"
+        );
     }
 
     #[test]

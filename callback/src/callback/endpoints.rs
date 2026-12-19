@@ -203,6 +203,79 @@ impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
         self.0.visit_front_header(visit);
     }
 }
+
+/// A native input whose prepared snapshot must contain at least `min_count` messages.
+pub struct RequiredSpanEndpoint<P> {
+    subscriber: P,
+    min_count: usize,
+}
+
+impl<'graph_storage, T> RequiredSpanEndpoint<Subscriber<'graph_storage, T>> {
+    pub fn new(subscriber: Subscriber<'graph_storage, T>, min_count: usize) -> Self {
+        assert!(min_count > 0, "required span min_count must be positive");
+        assert!(
+            min_count <= subscriber.capacity(),
+            "required span min_count exceeds subscriber capacity"
+        );
+        Self {
+            subscriber,
+            min_count,
+        }
+    }
+
+    pub fn subscriber(&self) -> &Subscriber<'graph_storage, T> {
+        &self.subscriber
+    }
+
+    pub fn min_count(&self) -> usize {
+        self.min_count
+    }
+}
+
+impl<T> Endpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
+    type Payload = T;
+    fn channel_name(&self) -> &str {
+        self.subscriber.channel_name()
+    }
+    fn transport(&self) -> TransportId {
+        TransportId::NATIVE
+    }
+    fn publisher_index(&self) -> Option<u32> {
+        None
+    }
+}
+impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
+    fn update(&mut self) {
+        self.subscriber.update();
+    }
+    fn clear(&mut self) {
+        self.subscriber.clear();
+    }
+    fn finish(&mut self) {
+        self.subscriber.finish_iteration();
+    }
+    fn set_waker(&mut self, wake: WakeHandle) {
+        self.subscriber.set_waker(wake);
+    }
+    fn requests_execution(&self) -> bool {
+        self.subscriber.requests_execution()
+    }
+    fn triggers_execution(&self) -> bool {
+        self.subscriber.triggers_execution()
+    }
+    fn required_ready(&self) -> bool {
+        self.subscriber.reader_len() >= self.min_count
+    }
+    fn required_available(&self) -> bool {
+        self.subscriber.pending_len() >= self.min_count
+    }
+    fn required_pending_len(&self) -> Option<usize> {
+        Some(self.subscriber.pending_len())
+    }
+    fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
+        self.subscriber.visit_headers(visit);
+    }
+}
 impl<T> Endpoint for Publisher<'_, T> {
     type Payload = T;
     fn channel_name(&self) -> &str {

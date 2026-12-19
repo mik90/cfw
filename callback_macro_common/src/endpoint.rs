@@ -7,6 +7,7 @@ use syn::{Ident, ItemImpl, LitBool, LitInt, LitStr, Type, parse_quote};
 pub enum EndpointKind {
     Input,
     Required,
+    RequiredSpan,
     Output,
     OutputDefault,
     Uninit,
@@ -36,6 +37,7 @@ pub struct Endpoint {
     pub capacity: syn::Expr,
     pub trigger: syn::Expr,
     pub keep: syn::Expr,
+    pub min_count: Option<syn::Expr>,
 }
 
 pub struct CallbackSpec {
@@ -54,6 +56,7 @@ pub struct EndpointSpec {
     pub capacity: Option<LitInt>,
     pub trigger: Option<LitBool>,
     pub keep_across_runs: Option<LitBool>,
+    pub min_count: Option<LitInt>,
     pub forwardable: Option<LitBool>,
     pub forwards: Vec<(Ident, Ident)>,
     pub forwarded: Option<ForwardedFamily>,
@@ -62,7 +65,7 @@ pub struct EndpointSpec {
 pub(crate) fn span_endpoint(segment: &syn::PathSegment) -> bool {
     matches!(
         segment.ident.to_string().as_str(),
-        "InputSpan" | "OutputSpan" | "Iox2SpanInput"
+        "InputSpan" | "RequiredSpan" | "OutputSpan" | "Iox2SpanInput"
     )
 }
 
@@ -75,9 +78,15 @@ pub(crate) fn validate_endpoint_policies(
     kind: EndpointKind,
     has_trigger: bool,
     has_keep: bool,
+    has_min_count: bool,
     tokens: impl ToTokens,
 ) -> syn::Result<()> {
-    if has_trigger && !matches!(kind, EndpointKind::Input | EndpointKind::Required) {
+    if has_trigger
+        && !matches!(
+            kind,
+            EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan
+        )
+    {
         return Err(syn::Error::new_spanned(
             tokens,
             "trigger applies to native inputs only",
@@ -88,6 +97,7 @@ pub(crate) fn validate_endpoint_policies(
             kind,
             EndpointKind::Input
                 | EndpointKind::Required
+                | EndpointKind::RequiredSpan
                 | EndpointKind::IoxInput
                 | EndpointKind::IoxSpan
         )
@@ -95,6 +105,12 @@ pub(crate) fn validate_endpoint_policies(
         return Err(syn::Error::new_spanned(
             tokens,
             "keep_across_runs applies to native or iox2 data inputs only",
+        ));
+    }
+    if has_min_count && !matches!(kind, EndpointKind::RequiredSpan) {
+        return Err(syn::Error::new_spanned(
+            tokens,
+            "min_count applies to RequiredSpan inputs only",
         ));
     }
     Ok(())

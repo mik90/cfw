@@ -1,7 +1,7 @@
 use callback::time::FrameworkTime;
 use callback::{
     ChannelPlan, Context, Input, InputSpan, LoanError, Output, OutputDefault, OutputSpan,
-    RequiredInput,
+    RequiredInput, RequiredSpan,
 };
 use callback_graph::GraphBuilder;
 use callback_macros::callback;
@@ -563,6 +563,76 @@ impl Feedback {
             output.write(message.message + 1).send();
         }
     }
+}
+
+struct RequiredSpanProbe {
+    runs: Arc<AtomicUsize>,
+    observed: Arc<std::sync::Mutex<Vec<Vec<u64>>>>,
+}
+
+#[callback]
+impl RequiredSpanProbe {
+    fn run(
+        &mut self,
+        #[cfw(
+            channel = "required_span",
+            capacity = 10,
+            trigger = true,
+            min_count = 2
+        )]
+        input: RequiredSpan<u64>,
+    ) {
+        self.runs.fetch_add(1, Ordering::Relaxed);
+        self.observed.lock().unwrap().push(
+            input
+                .inputs()
+                .map(|message| message.message)
+                .collect::<Vec<_>>(),
+        );
+    }
+}
+
+#[test]
+fn required_span_waits_for_min_count_before_running() {
+    let mut input = ChannelPlan::new("required_span");
+    let declaration = RequiredSpanProbe::declare(&mut input).unwrap();
+    let source_key = input.publisher(4);
+    let storage = input.allocate().unwrap();
+    let bindings = storage.bind();
+    let mut source = bindings.take_publisher(&source_key).unwrap();
+    let runs = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut callback = RequiredSpanProbe {
+        runs: runs.clone(),
+        observed: observed.clone(),
+    }
+    .bind(declaration, &bindings)
+    .unwrap();
+    let channel_names = Default::default();
+    let callback_names = Default::default();
+    let context = Context::new(
+        FrameworkTime::from_nanos(1),
+        &channel_names,
+        &callback_names,
+        &callback::executor::NoopStopSignal,
+    );
+    source.publish(10).unwrap();
+    source.flush(FrameworkTime::from_nanos(1));
+    assert!(!callback::execute_callback(&mut callback, &context).unwrap());
+    source.publish(20).unwrap();
+    source.flush(FrameworkTime::from_nanos(2));
+    assert!(callback::execute_callback(&mut callback, &context).unwrap());
+    assert_eq!(runs.load(Ordering::Relaxed), 1);
+    assert_eq!(*observed.lock().unwrap(), [vec![10, 20]]);
+    assert!(!callback::execute_callback(&mut callback, &context).unwrap());
+
+    for value in [30, 40, 50] {
+        source.publish(value).unwrap();
+    }
+    source.flush(FrameworkTime::from_nanos(3));
+    assert!(callback::execute_callback(&mut callback, &context).unwrap());
+    assert_eq!(runs.load(Ordering::Relaxed), 2);
+    assert_eq!(*observed.lock().unwrap(), [vec![10, 20], vec![30, 40, 50]]);
 }
 
 #[test]

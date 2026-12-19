@@ -22,6 +22,135 @@ pub struct RequiredInput<'input, 'graph_storage, MessageType, Modifiers = ReadOn
     Input<'input, 'graph_storage, MessageType, Modifiers>,
 );
 
+/// A span view constructed only after at least `min_count` messages are prepared.
+pub struct RequiredSpan<'input, 'graph_storage, MessageType, Modifiers = ReadOnly> {
+    input: Input<'input, 'graph_storage, MessageType, Modifiers>,
+    min_count: usize,
+}
+
+impl<'input, 'graph_storage, MessageType> RequiredSpan<'input, 'graph_storage, MessageType> {
+    pub fn new(
+        subscriber: &'input Subscriber<'graph_storage, MessageType>,
+        min_count: usize,
+    ) -> Self {
+        // Readiness handling should've prevented this
+        assert!(
+            subscriber.reader_len() >= min_count,
+            "required span has fewer than min_count prepared messages"
+        );
+        Self {
+            input: subscriber.input_readonly(),
+            min_count,
+        }
+    }
+}
+
+impl<'input, 'graph_storage, MessageType>
+    RequiredSpan<'input, 'graph_storage, MessageType, Forwardable>
+{
+    pub fn new_forwardable(
+        subscriber: &'input Subscriber<'graph_storage, MessageType>,
+        min_count: usize,
+    ) -> Self {
+        // Readiness handling should've prevented this
+        assert!(
+            subscriber.reader_len() >= min_count,
+            "required span has fewer than min_count prepared messages"
+        );
+        Self {
+            input: subscriber.input_forwardable(),
+            min_count,
+        }
+    }
+
+    pub fn pop(
+        &mut self,
+    ) -> Option<base::arena::ArenaReaderPtr<'graph_storage, crate::message::Message<MessageType>>>
+    {
+        self.input.pop()
+    }
+
+    pub fn drain(
+        &mut self,
+    ) -> impl Iterator<
+        Item = base::arena::ArenaReaderPtr<'graph_storage, crate::message::Message<MessageType>>,
+    > + '_ {
+        self.input.drain()
+    }
+
+    pub fn forward(
+        &mut self,
+    ) -> Option<base::arena::ArenaReaderPtr<'graph_storage, crate::message::Message<MessageType>>>
+    {
+        self.input.forward()
+    }
+
+    pub fn forward_all(
+        &mut self,
+    ) -> impl Iterator<
+        Item = base::arena::ArenaReaderPtr<'graph_storage, crate::message::Message<MessageType>>,
+    > + '_ {
+        self.input.forward_all()
+    }
+}
+
+impl<'input, 'graph_storage, MessageType, Modifiers>
+    RequiredSpan<'input, 'graph_storage, MessageType, Modifiers>
+{
+    pub fn min_count(&self) -> usize {
+        self.min_count
+    }
+
+    pub fn full_message(&self) -> Option<&crate::message::Message<MessageType>> {
+        self.input.full_message()
+    }
+
+    pub fn value(&self) -> Option<&MessageType> {
+        self.input.value()
+    }
+
+    pub fn header(&self) -> Option<&MessageHeader> {
+        self.input.header()
+    }
+
+    /// Inspect all prepared messages, including headers, without consuming them.
+    /// References cannot outlive this view or overlap a consuming operation.
+    pub fn inputs(
+        &self,
+    ) -> impl ExactSizeIterator<Item = &crate::message::Message<MessageType>> + DoubleEndedIterator
+    {
+        self.input.inputs()
+    }
+
+    pub fn len(&self) -> usize {
+        self.input.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.input.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.input.clear();
+    }
+}
+
+impl<'input, MessageType> RequiredSpan<'input, '_, MessageType, ReadOnly> {
+    pub fn pop(
+        &mut self,
+    ) -> Option<base::arena::ArenaReaderPtr<'input, crate::message::Message<MessageType>>> {
+        self.input.pop()
+    }
+
+    pub fn drain(
+        &mut self,
+    ) -> impl Iterator<
+        Item = base::arena::ArenaReaderPtr<'input, crate::message::Message<MessageType>>,
+    > + '_ {
+        self.input.drain()
+    }
+}
+
 impl<'input, 'graph_storage, MessageType> RequiredInput<'input, 'graph_storage, MessageType> {
     pub fn new(subscriber: &'input Subscriber<'graph_storage, MessageType>) -> Self {
         // Readiness handling should've prevented this

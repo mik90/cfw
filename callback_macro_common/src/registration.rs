@@ -43,6 +43,7 @@ pub fn generate_registration(
             endpoint.kind,
             EndpointKind::Input
                 | EndpointKind::Required
+                | EndpointKind::RequiredSpan
                 | EndpointKind::IoxInput
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxEvent
@@ -95,7 +96,7 @@ pub fn generate_registration(
         let plan_call = |channel: proc_macro2::TokenStream| {
             if let Some(ForwardedFamily { message, sources }) = &family {
                 match endpoint.kind {
-                    EndpointKind::Input | EndpointKind::Required => {
+                    EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                         quote!(__cfw_plan.bundle_subscriber::<#message,#sources>(#channel, #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
                     }
                     _ => {
@@ -116,7 +117,7 @@ pub fn generate_registration(
                     EndpointKind::IoxNotifier => {
                         quote!(::callback_iox2::Iox2GraphPlanExt::notifier(__cfw_plan, #channel))
                     }
-                    EndpointKind::Input | EndpointKind::Required => {
+                    EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                         quote!(__cfw_plan.subscriber::<#payload>(#channel, #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
                     }
                     _ => {
@@ -171,7 +172,7 @@ pub fn generate_registration(
             }
         } else if let Some(ForwardedFamily { message, sources }) = &family {
             match endpoint.kind {
-                EndpointKind::Input | EndpointKind::Required => {
+                EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                     quote!(__cfw_bindings.bundle::<#message,#sources>(#channel_ref)?)
                 }
                 EndpointKind::IoxInput
@@ -195,7 +196,7 @@ pub fn generate_registration(
                 EndpointKind::IoxNotifier => {
                     quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, #channel_ref)?)
                 }
-                EndpointKind::Input | EndpointKind::Required => {
+                EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                     quote!(__cfw_bindings.native::<#payload>(#channel_ref)?)
                 }
                 _ => quote!(__cfw_bindings.native::<#payload>(#channel_ref)?),
@@ -203,7 +204,10 @@ pub fn generate_registration(
         };
         bindings.push(binding);
         if let Some(ForwardedFamily { message, sources }) = &family {
-            let retype = if matches!(endpoint.kind, EndpointKind::Input | EndpointKind::Required) {
+            let retype = if matches!(
+                endpoint.kind,
+                EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan
+            ) {
                 quote!(subscriber_key)
             } else {
                 quote!(publisher_key)
@@ -252,7 +256,10 @@ pub fn generate_registration(
             }
         }
         if let Some(ForwardedFamily { sources, .. }) = &family
-            && !matches!(endpoint.kind, EndpointKind::Input | EndpointKind::Required)
+            && !matches!(
+                endpoint.kind,
+                EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan
+            )
         {
             let fields = endpoint.forwards.iter().map(|(field, input)| {
                 let (input_index, input_endpoint) = endpoints

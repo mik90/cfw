@@ -5,10 +5,13 @@ pub use iox2_observer::Iox2Observer;
 pub use iox2_probe::Iox2Probe;
 pub use iox2_repeated_probe::Iox2RepeatedProbe;
 pub use repeated_probe::RepeatedProbe;
+pub use required_span_probe::RequiredSpanProbe;
 pub use stop_probe::StopProbe;
 
 pub const INPUT_SPAN_IN_CHANNEL: &str = "input_span_in";
 pub const INPUT_SPAN_OUT_CHANNEL: &str = "input_span_out";
+pub const REQUIRED_SPAN_IN_CHANNEL: &str = "required_span_in";
+pub const REQUIRED_SPAN_OUT_CHANNEL: &str = "required_span_out";
 pub const IOX2_IN_CHANNEL: &str = "iox2_in";
 pub const IOX2_OUT_CHANNEL: &str = "iox2_out";
 pub const IOX2_EVENT_CHANNEL: &str = "iox2_events";

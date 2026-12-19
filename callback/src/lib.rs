@@ -30,7 +30,7 @@ pub use base::{ArenaReaderPtr, StaticVec};
 pub use callback::{
     Callback, CallbackError, CallbackNode, CompletedCallback, Endpoint, InputEndpoint,
     InputVisitor, InputVisitorMut, Inputs, OutputEndpoint, OutputVisitor, OutputVisitorMut,
-    Outputs, PreparedCallback, Required, execute_callback, prepare_callback,
+    Outputs, PreparedCallback, Required, RequiredSpanEndpoint, execute_callback, prepare_callback,
 };
 #[cfg(feature = "macros")]
 pub use callback_macros::{ForwardedSources, callback, define_callback};
@@ -46,7 +46,7 @@ pub use foreign_input::{ForeignInputPublisher, ForeignInputSource};
 pub use forwarded_message::{Forwarded, ForwardedSources};
 pub use input::{
     Forwardable, Input, InputSpan, OptionalInput, ReadOnly, RepeatedInput, RepeatedRequiredInput,
-    RequiredInput,
+    RequiredInput, RequiredSpan,
 };
 pub use output::{
     Output, OutputDefault, OutputInit, OutputSpan, OutputSpanEntry, OutputSpanEntryUninit,

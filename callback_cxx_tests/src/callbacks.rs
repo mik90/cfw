@@ -2,6 +2,7 @@ callback_cxx_macros::define_cxx_bridge! {
     namespace: "cfw::callback_cxx_tests",
     headers: [
         "callback_cxx_tests/src/input_span.hpp",
+        "callback_cxx_tests/src/required_span.hpp",
         "callback_cxx_tests/src/repeated_probe.hpp",
         "callback_cxx_tests/src/iox2_probe.hpp",
     ],
@@ -10,6 +11,8 @@ callback_cxx_macros::define_cxx_bridge! {
 
 pub const INPUT_SPAN_IN_CHANNEL: &str = "input_span_in";
 pub const INPUT_SPAN_OUT_CHANNEL: &str = "input_span_out";
+pub const REQUIRED_SPAN_IN_CHANNEL: &str = "required_span_in";
+pub const REQUIRED_SPAN_OUT_CHANNEL: &str = "required_span_out";
 pub const IOX2_IN_CHANNEL: &str = "iox2_in";
 pub const IOX2_OUT_CHANNEL: &str = "iox2_out";
 pub const IOX2_EVENT_CHANNEL: &str = "iox2_events";
@@ -31,6 +34,19 @@ callback_cxx_macros::define_cxx_callback! {
     },
     publishers: {
         report: Output<String> { channel: "input_span_out" },
+    },
+}
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: RequiredSpanProbe,
+    cxx_type: RequiredSpanProbeCallback,
+    factory: make_required_span_probe_callback,
+    subscribers: {
+        value: RequiredSpan<u64> { channel: "required_span_in", capacity: 8, trigger: true, min_count: 2 },
+    },
+    publishers: {
+        report: Output<String> { channel: "required_span_out" },
     },
 }
 

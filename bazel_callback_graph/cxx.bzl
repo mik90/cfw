@@ -19,6 +19,7 @@ _CXX_SUBSCRIBER_KINDS = {
     "required": "RequiredInput",
     "optional": "Input",
     "span": "InputSpan",
+    "required_span": "RequiredSpan",
     "repeated_required": "RepeatedRequiredInput",
     "repeated_optional": "RepeatedInput",
     "iox2_input": "Iox2OptionalInput",
@@ -208,6 +209,8 @@ def _endpoint_lines(endpoint, wrapper, type_name, input):
     if endpoint.kind != "iox2_notifier":
         lines.append("            capacity: %d," % endpoint.capacity)
     if input:
+        if endpoint.kind == "required_span":
+            lines.append("            min_count: %d," % endpoint.min_count)
         if not endpoint.kind.startswith("iox2_"):
             lines.append("            trigger: %s," % _bool_literal(endpoint.trigger))
         if endpoint.kind != "iox2_event":

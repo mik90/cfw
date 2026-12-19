@@ -95,6 +95,7 @@ pub fn parse_endpoint_block(input: ParseStream, key: &str) -> syn::Result<Vec<En
         let mut capacity = None;
         let mut trigger = None;
         let mut keep_across_runs = None;
+        let mut min_count = None;
         let mut forwardable = None;
         let mut forwards = Vec::new();
         let mut forwarded_message = None;
@@ -107,6 +108,7 @@ pub fn parse_endpoint_block(input: ParseStream, key: &str) -> syn::Result<Vec<En
                 "capacity" => capacity = Some(policy.parse::<LitInt>()?),
                 "trigger" => trigger = Some(policy.parse::<LitBool>()?),
                 "keep_across_runs" => keep_across_runs = Some(policy.parse::<LitBool>()?),
+                "min_count" => min_count = Some(policy.parse::<LitInt>()?),
                 "forwardable" => forwardable = Some(policy.parse::<LitBool>()?),
                 "forwards" => forwards = parse_forward_mappings(&policy)?,
                 "forwarded_message" => forwarded_message = Some(policy.parse::<Type>()?),
@@ -114,7 +116,7 @@ pub fn parse_endpoint_block(input: ParseStream, key: &str) -> syn::Result<Vec<En
                 _ => {
                     return Err(syn::Error::new_spanned(
                         key,
-                        "expected channel, capacity, trigger, keep_across_runs, forwardable, forwards, forwarded_message, or forwarded_sources",
+                        "expected channel, capacity, trigger, keep_across_runs, min_count, forwardable, forwards, forwarded_message, or forwarded_sources",
                     ));
                 }
             }
@@ -141,6 +143,7 @@ pub fn parse_endpoint_block(input: ParseStream, key: &str) -> syn::Result<Vec<En
             capacity,
             trigger,
             keep_across_runs,
+            min_count,
             forwardable,
             forwards,
             forwarded,
@@ -185,6 +188,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         capacity,
         trigger,
         keep_across_runs,
+        min_count,
         forwardable,
         forwards,
         forwarded,
@@ -197,6 +201,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         (true, "Input" | "OptionalInput" | "InputSpan") => (EndpointKind::Input, false),
         (true, "RepeatedInput") => (EndpointKind::Input, true),
         (true, "RequiredInput") => (EndpointKind::Required, false),
+        (true, "RequiredSpan") => (EndpointKind::RequiredSpan, false),
         (true, "RepeatedRequiredInput") => (EndpointKind::Required, true),
         (true, "Iox2OptionalInput") => (EndpointKind::IoxInput, false),
         (true, "Iox2RepeatedInput") => (EndpointKind::IoxInput, true),
@@ -214,7 +219,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         _ => {
             return Err(syn::Error::new_spanned(
                 &ty,
-                "expected Input, OptionalInput, InputSpan, RepeatedInput, RequiredInput, RepeatedRequiredInput, Output, RepeatedOutput, OutputDefault, RepeatedOutputDefault, OutputUninit, OutputSpan, Iox2OptionalInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, or Iox2NotifyOutput",
+                "expected Input, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RequiredInput, RepeatedRequiredInput, Output, RepeatedOutput, OutputDefault, RepeatedOutputDefault, OutputUninit, OutputSpan, Iox2OptionalInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, or Iox2NotifyOutput",
             ));
         }
     };
@@ -224,9 +229,47 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
             "trigger and keep_across_runs apply to subscribers only",
         ));
     }
-    validate_endpoint_policies(kind, trigger.is_some(), keep_across_runs.is_some(), &ty)?;
+    validate_endpoint_policies(
+        kind,
+        trigger.is_some(),
+        keep_across_runs.is_some(),
+        min_count.is_some(),
+        &ty,
+    )?;
+    if matches!(kind, EndpointKind::RequiredSpan) && min_count.is_none() {
+        return Err(syn::Error::new_spanned(
+            &ty,
+            "RequiredSpan requires an explicit min_count",
+        ));
+    }
+    if let Some(min_count) = &min_count {
+        let min_value = min_count.base10_parse::<usize>().ok();
+        if min_value == Some(0) {
+            return Err(syn::Error::new_spanned(
+                min_count,
+                "min_count must be positive",
+            ));
+        }
+        if let (Some(min_value), Some(capacity_value)) = (
+            min_value,
+            capacity
+                .as_ref()
+                .and_then(|capacity| capacity.base10_parse::<usize>().ok()),
+        ) && min_value > capacity_value
+        {
+            return Err(syn::Error::new_spanned(
+                min_count,
+                "min_count cannot exceed capacity",
+            ));
+        }
+    }
     let forwardable = forwardable.map(|value| value.value).unwrap_or(false);
-    if forwardable && !matches!(kind, EndpointKind::Input | EndpointKind::Required) {
+    if forwardable
+        && !matches!(
+            kind,
+            EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan
+        )
+    {
         return Err(syn::Error::new_spanned(
             &ty,
             "forwardable applies to native inputs only",
@@ -314,6 +357,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         }
         None => parse_quote!(1),
     };
+    let min_count = min_count.map(|literal| -> syn::Expr { parse_quote!(#literal) });
     let trigger: syn::Expr = trigger
         .map(|literal| parse_quote!(#literal))
         .unwrap_or_else(|| parse_quote!(false));
@@ -332,6 +376,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         capacity,
         trigger,
         keep,
+        min_count,
     })
 }
 

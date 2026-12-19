@@ -9,6 +9,8 @@ fn main() {
     println!("cargo:rerun-if-changed=src/callbacks.rs");
     println!("cargo:rerun-if-changed=src/input_span.cpp");
     println!("cargo:rerun-if-changed=src/input_span.hpp");
+    println!("cargo:rerun-if-changed=src/required_span.cpp");
+    println!("cargo:rerun-if-changed=src/required_span.hpp");
     println!("cargo:rerun-if-changed=src/repeated_probe.cpp");
     println!("cargo:rerun-if-changed=src/repeated_probe.hpp");
     println!("cargo:rerun-if-changed=src/iox2_probe.cpp");
@@ -30,6 +32,7 @@ fn main() {
     )
     .unwrap();
     for relative in [
+        "required_span_probe_gen/required_span_probe_cxx_bridge.h",
         "repeated_probe_gen/repeated_probe_cxx_bridge.h",
         "iox2_probe_gen/iox2_probe_cxx_bridge.h",
         "iox2_observer_gen/iox2_observer_cxx_bridge.h",
@@ -42,6 +45,7 @@ fn main() {
 
     cxx_build::bridge(bridge_path)
         .file("src/input_span.cpp")
+        .file("src/required_span.cpp")
         .file("src/repeated_probe.cpp")
         .file("src/iox2_probe.cpp")
         .file("src/iox2_observer.cpp")

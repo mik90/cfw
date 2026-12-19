@@ -26,6 +26,7 @@ CfwSubscriberInfo = provider(
         "has_payload": "Whether the endpoint carries a payload type.",
         "keep_across_runs": "Whether the input is retained across runs.",
         "kind": "Endpoint kind.",
+        "min_count": "Minimum prepared messages required for a required span.",
         "payload_type": "Rust payload type path, or empty for iox2 event endpoints.",
         "repeated": "Whether this is a repeated endpoint group.",
         "trigger": "Whether the input triggers execution. Native only.",
@@ -71,9 +72,9 @@ def _subscriber_info_impl(ctx):
         channel_name = channel.channel_name
         payload_type = channel.payload_type
         forwarded = channel.kind == "forwarded"
-    if ctx.attr.forwardable and ctx.attr.kind not in ["required", "optional"]:
+    if ctx.attr.forwardable and ctx.attr.kind not in ["required", "optional", "required_span"]:
         fail(
-            "%s: forwardable applies to required or optional inputs only" % ctx.label.name,
+            "%s: forwardable applies to required, optional, or required_span inputs only" % ctx.label.name,
         )
     return [
         CfwSubscriberInfo(
@@ -87,6 +88,7 @@ def _subscriber_info_impl(ctx):
             has_payload = ctx.attr.kind != "iox2_event",
             keep_across_runs = ctx.attr.keep_across_runs,
             kind = ctx.attr.kind,
+            min_count = ctx.attr.min_count,
             payload_type = payload_type,
             repeated = repeated,
             trigger = ctx.attr.trigger,
@@ -109,6 +111,7 @@ _subscriber_info = rule(
         "forwardable": attr.bool(mandatory = True),
         "keep_across_runs": attr.bool(mandatory = True),
         "kind": attr.string(mandatory = True),
+        "min_count": attr.int(mandatory = True),
         "trigger": attr.bool(mandatory = True),
     },
 )
@@ -123,12 +126,14 @@ def _subscriber_impl(
         queue_capacity = 0,
         trigger = False,
         keep_across_runs = True,
+        min_count = 0,
         forwardable = False,
         **kwargs):
     if kind not in [
         "required",
         "optional",
         "span",
+        "required_span",
         "repeated_required",
         "repeated_optional",
         "iox2_input",
@@ -137,8 +142,13 @@ def _subscriber_impl(
         "iox2_event",
     ]:
         fail(
-            "subscriber '%s': kind must be required, optional, span, repeated_required, repeated_optional, iox2_input, iox2_repeated_input, iox2_span, or iox2_event" % name,
+            "subscriber '%s': kind must be required, optional, span, required_span, repeated_required, repeated_optional, iox2_input, iox2_repeated_input, iox2_span, or iox2_event" % name,
         )
+    if kind == "required_span":
+        if min_count <= 0:
+            fail("subscriber '%s': required_span requires a positive min_count" % name)
+    elif min_count != 0:
+        fail("subscriber '%s': min_count applies to required_span only" % name)
     repeated = kind in [
         "repeated_required",
         "repeated_optional",
@@ -156,9 +166,18 @@ def _subscriber_impl(
         if channels:
             fail("subscriber '%s': channels applies to repeated kinds only" % name)
         payload_channel = channel
-    if forwardable and kind not in ["required", "optional"]:
+    if forwardable and kind not in ["required", "optional", "required_span"]:
         fail(
-            "subscriber '%s': forwardable applies to required or optional inputs only" % name,
+            "subscriber '%s': forwardable applies to required, optional, or required_span inputs only" % name,
+        )
+    capacity = endpoint_default_capacity(name, kind, queue_capacity)
+    if kind == "required_span" and min_count > capacity:
+        fail(
+            "subscriber '%s': min_count (%d) cannot exceed queue_capacity (%d)" % (
+                name,
+                min_count,
+                capacity,
+            ),
         )
     payload_alias_src(
         name = name + "_src",
@@ -173,7 +192,7 @@ def _subscriber_impl(
     )
     _subscriber_info(
         name = name + "_info",
-        capacity = endpoint_default_capacity(name, kind, queue_capacity),
+        capacity = capacity,
         channel = info_label(payload_channel),
         channels = [info_label(channel_target) for channel_target in channels],
         crate_name = field_name(name),
@@ -181,6 +200,7 @@ def _subscriber_impl(
         forwardable = forwardable,
         keep_across_runs = keep_across_runs,
         kind = kind,
+        min_count = min_count,
         trigger = trigger,
         visibility = visibility,
     )
@@ -207,6 +227,7 @@ cfw_subscriber = macro(
                 "required",
                 "optional",
                 "span",
+                "required_span",
                 "repeated_required",
                 "repeated_optional",
                 "iox2_input",
@@ -231,6 +252,11 @@ cfw_subscriber = macro(
             default = True,
             configurable = False,
             doc = "Whether the input is retained across runs. Native and Iox2 data only.",
+        ),
+        "min_count": attr.int(
+            default = 0,
+            configurable = False,
+            doc = "Minimum prepared messages required for a required_span input.",
         ),
         "forwardable": attr.bool(
             default = False,

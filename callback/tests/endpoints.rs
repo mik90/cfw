@@ -77,6 +77,95 @@ fn required_inputs_consume_one_message_per_run_unless_cleared() {
 }
 
 #[test]
+fn required_span_waits_for_min_count_and_clears_the_batch() {
+    use callback::{
+        Callback, CallbackNameInterner, CallbackNode, ChannelNameInterner, Context, InputEndpoint,
+        RequiredSpanEndpoint, SubscriberPolicy, execute_callback,
+    };
+    let arena = Arena::new(8);
+    let subscriber = Subscriber::with_policy(
+        8,
+        SubscriberPolicy {
+            trigger: true,
+            keep_across_runs: false,
+        },
+    );
+    let mut publisher = Publisher::new(arena.allocator(), 8);
+    publisher.connect(&subscriber);
+    let mut endpoint = RequiredSpanEndpoint::new(subscriber, 2);
+    assert!(!endpoint.required_available());
+    publisher.publish(10).unwrap();
+    publisher.flush(timestamp());
+    assert!(!endpoint.required_available());
+    endpoint.update();
+    assert!(!endpoint.required_ready());
+    assert!(!endpoint.required_available());
+    publisher.publish(20).unwrap();
+    publisher.flush(FrameworkTime::from_nanos(124));
+    assert!(endpoint.required_available());
+    endpoint.update();
+    assert!(endpoint.required_ready());
+
+    let mut observed = Vec::new();
+    let mut node = CallbackNode::new(
+        endpoint,
+        (),
+        |input: &RequiredSpanEndpoint<Subscriber<'_, u32>>,
+         _: &mut (),
+         _: &Context|
+         -> Result<(), LoanError> {
+            observed.push(
+                input
+                    .subscriber()
+                    .input_readonly()
+                    .inputs()
+                    .map(|message| message.message)
+                    .collect::<Vec<_>>(),
+            );
+            Ok(())
+        },
+    );
+    let channel_names = ChannelNameInterner::new();
+    let callback_names = CallbackNameInterner::new();
+    let context = Context::new(
+        FrameworkTime::from_nanos(125),
+        &channel_names,
+        &callback_names,
+        &callback::executor::NoopStopSignal,
+    );
+    assert!(execute_callback(&mut node, &context).unwrap());
+    assert!(!node.required_inputs_ready());
+    assert!(!node.required_inputs_available());
+    assert!(!execute_callback(&mut node, &context).unwrap());
+    drop(node);
+    assert_eq!(observed, [vec![10, 20]]);
+}
+
+#[test]
+fn required_span_visits_all_prepared_headers() {
+    use callback::{InputEndpoint, RequiredSpanEndpoint, SubscriberPolicy};
+    let arena = Arena::new(4);
+    let subscriber = Subscriber::with_policy(
+        4,
+        SubscriberPolicy {
+            trigger: true,
+            keep_across_runs: true,
+        },
+    );
+    let mut publisher = Publisher::new(arena.allocator(), 4);
+    publisher.connect(&subscriber);
+    let mut endpoint = RequiredSpanEndpoint::new(subscriber, 2);
+    publisher.publish(1).unwrap();
+    publisher.flush(FrameworkTime::from_nanos(1));
+    publisher.publish(2).unwrap();
+    publisher.flush(FrameworkTime::from_nanos(2));
+    endpoint.update();
+    let mut published_at = Vec::new();
+    endpoint.visit_headers(|header| published_at.push(header.published_at.to_nanoseconds()));
+    assert_eq!(published_at, [1, 2]);
+}
+
+#[test]
 fn header_injection_preserves_identity_without_flushing_an_existing_batch() {
     use callback::message::MessageHeader;
     let arena = Arena::new(4);

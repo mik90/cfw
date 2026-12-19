@@ -40,6 +40,7 @@ def _wrapper_type(kind, input):
             "required": "RequiredInput",
             "optional": "Input",
             "span": "InputSpan",
+            "required_span": "RequiredSpan",
             "repeated_required": "RepeatedRequiredInput",
             "repeated_optional": "RepeatedInput",
             "iox2_input": "Iox2OptionalInput",
@@ -97,6 +98,8 @@ def _callback_api_src_impl(ctx):
         if not endpoint.repeated:
             lines.append('            channel: "%s",' % endpoint.channel_name)
         lines.append("            capacity: %d," % endpoint.capacity)
+        if endpoint.kind == "required_span":
+            lines.append("            min_count: %d," % endpoint.min_count)
         if not endpoint.kind.startswith("iox2_"):
             lines.append("            trigger: %s," % _bool_literal(endpoint.trigger))
         if endpoint.kind != "iox2_event":

@@ -366,6 +366,7 @@ impl Endpoint {
             self.kind,
             EndpointKind::Input
                 | EndpointKind::Required
+                | EndpointKind::RequiredSpan
                 | EndpointKind::IoxInput
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxEvent
@@ -380,7 +381,7 @@ impl Endpoint {
             EndpointKind::IoxOutput => quote!(::callback_iox2::Iox2PublisherKey<#payload>),
             EndpointKind::IoxEvent => quote!(::callback_iox2::Iox2EventKey),
             EndpointKind::IoxNotifier => quote!(::callback_iox2::Iox2NotifierKey),
-            EndpointKind::Input | EndpointKind::Required => {
+            EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                 quote!(::callback::SubscriberKey<#payload>)
             }
             _ => quote!(::callback::PublisherKey<#payload>),
@@ -439,6 +440,9 @@ impl Endpoint {
             EndpointKind::Input => quote!(::callback::Subscriber<'graph_storage, #payload>),
             EndpointKind::Required => {
                 quote!(::callback::Required<::callback::Subscriber<'graph_storage, #payload>>)
+            }
+            EndpointKind::RequiredSpan => {
+                quote!(::callback::RequiredSpanEndpoint<::callback::Subscriber<'graph_storage, #payload>>)
             }
             EndpointKind::IoxInput | EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2Subscriber<#payload>)
@@ -499,6 +503,12 @@ impl Endpoint {
             EndpointKind::Required => {
                 quote!(::callback::RequiredInput<#lifetime, 'graph_storage, #payload>)
             }
+            EndpointKind::RequiredSpan if self.forwardable => {
+                quote!(::callback::RequiredSpan<#lifetime, 'graph_storage, #payload, ::callback::Forwardable>)
+            }
+            EndpointKind::RequiredSpan => {
+                quote!(::callback::RequiredSpan<#lifetime, 'graph_storage, #payload>)
+            }
             EndpointKind::Output | EndpointKind::Uninit => {
                 quote!(::callback::Output<#lifetime, 'graph_storage, #payload>)
             }
@@ -535,7 +545,7 @@ impl Endpoint {
         } = self;
         if self.repeated {
             let expression = match self.kind {
-                EndpointKind::Input | EndpointKind::Required => {
+                EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                     quote!(__cfw_plan.subscriber_with_policy(#capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
                 }
                 EndpointKind::Output | EndpointKind::OutputDefault => {
@@ -564,7 +574,7 @@ impl Endpoint {
             EndpointKind::IoxInput | EndpointKind::IoxSpan => {
                 quote!(#name.subscriber_with_keep(#capacity, #keep))
             }
-            EndpointKind::Input | EndpointKind::Required => {
+            EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                 quote!(#name.subscriber_with_policy(#capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
             }
             _ => quote!(#name.publisher(#capacity)),
@@ -608,6 +618,12 @@ impl Endpoint {
         let endpoint = quote!(#name.#take(&__cfw_declaration.#name)?);
         if matches!(self.kind, EndpointKind::Required) {
             quote!(#name: ::callback::Required(#endpoint))
+        } else if matches!(self.kind, EndpointKind::RequiredSpan) {
+            let min_count = self
+                .min_count
+                .as_ref()
+                .expect("RequiredSpan requires min_count");
+            quote!(#name: ::callback::RequiredSpanEndpoint::new(#endpoint, #min_count))
         } else {
             quote!(#name: #endpoint)
         }
@@ -644,6 +660,18 @@ impl Endpoint {
                 quote!(::callback::RequiredInput::new_forwardable(&__cfw_inputs.#name.0))
             }
             EndpointKind::Required => quote!(::callback::RequiredInput::new(&__cfw_inputs.#name.0)),
+            EndpointKind::RequiredSpan if self.forwardable => {
+                quote!(::callback::RequiredSpan::new_forwardable(
+                    __cfw_inputs.#name.subscriber(),
+                    __cfw_inputs.#name.min_count(),
+                ))
+            }
+            EndpointKind::RequiredSpan => {
+                quote!(::callback::RequiredSpan::new(
+                    __cfw_inputs.#name.subscriber(),
+                    __cfw_inputs.#name.min_count(),
+                ))
+            }
             EndpointKind::Output | EndpointKind::Uninit => {
                 quote!(__cfw_outputs.#name.loan_uninit().expect("callback output loan failed"))
             }
