@@ -76,6 +76,47 @@ bazel-miri-full *flags:
 cxx-compile-commands:
     bazel run @wolfd_bazel_compile_commands//:generate_compile_commands -- //...
 
+# Configures VS Code rust-analyzer for Bazel builds.
+rust-analyzer-bazel:
+    bazel run @rules_rust//tools/rust_analyzer:setup -- vscode
+
+# Removes the Bazel rust-analyzer setup so VS Code falls back to Cargo.
+rust-analyzer-cargo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    rm -rf .vscode/.rules_rust_analyzer
+    rm -f rust-project.json
+    if [[ -f .vscode/settings.json ]]; then
+        tmp=".vscode/settings.json.tmp"
+        trap 'rm -f "$tmp"' EXIT
+        had_newline=0
+        if [[ "$(tail -c 1 .vscode/settings.json | wc -l)" -eq 1 ]]; then
+            had_newline=1
+        fi
+        jq --indent 4 '
+            del(
+                ."rust-analyzer.workspace.discoverConfig",
+                ."rust-analyzer.server.path",
+                ."rust-analyzer.procMacro.server",
+                ."rust-analyzer.rustfmt.overrideCommand",
+                ."rust-analyzer.check.overrideCommand"
+            )
+            | if .["files.watcherExclude"] then del(.["files.watcherExclude"]["**/bazel-*/**"]) else . end
+            | if .["files.watcherExclude"] == {} then del(.["files.watcherExclude"]) else . end
+            | if .["search.exclude"] then del(.["search.exclude"]["**/bazel-*/**"]) else . end
+            | if .["search.exclude"] == {} then del(.["search.exclude"]) else . end
+        ' .vscode/settings.json > "$tmp"
+        if [[ "$had_newline" -eq 0 ]]; then
+            truncate -s -1 "$tmp"
+        fi
+        if ! cmp -s "$tmp" .vscode/settings.json; then
+            mv "$tmp" .vscode/settings.json
+        else
+            rm -f "$tmp"
+        fi
+        trap - EXIT
+    fi
+
 cxx-format:
     #!/usr/bin/env bash
     set -euo pipefail
