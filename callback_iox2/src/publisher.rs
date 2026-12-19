@@ -124,8 +124,54 @@ impl<'a, T: Debug + ZeroCopySend + Send + Sync + Default + 'static> Iox2Output<'
     }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Output<'_, T> {
+    pub fn value(&self) -> &T {
+        &self.sample.message
+    }
+
+    pub fn value_mut(&mut self) -> &mut T {
+        &mut self.sample.message
+    }
+
     pub fn send(self) {
         self.publisher.pending.push(self.sample);
+    }
+}
+
+/// Borrowed mutable view over a variable-count group of iceoryx2 output channels.
+pub struct Iox2RepeatedOutput<'output, T: Debug + ZeroCopySend + Send + Sync + 'static> {
+    publishers: &'output mut [Iox2Publisher<T>],
+}
+
+impl<'output, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2RepeatedOutput<'output, T> {
+    pub fn new(publishers: &'output mut [Iox2Publisher<T>]) -> Self {
+        Self { publishers }
+    }
+
+    pub fn len(&self) -> usize {
+        self.publishers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.publishers.is_empty()
+    }
+
+    pub fn channel_name(&self, index: usize) -> Option<&str> {
+        self.publishers.get(index).map(Iox2Publisher::channel_name)
+    }
+}
+
+impl<'output, T: Debug + ZeroCopySend + Send + Sync + Default + 'static>
+    Iox2RepeatedOutput<'output, T>
+{
+    pub fn get_mut(&mut self, index: usize) -> Option<Iox2Output<'_, T>> {
+        let publisher = self.publishers.get_mut(index)?;
+        Some(Iox2Output::new_default(publisher).expect("callback output loan failed"))
+    }
+
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = Iox2Output<'_, T>> + '_ {
+        self.publishers.iter_mut().map(|publisher| {
+            Iox2Output::new_default(publisher).expect("callback output loan failed")
+        })
     }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Deref for Iox2Output<'_, T> {

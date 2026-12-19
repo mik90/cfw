@@ -11,6 +11,10 @@ fn main() {
     println!("cargo:rerun-if-changed=src/input_span.hpp");
     println!("cargo:rerun-if-changed=src/repeated_probe.cpp");
     println!("cargo:rerun-if-changed=src/repeated_probe.hpp");
+    println!("cargo:rerun-if-changed=src/iox2_probe.cpp");
+    println!("cargo:rerun-if-changed=src/iox2_observer.cpp");
+    println!("cargo:rerun-if-changed=src/iox2_repeated_probe.cpp");
+    println!("cargo:rerun-if-changed=src/iox2_probe.hpp");
 
     let crate_name = std::env::var("CARGO_PKG_NAME").unwrap();
     let bridge_path = "input_span_probe_gen/input_span_probe_cxx_bridge.rs";
@@ -25,13 +29,23 @@ fn main() {
         &bridge_include,
     )
     .unwrap();
-    let repeated_shim = include_root.join("repeated_probe_gen/repeated_probe_cxx_bridge.h");
-    std::fs::create_dir_all(repeated_shim.parent().unwrap()).unwrap();
-    std::fs::copy(&shim_path, &repeated_shim).unwrap();
+    for relative in [
+        "repeated_probe_gen/repeated_probe_cxx_bridge.h",
+        "iox2_probe_gen/iox2_probe_cxx_bridge.h",
+        "iox2_observer_gen/iox2_observer_cxx_bridge.h",
+        "iox2_repeated_probe_gen/iox2_repeated_probe_cxx_bridge.h",
+    ] {
+        let shim = include_root.join(relative);
+        std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
+        std::fs::copy(&shim_path, &shim).unwrap();
+    }
 
     cxx_build::bridge(bridge_path)
         .file("src/input_span.cpp")
         .file("src/repeated_probe.cpp")
+        .file("src/iox2_probe.cpp")
+        .file("src/iox2_observer.cpp")
+        .file("src/iox2_repeated_probe.cpp")
         .std("c++17")
         .compile("callback_cxx_tests");
 }

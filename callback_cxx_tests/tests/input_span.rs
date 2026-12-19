@@ -3,8 +3,12 @@ mod input_span {
     use std::time::Duration;
 
     use callback_cxx_tests::{
-        INPUT_SPAN_IN_CHANNEL, INPUT_SPAN_OUT_CHANNEL, InputSpanProbe, RepeatedProbe, StopProbe,
+        INPUT_SPAN_IN_CHANNEL, INPUT_SPAN_OUT_CHANNEL, IOX2_EVENT_CHANNEL, IOX2_IN_CHANNEL,
+        IOX2_NOTIFY_SEEN_CHANNEL, IOX2_OUT_CHANNEL, IOX2_REPEATED_EVENT, IOX2_REPEATED_IN_A,
+        IOX2_REPEATED_IN_B, IOX2_REPEATED_OUT_A, IOX2_REPEATED_OUT_B, InputSpanProbe, Iox2Observer,
+        Iox2Probe, Iox2RepeatedProbe, RepeatedProbe, StopProbe,
     };
+    use callback_iox2::{EventId, Iox2Runtime, Iox2TestingBuilderExt};
     use testing::UnitTestExecutorBuilder;
 
     #[test]
@@ -83,6 +87,83 @@ mod input_span {
                 "0=2;1=20;|0=none;1=none;1".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn iox2_single_data_event_and_notification_proxies() {
+        let mut builder =
+            UnitTestExecutorBuilder::new().with_iox2_runtime(Iox2Runtime::new().unwrap());
+        builder.add_callback("iox2_probe", Iox2Probe::new(), Duration::from_nanos(1));
+        builder.add_callback(
+            "iox2_observer",
+            Iox2Observer::new(),
+            Duration::from_nanos(1),
+        );
+        let mut input = builder.add_iox2_test_publisher::<u64>(IOX2_IN_CHANNEL);
+        let mut events = builder.add_iox2_test_notifier(IOX2_EVENT_CHANNEL);
+        let output = builder.add_iox2_test_subscriber::<u64>(IOX2_OUT_CHANNEL);
+        let seen = builder.add_iox2_test_subscriber::<u64>(IOX2_NOTIFY_SEEN_CHANNEL);
+
+        let mut reports = Vec::new();
+        let mut seen_counts = Vec::new();
+        builder.run(|mut executor| {
+            input.send(7);
+            events.notify(EventId::new(5), 3);
+            for _ in 0..8 {
+                executor.step();
+            }
+            output.consume(&executor, |_, message| reports.push(message.message));
+            seen.consume(&executor, |_, message| seen_counts.push(message.message));
+        });
+
+        let expected = 7u64 * 100_000_000
+            + 7 * 1_000_000
+            + 5 * 10_000
+            + 3 * 100
+            + 3 * 10
+            + 1
+            + (1u64 << 40)
+            + (1u64 << 41)
+            + (1u64 << 42);
+        assert_eq!(reports, [expected]);
+        assert_eq!(seen_counts, [101]);
+    }
+
+    #[test]
+    fn iox2_repeated_inputs_and_outputs() {
+        let mut builder =
+            UnitTestExecutorBuilder::new().with_iox2_runtime(Iox2Runtime::new().unwrap());
+        builder
+            .add_callback(
+                "iox2_repeated_probe",
+                Iox2RepeatedProbe::new(),
+                Duration::from_nanos(1),
+            )
+            .input_channels("inputs", [IOX2_REPEATED_IN_A, IOX2_REPEATED_IN_B])
+            .output_channels("results", [IOX2_REPEATED_OUT_A, IOX2_REPEATED_OUT_B]);
+        let mut in_a = builder.add_iox2_test_publisher::<u64>(IOX2_REPEATED_IN_A);
+        let mut in_b = builder.add_iox2_test_publisher::<u64>(IOX2_REPEATED_IN_B);
+        let mut events = builder.add_iox2_test_notifier(IOX2_REPEATED_EVENT);
+        let out_a = builder.add_iox2_test_subscriber::<u64>(IOX2_REPEATED_OUT_A);
+        let out_b = builder.add_iox2_test_subscriber::<u64>(IOX2_REPEATED_OUT_B);
+
+        let mut reports_a = Vec::new();
+        let mut reports_b = Vec::new();
+        builder.run(|mut executor| {
+            in_a.send(10);
+            in_b.send(20);
+            events.notify(EventId::new(0), 1);
+            for _ in 0..8 {
+                executor.step();
+            }
+            out_a.consume(&executor, |_, message| reports_a.push(message.message));
+            out_b.consume(&executor, |_, message| reports_b.push(message.message));
+        });
+
+        // Incoming data is published through the simulation fixtures at time 0,
+        // and the event notification triggers the callback once.
+        assert_eq!(reports_a, [30]);
+        assert_eq!(reports_b, [31]);
     }
 
     #[test]

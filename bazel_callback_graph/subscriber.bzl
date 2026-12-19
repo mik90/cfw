@@ -37,8 +37,14 @@ def _repeated_endpoint_info(label, channels, kind):
         fail("%s: repeated kind '%s' requires a non-empty channels list" % (label, kind))
     infos = [channel[CfwChannelInfo] for channel in channels]
     first = infos[0]
+    iox2 = kind.startswith("iox2_")
     for channel in infos:
-        if channel.kind != "data" or channel.transport != "native":
+        if channel.kind != "data":
+            fail("%s: repeated kind '%s' requires data channels" % (label, kind))
+        if iox2:
+            if channel.transport != "iceoryx2":
+                fail("%s: repeated kind '%s' requires iceoryx2 data channels" % (label, kind))
+        elif channel.transport != "native":
             fail("%s: repeated kind '%s' requires native data channels" % (label, kind))
         if channel.payload_type != first.payload_type:
             fail("%s: repeated channel payload types must match" % label)
@@ -46,7 +52,11 @@ def _repeated_endpoint_info(label, channels, kind):
     return infos
 
 def _subscriber_info_impl(ctx):
-    repeated = ctx.attr.kind in ["repeated_required", "repeated_optional"]
+    repeated = ctx.attr.kind in [
+        "repeated_required",
+        "repeated_optional",
+        "iox2_repeated_input",
+    ]
     if repeated:
         channels = _repeated_endpoint_info(ctx.label.name, ctx.attr.channels, ctx.attr.kind)
         first = channels[0]
@@ -122,13 +132,18 @@ def _subscriber_impl(
         "repeated_required",
         "repeated_optional",
         "iox2_input",
+        "iox2_repeated_input",
         "iox2_span",
         "iox2_event",
     ]:
         fail(
-            "subscriber '%s': kind must be required, optional, span, repeated_required, repeated_optional, iox2_input, iox2_span, or iox2_event" % name,
+            "subscriber '%s': kind must be required, optional, span, repeated_required, repeated_optional, iox2_input, iox2_repeated_input, iox2_span, or iox2_event" % name,
         )
-    repeated = kind in ["repeated_required", "repeated_optional"]
+    repeated = kind in [
+        "repeated_required",
+        "repeated_optional",
+        "iox2_repeated_input",
+    ]
     if repeated:
         if channel != None:
             fail("subscriber '%s': repeated kinds must use channels instead of channel" % name)
@@ -195,6 +210,7 @@ cfw_subscriber = macro(
                 "repeated_required",
                 "repeated_optional",
                 "iox2_input",
+                "iox2_repeated_input",
                 "iox2_span",
                 "iox2_event",
             ],

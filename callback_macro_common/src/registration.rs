@@ -147,13 +147,28 @@ pub fn generate_registration(
             }));
         }
         let binding = if endpoint.repeated {
-            quote!({
-                let mut __cfw_bindings_for_endpoint = ::std::vec::Vec::with_capacity(__cfw_channels[#index].len());
-                for __cfw_channel in &__cfw_channels[#index] {
-                    __cfw_bindings_for_endpoint.push(__cfw_bindings.native::<#payload>(__cfw_channel)?);
-                }
-                __cfw_bindings_for_endpoint
-            })
+            if matches!(
+                endpoint.kind,
+                EndpointKind::IoxInput | EndpointKind::IoxOutput
+            ) {
+                quote!({
+                    let mut __cfw_bindings_for_endpoint = ::std::vec::Vec::with_capacity(__cfw_channels[#index].len());
+                    for __cfw_channel in &__cfw_channels[#index] {
+                        __cfw_bindings_for_endpoint.push(
+                            ::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, __cfw_channel)?
+                        );
+                    }
+                    __cfw_bindings_for_endpoint
+                })
+            } else {
+                quote!({
+                    let mut __cfw_bindings_for_endpoint = ::std::vec::Vec::with_capacity(__cfw_channels[#index].len());
+                    for __cfw_channel in &__cfw_channels[#index] {
+                        __cfw_bindings_for_endpoint.push(__cfw_bindings.native::<#payload>(__cfw_channel)?);
+                    }
+                    __cfw_bindings_for_endpoint
+                })
+            }
         } else if let Some(ForwardedFamily { message, sources }) = &family {
             match endpoint.kind {
                 EndpointKind::Input | EndpointKind::Required => {

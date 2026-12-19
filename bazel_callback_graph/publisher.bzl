@@ -31,14 +31,24 @@ CfwPublisherInfo = provider(
 )
 
 def _publisher_info_impl(ctx):
-    repeated = ctx.attr.kind in ["repeated_output", "repeated_output_default"]
+    repeated = ctx.attr.kind in [
+        "repeated_output",
+        "repeated_output_default",
+        "iox2_repeated_output",
+    ]
     if repeated:
         if not ctx.attr.channels:
             fail("%s: repeated kind '%s' requires a non-empty channels list" % (ctx.label.name, ctx.attr.kind))
         channels = [channel[CfwChannelInfo] for channel in ctx.attr.channels]
         first = channels[0]
+        iox2 = ctx.attr.kind.startswith("iox2_")
         for channel in channels:
-            if channel.kind != "data" or channel.transport != "native":
+            if channel.kind != "data":
+                fail("%s: repeated kind '%s' requires data channels" % (ctx.label.name, ctx.attr.kind))
+            if iox2:
+                if channel.transport != "iceoryx2":
+                    fail("%s: repeated kind '%s' requires iceoryx2 data channels" % (ctx.label.name, ctx.attr.kind))
+            elif channel.transport != "native":
                 fail("%s: repeated kind '%s' requires native data channels" % (ctx.label.name, ctx.attr.kind))
             if channel.payload_type != first.payload_type:
                 fail("%s: repeated channel payload types must match" % ctx.label.name)
@@ -110,12 +120,17 @@ def _publisher_impl(
         "repeated_output_default",
         "publisher",
         "iox2_output",
+        "iox2_repeated_output",
         "iox2_notifier",
     ]:
         fail(
-            "publisher '%s': kind must be output, output_span, uninit, repeated_output, repeated_output_default, publisher, iox2_output, or iox2_notifier" % name,
+            "publisher '%s': kind must be output, output_span, uninit, repeated_output, repeated_output_default, publisher, iox2_output, iox2_repeated_output, or iox2_notifier" % name,
         )
-    repeated = kind in ["repeated_output", "repeated_output_default"]
+    repeated = kind in [
+        "repeated_output",
+        "repeated_output_default",
+        "iox2_repeated_output",
+    ]
     if repeated:
         if channel != None:
             fail("publisher '%s': repeated kinds must use channels instead of channel" % name)
@@ -188,6 +203,7 @@ cfw_publisher = macro(
                 "repeated_output_default",
                 "publisher",
                 "iox2_output",
+                "iox2_repeated_output",
                 "iox2_notifier",
             ],
             configurable = False,

@@ -9,6 +9,7 @@ publish = false
 callback = { path = "../callback", optional = true }
 callback_graph = { path = "../callback_graph", optional = true }
 callback_cxx = { path = "../callback_cxx", optional = true }
+callback_iox2 = { path = "../callback_iox2", optional = true }
 cxx = { workspace = true, optional = true }
 callback_cxx_macros = { path = "../callback_cxx_macros", optional = true }
 
@@ -30,6 +31,7 @@ cxx = [
     "dep:callback",
     "dep:callback_graph",
     "dep:callback_cxx",
+    "dep:callback_iox2",
     "callback_cxx/cxx",
 ]
 

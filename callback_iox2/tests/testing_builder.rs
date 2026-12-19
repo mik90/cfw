@@ -358,3 +358,82 @@ fn overrides_bind_ipc_data_events_notifiers_and_native_gates() {
     });
     assert_eq!(*observations.lock().unwrap(), [(77, 0, vec![(0, 1)])]);
 }
+
+fn repeated_event_channel() -> String {
+    format!("rust_repeated_events_{}", std::process::id())
+}
+
+type RepeatedObservations = Arc<Mutex<Vec<(Vec<u64>, Vec<u64>)>>>;
+
+struct RepeatedObserve {
+    observations: RepeatedObservations,
+}
+
+#[callback]
+impl RepeatedObserve {
+    fn run(
+        &self,
+        inputs: Iox2RepeatedInput<u64>,
+        mut outputs: Iox2RepeatedOutput<u64>,
+        #[cfw(channel = repeated_event_channel())] events: Iox2Event,
+    ) {
+        let _ = events.count();
+        let mut seen = Vec::new();
+        for mut slot in inputs.iter() {
+            if let Some(&value) = slot.value() {
+                seen.push(value);
+                slot.pop();
+            }
+        }
+        let sum = seen.iter().sum::<u64>();
+        let mut sent = Vec::new();
+        for (index, mut slot) in outputs.iter_mut().enumerate() {
+            *slot = sum + index as u64;
+            sent.push(*slot);
+            slot.send();
+        }
+        self.observations.lock().unwrap().push((seen, sent));
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn repeated_iox2_inputs_and_outputs_use_channel_overrides() {
+    let prefix = format!("rust_repeated_{}", std::process::id());
+    let in_a = format!("{prefix}_in_a");
+    let in_b = format!("{prefix}_in_b");
+    let out_a = format!("{prefix}_out_a");
+    let out_b = format!("{prefix}_out_b");
+    let observations = Arc::new(Mutex::new(Vec::new()));
+    let mut builder = UnitTestExecutorBuilder::new().with_iox2_runtime(Iox2Runtime::new().unwrap());
+    builder
+        .add_callback(
+            "repeated_observe",
+            RepeatedObserve {
+                observations: observations.clone(),
+            },
+            Duration::from_nanos(1),
+        )
+        .input_channels("inputs", [&in_a, &in_b])
+        .output_channels("outputs", [&out_a, &out_b]);
+    let mut input_a = builder.add_iox2_test_publisher::<u64>(&in_a);
+    let mut input_b = builder.add_iox2_test_publisher::<u64>(&in_b);
+    let mut events = builder.add_iox2_test_notifier(&repeated_event_channel());
+    let output_a = builder.add_iox2_test_subscriber::<u64>(&out_a);
+    let output_b = builder.add_iox2_test_subscriber::<u64>(&out_b);
+    let mut received_a = Vec::new();
+    let mut received_b = Vec::new();
+    builder.run(|mut executor| {
+        input_a.send(4);
+        input_b.send(5);
+        events.notify(EventId::new(0), 1);
+        for _ in 0..8 {
+            executor.step();
+        }
+        output_a.consume(&executor, |_, message| received_a.push(message.message));
+        output_b.consume(&executor, |_, message| received_b.push(message.message));
+    });
+    assert_eq!(*observations.lock().unwrap(), [(vec![4, 5], vec![9, 10])]);
+    assert_eq!(received_a, [9]);
+    assert_eq!(received_b, [10]);
+}

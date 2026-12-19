@@ -151,6 +151,19 @@ impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2OptionalInput<'a, 
     pub fn header(&self) -> Option<&MessageHeader> {
         self.read.back().map(|message| &message.as_message().header)
     }
+    pub fn inputs(&self) -> impl Iterator<Item = &Message<T>> {
+        self.read.iter().map(|message| message.as_message())
+    }
+    pub fn len(&self) -> usize {
+        self.read.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.read.is_empty()
+    }
+    /// Drops the front queued message and reports whether one existed.
+    pub fn pop(&mut self) -> bool {
+        self.read.pop_front().is_some()
+    }
     pub fn clear(&mut self) {
         self.read.pop_front();
     }
@@ -163,12 +176,45 @@ impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2SpanInput<'a, T> {
         Self(Iox2OptionalInput::new(subscriber))
     }
     pub fn inputs(&self) -> impl Iterator<Item = &Message<T>> {
-        self.0.read.iter().map(|message| message.as_message())
+        self.0.inputs()
     }
     pub fn len(&self) -> usize {
-        self.0.read.len()
+        self.0.len()
     }
     pub fn is_empty(&self) -> bool {
-        self.0.read.is_empty()
+        self.0.is_empty()
+    }
+}
+
+/// Borrowed view over a variable-count group of iceoryx2 input channels.
+pub struct Iox2RepeatedInput<'input, T: Debug + ZeroCopySend + Send + Sync + 'static> {
+    subscribers: &'input [Iox2Subscriber<T>],
+}
+
+impl<'input, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2RepeatedInput<'input, T> {
+    pub fn new(subscribers: &'input [Iox2Subscriber<T>]) -> Self {
+        Self { subscribers }
+    }
+
+    pub fn len(&self) -> usize {
+        self.subscribers.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.subscribers.is_empty()
+    }
+
+    pub fn channel_name(&self, index: usize) -> Option<&str> {
+        self.subscribers
+            .get(index)
+            .map(Iox2Subscriber::channel_name)
+    }
+
+    pub fn get(&self, index: usize) -> Option<Iox2OptionalInput<'input, T>> {
+        self.subscribers.get(index).map(Iox2OptionalInput::new)
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = Iox2OptionalInput<'input, T>> + 'input {
+        self.subscribers.iter().map(Iox2OptionalInput::new)
     }
 }

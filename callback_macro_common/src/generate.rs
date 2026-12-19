@@ -394,7 +394,12 @@ impl Endpoint {
     pub fn plan_type(&self) -> TokenStream {
         let payload = &self.payload;
         if self.repeated {
-            return quote!(&mut [::callback::ChannelPlan<#payload>]);
+            return match self.kind {
+                EndpointKind::IoxInput | EndpointKind::IoxOutput => {
+                    quote!(&mut [::callback_iox2::Iox2ChannelPlan<#payload>])
+                }
+                _ => quote!(&mut [::callback::ChannelPlan<#payload>]),
+            };
         }
         match self.kind {
             EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
@@ -409,9 +414,14 @@ impl Endpoint {
     pub fn bindings_type(&self) -> TokenStream {
         let payload = &self.payload;
         if self.repeated {
-            return quote!(
-                ::std::vec::Vec<&::callback::ChannelBindings<'graph_storage, #payload>>
-            );
+            return match self.kind {
+                EndpointKind::IoxInput | EndpointKind::IoxOutput => quote!(
+                    ::std::vec::Vec<&::callback_iox2::Iox2Bindings<#payload>>
+                ),
+                _ => quote!(
+                    ::std::vec::Vec<&::callback::ChannelBindings<'graph_storage, #payload>>
+                ),
+            };
         }
         match self.kind {
             EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
@@ -466,6 +476,12 @@ impl Endpoint {
                 }
                 EndpointKind::OutputDefault => {
                     quote!(::callback::RepeatedOutputDefault<#lifetime, 'graph_storage, #payload>)
+                }
+                EndpointKind::IoxInput => {
+                    quote!(::callback_iox2::Iox2RepeatedInput<#lifetime, #payload>)
+                }
+                EndpointKind::IoxOutput => {
+                    quote!(::callback_iox2::Iox2RepeatedOutput<#lifetime, #payload>)
                 }
                 _ => quote!(()),
             };
@@ -525,6 +541,10 @@ impl Endpoint {
                 EndpointKind::Output | EndpointKind::OutputDefault => {
                     quote!(__cfw_plan.publisher(#capacity))
                 }
+                EndpointKind::IoxInput => {
+                    quote!(__cfw_plan.subscriber_with_keep(#capacity, #keep))
+                }
+                EndpointKind::IoxOutput => quote!(__cfw_plan.publisher(#capacity)),
                 _ => quote!(unimplemented!("unsupported repeated endpoint")),
             };
             return quote!(#name: {
@@ -605,6 +625,12 @@ impl Endpoint {
                 }
                 EndpointKind::OutputDefault => {
                     quote!(::callback::RepeatedOutputDefault::new(&mut __cfw_outputs.#name))
+                }
+                EndpointKind::IoxInput => {
+                    quote!(::callback_iox2::Iox2RepeatedInput::new(&__cfw_inputs.#name))
+                }
+                EndpointKind::IoxOutput => {
+                    quote!(::callback_iox2::Iox2RepeatedOutput::new(&mut __cfw_outputs.#name))
                 }
                 _ => quote!(()),
             };

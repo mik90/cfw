@@ -92,18 +92,24 @@ pub fn callback_endpoints(
     validate_endpoints(&endpoints)?;
     for endpoint in &endpoints {
         match endpoint.kind {
-            EndpointKind::Required | EndpointKind::Input => {}
-            EndpointKind::Output
+            EndpointKind::Required
+            | EndpointKind::Input
+            | EndpointKind::IoxInput
+            | EndpointKind::Output
             | EndpointKind::OutputDefault
             | EndpointKind::Uninit
-            | EndpointKind::OutputSpan => {}
+            | EndpointKind::OutputSpan
+            | EndpointKind::IoxOutput
+            | EndpointKind::IoxEvent
+            | EndpointKind::IoxNotifier => {}
             _ => {
                 return Err(syn::Error::new_spanned(
                     &endpoint.name,
                     "C++ callbacks support RequiredInput, OptionalInput, InputSpan, \
-                     RepeatedInput, RepeatedRequiredInput, Output, RepeatedOutput, \
-                     OutputDefault, RepeatedOutputDefault, OutputUninit, and OutputSpan \
-                     endpoints only",
+                     RepeatedInput, RepeatedRequiredInput, Iox2OptionalInput, \
+                     Iox2RepeatedInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, \
+                     Iox2NotifyOutput, Output, RepeatedOutput, OutputDefault, \
+                     RepeatedOutputDefault, OutputUninit, and OutputSpan endpoints only",
                 ));
             }
         }
@@ -114,12 +120,15 @@ pub fn callback_endpoints(
                     | EndpointKind::Input
                     | EndpointKind::Output
                     | EndpointKind::OutputDefault
+                    | EndpointKind::IoxInput
+                    | EndpointKind::IoxOutput
             )
         {
             return Err(syn::Error::new_spanned(
                 &endpoint.name,
                 "repeated C++ endpoints support RepeatedInput, RepeatedRequiredInput, \
-                 RepeatedOutput, and RepeatedOutputDefault only",
+                 Iox2RepeatedInput, Iox2RepeatedOutput, RepeatedOutput, and \
+                 RepeatedOutputDefault only",
             ));
         }
         if endpoint.forwardable || !endpoint.forwards.is_empty() || endpoint.forwarded.is_some() {
@@ -218,13 +227,15 @@ impl CxxBridgeSpec {
             for endpoint in &callback.endpoints {
                 if endpoint.repeated {
                     match endpoint.kind {
-                        EndpointKind::Input => {
+                        EndpointKind::Input | EndpointKind::IoxInput => {
                             append_repeated_input_alias(&mut out, callback.spec, endpoint, false)
                         }
                         EndpointKind::Required => {
                             append_repeated_input_alias(&mut out, callback.spec, endpoint, true)
                         }
-                        EndpointKind::Output | EndpointKind::OutputDefault => {
+                        EndpointKind::Output
+                        | EndpointKind::OutputDefault
+                        | EndpointKind::IoxOutput => {
                             append_repeated_output_alias(&mut out, callback.spec, endpoint)
                         }
                         _ => {}
@@ -666,7 +677,7 @@ fn input_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
                 quote!(unsafe fn #name(self: &#view, slot: usize) -> &#ty;),
                 quote!(fn #header(self: &#view, slot: usize) -> MessageHeader;),
             ],
-            EndpointKind::Input => {
+            EndpointKind::Input | EndpointKind::IoxInput => {
                 let has_value = format_ident!("{name}_has_value");
                 let len = format_ident!("{name}_len");
                 let value = format_ident!("{name}_value");
@@ -694,7 +705,7 @@ fn input_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
             quote!(unsafe fn #name(self: &#view) -> &#ty;),
             quote!(fn #header(self: &#view) -> MessageHeader;),
         ],
-        EndpointKind::Input => {
+        EndpointKind::Input | EndpointKind::IoxInput => {
             let has_value = format_ident!("{name}_has_value");
             let len = format_ident!("{name}_len");
             let value = format_ident!("{name}_value");
@@ -713,6 +724,17 @@ fn input_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
                 quote!(fn #header(self: &#view) -> MessageHeader;),
             ]
         }
+        EndpointKind::IoxEvent => {
+            let len = format_ident!("{name}_len");
+            let event_id = format_ident!("{name}_event_id");
+            let record_count = format_ident!("{name}_record_count");
+            vec![
+                quote!(fn #count(self: &#view) -> u64;),
+                quote!(fn #len(self: &#view) -> usize;),
+                quote!(fn #event_id(self: &#view, index: usize) -> u64;),
+                quote!(fn #record_count(self: &#view, index: usize) -> u64;),
+            ]
+        }
         _ => unreachable!("validated input endpoint"),
     }
 }
@@ -722,7 +744,7 @@ fn output_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
     let ty = &endpoint.payload;
     if endpoint.repeated {
         return match endpoint.kind {
-            EndpointKind::Output | EndpointKind::OutputDefault => {
+            EndpointKind::Output | EndpointKind::OutputDefault | EndpointKind::IoxOutput => {
                 let count = format_ident!("{name}_count");
                 let value = format_ident!("{name}_value");
                 let send = format_ident!("{name}_send");
@@ -736,7 +758,7 @@ fn output_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
         };
     }
     match endpoint.kind {
-        EndpointKind::Output | EndpointKind::OutputDefault => {
+        EndpointKind::Output | EndpointKind::OutputDefault | EndpointKind::IoxOutput => {
             let value = format_ident!("{name}_value");
             let send = format_ident!("{name}_send");
             vec![
@@ -751,6 +773,10 @@ fn output_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
         EndpointKind::OutputSpan => {
             let span = format_ident!("{name}_span");
             vec![quote!(fn #span(self: &mut #view) -> SpanHandle;)]
+        }
+        EndpointKind::IoxNotifier => {
+            let send = format_ident!("{name}_send");
+            vec![quote!(fn #send(self: &mut #view);)]
         }
         _ => unreachable!("validated output endpoint"),
     }
@@ -962,6 +988,76 @@ mod tests {
     }
 
     #[test]
+    fn generates_iox2_endpoint_bridge_and_shim() {
+        let source = r#"
+        callback_cxx_macros::define_cxx_bridge! {
+            namespace: "cfw::probe",
+            headers: ["probe/src/probe.hpp"],
+            payloads: {},
+        }
+
+        callback_cxx_macros::define_cxx_callback! {
+            bridge: ffi,
+            name: Probe,
+            cxx_type: ProbeCallback,
+            factory: make_probe,
+            subscribers: {
+                input: Iox2OptionalInput<u64> { channel: "in", capacity: 4 },
+                events: Iox2Event { channel: "events", capacity: 4 },
+                repeated: Iox2RepeatedInput<u64> { capacity: 4 },
+            },
+            publishers: {
+                output: Iox2Output<u64> { channel: "out" },
+                notify: Iox2NotifyOutput { channel: "notify" },
+                results: Iox2RepeatedOutput<u64> { capacity: 2 },
+            },
+        }
+        "#;
+        let parsed = parse_source(source).unwrap();
+        let generated = parsed.bridge.generate(&parsed.callbacks).unwrap();
+        let compacted = compact(&generated);
+        for expected in [
+            "fn input_has_value(self: &ProbeCxxInputs) -> bool;",
+            "fn input_len(self: &ProbeCxxInputs) -> usize;",
+            "unsafe fn input_value(self: &ProbeCxxInputs) -> &u64;",
+            "fn input_pop(self: &mut ProbeCxxInputs) -> bool;",
+            "fn events_count(self: &ProbeCxxInputs) -> u64;",
+            "fn events_len(self: &ProbeCxxInputs) -> usize;",
+            "fn events_event_id(self: &ProbeCxxInputs, index: usize) -> u64;",
+            "fn events_record_count(self: &ProbeCxxInputs, index: usize) -> u64;",
+            "fn repeated_count(self: &ProbeCxxInputs) -> usize;",
+            "fn repeated_has_value(self: &ProbeCxxInputs, slot: usize) -> bool;",
+            "unsafe fn output_value(self: &mut ProbeCxxOutputs) -> &mut u64;",
+            "fn output_send(self: &mut ProbeCxxOutputs);",
+            "fn notify_send(self: &mut ProbeCxxOutputs);",
+            "fn results_count(self: &ProbeCxxOutputs) -> usize;",
+            "fn results_send(self: &mut ProbeCxxOutputs, slot: usize);",
+        ] {
+            assert!(
+                compacted.contains(&compact(expected)),
+                "missing `{expected}` in generated bridge:\n{generated}"
+            );
+        }
+
+        let shim = parsed
+            .bridge
+            .generate_shim(&parsed.callbacks, "probe/gen/probe_cxx_bridge.rs.h")
+            .unwrap();
+        for expected in [
+            "using ProbeRepeatedInputSlot = ::cfw::RepeatedOptionalInputSlot<",
+            "&ProbeCxxInputs::repeated_has_value,",
+            "using ProbeRepeatedInputView = ::cfw::RepeatedView<",
+            "using ProbeResultsOutputSlot = ::cfw::RepeatedOutputSlot<",
+            "&ProbeCxxOutputs::results_send>;",
+        ] {
+            assert!(
+                shim.contains(expected),
+                "missing `{expected}` in generated shim:\n{shim}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_unsupported_endpoints() {
         let source = r#"
         callback_cxx_macros::define_cxx_bridge! {
@@ -975,8 +1071,8 @@ mod tests {
             name: Probe,
             cxx_type: ProbeCallback,
             factory: make_probe,
-            subscribers: {},
-            publishers: { value: Iox2Output<u64> { channel: "out" } },
+            subscribers: { span: Iox2SpanInput<u64> { channel: "in", capacity: 4 } },
+            publishers: {},
         }
         "#;
         let parsed = parse_source(source).unwrap();

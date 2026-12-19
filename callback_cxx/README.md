@@ -55,3 +55,21 @@ void MyCallback::run(MyCallbackCxxInputs& raw_inputs,
 
 Repeated endpoints omit `channel:` in their declarations and receive their
 channel lists from graph registration (`input_channels` / `output_channels`).
+
+## iceoryx2 endpoints
+
+C++ callbacks support single and repeated iceoryx2 data endpoints alongside
+event inputs and notification outputs:
+
+- `Iox2OptionalInput<T>` / `Iox2Output<T>` for single data channels.
+- `Iox2Event` for event inputs:
+  - `foo_count()` returns the summed notification count.
+  - `foo_len()`, `foo_event_id(index)`, and `foo_record_count(index)` expose
+    individual records.
+- `Iox2NotifyOutput` sends a notification with `foo_send()`.
+- `Iox2RepeatedInput<T>` / `Iox2RepeatedOutput<T>` for repeated groups whose
+  channels come from registration.
+
+Iceoryx2 payloads must satisfy iceoryx2's `ZeroCopySend` requirements, so
+heap-owning types like `String` cannot be used. In Bazel, set `iox2 = True` on
+`cfw_cxx_callback` when declaring iceoryx2 endpoints.

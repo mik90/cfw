@@ -3,12 +3,23 @@ callback_cxx_macros::define_cxx_bridge! {
     headers: [
         "callback_cxx_tests/src/input_span.hpp",
         "callback_cxx_tests/src/repeated_probe.hpp",
+        "callback_cxx_tests/src/iox2_probe.hpp",
     ],
     payloads: {},
 }
 
 pub const INPUT_SPAN_IN_CHANNEL: &str = "input_span_in";
 pub const INPUT_SPAN_OUT_CHANNEL: &str = "input_span_out";
+pub const IOX2_IN_CHANNEL: &str = "iox2_in";
+pub const IOX2_OUT_CHANNEL: &str = "iox2_out";
+pub const IOX2_EVENT_CHANNEL: &str = "iox2_events";
+pub const IOX2_NOTIFY_CHANNEL: &str = "iox2_notify";
+pub const IOX2_NOTIFY_SEEN_CHANNEL: &str = "iox2_notify_seen";
+pub const IOX2_REPEATED_IN_A: &str = "iox2_rep_in_a";
+pub const IOX2_REPEATED_IN_B: &str = "iox2_rep_in_b";
+pub const IOX2_REPEATED_EVENT: &str = "iox2_rep_events";
+pub const IOX2_REPEATED_OUT_A: &str = "iox2_rep_out_a";
+pub const IOX2_REPEATED_OUT_B: &str = "iox2_rep_out_b";
 
 callback_cxx_macros::define_cxx_callback! {
     bridge: ffi,
@@ -43,5 +54,47 @@ callback_cxx_macros::define_cxx_callback! {
     },
     publishers: {
         results: RepeatedOutput<String> { capacity: 2 },
+    },
+}
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: Iox2Probe,
+    cxx_type: Iox2ProbeCallback,
+    factory: make_iox2_probe_callback,
+    subscribers: {
+        input: Iox2OptionalInput<u64> { channel: "iox2_in", capacity: 4, keep_across_runs: false },
+        events: Iox2Event { channel: "iox2_events", capacity: 4 },
+    },
+    publishers: {
+        output: Iox2Output<u64> { channel: "iox2_out" },
+        notify: Iox2NotifyOutput { channel: "iox2_notify" },
+    },
+}
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: Iox2Observer,
+    cxx_type: Iox2ObserverCallback,
+    factory: make_iox2_observer_callback,
+    subscribers: {
+        events: Iox2Event { channel: "iox2_notify", capacity: 4 },
+    },
+    publishers: {
+        seen: Iox2Output<u64> { channel: "iox2_notify_seen" },
+    },
+}
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: Iox2RepeatedProbe,
+    cxx_type: Iox2RepeatedProbeCallback,
+    factory: make_iox2_repeated_probe_callback,
+    subscribers: {
+        inputs: Iox2RepeatedInput<u64> { capacity: 4, keep_across_runs: false },
+        events: Iox2Event { channel: "iox2_rep_events", capacity: 4 },
+    },
+    publishers: {
+        results: Iox2RepeatedOutput<u64> { capacity: 2 },
     },
 }

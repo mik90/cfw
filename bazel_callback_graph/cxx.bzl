@@ -21,6 +21,9 @@ _CXX_SUBSCRIBER_KINDS = {
     "span": "InputSpan",
     "repeated_required": "RepeatedRequiredInput",
     "repeated_optional": "RepeatedInput",
+    "iox2_input": "Iox2OptionalInput",
+    "iox2_repeated_input": "Iox2RepeatedInput",
+    "iox2_event": "Iox2Event",
 }
 
 _CXX_PUBLISHER_KINDS = {
@@ -28,6 +31,9 @@ _CXX_PUBLISHER_KINDS = {
     "output_span": "OutputSpan",
     "uninit": "OutputUninit",
     "repeated_output": "RepeatedOutput",
+    "iox2_output": "Iox2Output",
+    "iox2_repeated_output": "Iox2RepeatedOutput",
+    "iox2_notifier": "Iox2NotifyOutput",
 }
 
 def _include_kwargs(include_prefix):
@@ -190,27 +196,37 @@ cfw_cxx_payload = rule(
 )
 
 def _endpoint_lines(endpoint, wrapper, type_name, input):
+    type_expr = "%s<%s>" % (wrapper, type_name) if endpoint.has_payload else wrapper
     lines = [
-        "        %s: %s<%s> {" % (
+        "        %s: %s {" % (
             endpoint.field,
-            wrapper,
-            type_name,
+            type_expr,
         ),
     ]
     if not endpoint.repeated:
         lines.append("            channel: %s," % _string_literal(endpoint.channel_name))
-    lines.append("            capacity: %d," % endpoint.capacity)
+    if endpoint.kind != "iox2_notifier":
+        lines.append("            capacity: %d," % endpoint.capacity)
     if input:
-        lines.extend([
-            "            trigger: %s," % _bool_literal(endpoint.trigger),
-            "            keep_across_runs: %s," % _bool_literal(endpoint.keep_across_runs),
-        ])
+        if not endpoint.kind.startswith("iox2_"):
+            lines.append("            trigger: %s," % _bool_literal(endpoint.trigger))
+        if endpoint.kind != "iox2_event":
+            lines.append(
+                "            keep_across_runs: %s," % _bool_literal(endpoint.keep_across_runs),
+            )
     lines.append("        },")
     return lines
 
 def _cxx_callback_src_impl(ctx):
     subscribers = [subscriber[CfwSubscriberInfo] for subscriber in ctx.attr.subscribers]
     publishers = [publisher[CfwPublisherInfo] for publisher in ctx.attr.publishers]
+    if not ctx.attr.iox2 and any([
+        endpoint.kind.startswith("iox2_")
+        for endpoint in subscribers + publishers
+    ]):
+        fail(
+            "C++ callback '%s': iceoryx2 endpoints require iox2 = True" % ctx.attr.rust_name,
+        )
 
     payloads_by_path = {}
     for payload in [payload[CfwCxxPayloadInfo] for payload in ctx.attr.payloads]:
@@ -250,7 +266,7 @@ def _cxx_callback_src_impl(ctx):
         wrapper = _CXX_SUBSCRIBER_KINDS.get(endpoint.kind)
         if wrapper == None:
             fail(
-                "C++ callback '%s': subscriber kind '%s' is not supported; use required, optional, or span" % (
+                "C++ callback '%s': subscriber kind '%s' is not supported" % (
                     ctx.attr.rust_name,
                     endpoint.kind,
                 ),
@@ -259,21 +275,24 @@ def _cxx_callback_src_impl(ctx):
             fail(
                 "C++ callback '%s': forwarding is not supported on subscribers" % ctx.attr.rust_name,
             )
-        if not endpoint.has_payload or not endpoint.payload_type:
+        if endpoint.kind != "iox2_event" and (
+            not endpoint.has_payload or not endpoint.payload_type
+        ):
             fail(
                 "C++ callback '%s': subscriber '%s' requires a data payload" % (
                     ctx.attr.rust_name,
                     endpoint.field,
                 ),
             )
-        subscriber_lines.extend(_endpoint_lines(endpoint, wrapper, endpoint_type(endpoint), True))
+        type_name = endpoint_type(endpoint) if endpoint.has_payload else ""
+        subscriber_lines.extend(_endpoint_lines(endpoint, wrapper, type_name, True))
 
     publisher_lines = []
     for endpoint in publishers:
         wrapper = _CXX_PUBLISHER_KINDS.get(endpoint.kind)
         if wrapper == None:
             fail(
-                "C++ callback '%s': publisher kind '%s' is not supported; use output, output_span, or uninit" % (
+                "C++ callback '%s': publisher kind '%s' is not supported" % (
                     ctx.attr.rust_name,
                     endpoint.kind,
                 ),
@@ -282,14 +301,17 @@ def _cxx_callback_src_impl(ctx):
             fail(
                 "C++ callback '%s': forwarding is not supported on publishers" % ctx.attr.rust_name,
             )
-        if not endpoint.has_payload or not endpoint.payload_type:
+        if endpoint.kind != "iox2_notifier" and (
+            not endpoint.has_payload or not endpoint.payload_type
+        ):
             fail(
                 "C++ callback '%s': publisher '%s' requires a data payload" % (
                     ctx.attr.rust_name,
                     endpoint.field,
                 ),
             )
-        publisher_lines.extend(_endpoint_lines(endpoint, wrapper, endpoint_type(endpoint), False))
+        type_name = endpoint_type(endpoint) if endpoint.has_payload else ""
+        publisher_lines.extend(_endpoint_lines(endpoint, wrapper, type_name, False))
 
     use_lines = []
     payload_lines = []
@@ -347,6 +369,7 @@ _cxx_callback_src = rule(
         "cxx_type": attr.string(mandatory = True),
         "factory": attr.string(mandatory = True),
         "headers": attr.string_list(),
+        "iox2": attr.bool(default = False),
         "namespace": attr.string(mandatory = True),
         "payloads": attr.label_list(
             default = [],
@@ -385,6 +408,7 @@ def _cxx_callback_impl(
         input_channel_lists,
         output_channels,
         output_channel_lists,
+        iox2,
         **kwargs):
     if not headers:
         fail("C++ callback '%s' requires at least one C++ header" % name)
@@ -407,6 +431,7 @@ def _cxx_callback_impl(
         cxx_type = cxx_type,
         factory = factory,
         headers = headers,
+        iox2 = iox2,
         namespace = namespace,
         payloads = payloads,
         publishers = publisher_info,
@@ -441,7 +466,7 @@ def _cxx_callback_impl(
             "//callback_graph:callback_graph",
             "//callback_cxx:callback_cxx",
             "@crates//:cxx-1.0.205",
-        ] + rust_deps,
+        ] + (["//callback_iox2"] if iox2 else []) + rust_deps,
         proc_macro_deps = ["//callback_cxx_macros:callback_cxx_macros"],
         visibility = visibility,
         **kwargs
@@ -535,6 +560,11 @@ cfw_cxx_callback = macro(
             default = [],
             configurable = False,
             doc = "Additional Rust dependencies for the generated callback crate.",
+        ),
+        "iox2": attr.bool(
+            default = False,
+            configurable = False,
+            doc = "Whether the callback declares iceoryx2 endpoints.",
         ),
         "input_channels": attr.string_dict(
             default = {},

@@ -127,10 +127,12 @@ pub fn validate_endpoints(endpoints: &[Endpoint]) -> syn::Result<()> {
                     | EndpointKind::Required
                     | EndpointKind::Output
                     | EndpointKind::OutputDefault
+                    | EndpointKind::IoxInput
+                    | EndpointKind::IoxOutput
             ) {
                 return Err(syn::Error::new_spanned(
                     &endpoint.name,
-                    "repeated endpoints support Input, RequiredInput, Output, and OutputDefault only",
+                    "repeated endpoints support Input, RequiredInput, Output, OutputDefault, Iox2RepeatedInput, and Iox2RepeatedOutput only",
                 ));
             }
         }

@@ -92,9 +92,17 @@ pub fn define_cxx_bridge(input: TokenStream) -> TokenStream {
 /// - repeated outputs (`RepeatedOutput` / `RepeatedOutputDefault`):
 ///   `foo_count(&self) -> usize`, `unsafe fn foo_value(&mut self, slot: usize)
 ///   -> &mut T`, and `foo_send(&mut self, slot: usize)`
+/// - iceoryx2 data endpoints (`Iox2OptionalInput`, `Iox2Output`,
+///   `Iox2RepeatedInput`, `Iox2RepeatedOutput`): the same methods as their
+///   native optional/default-initialized counterparts
+/// - iceoryx2 event input (`Iox2Event`): `foo_count(&self) -> u64`,
+///   `foo_len(&self) -> usize`, `foo_event_id(&self, index: usize) -> u64`,
+///   and `foo_record_count(&self, index: usize) -> u64`
+/// - iceoryx2 notification output (`Iox2NotifyOutput`):
+///   `foo_send(&mut self)`
 ///
-/// Generated C++ shim headers wrap these indexed methods in per-field `View`
-/// and `Slot` proxy classes so user C++ code does not need to include the cxx
+/// Generated C++ shim headers wrap repeated methods in per-field `View` and
+/// `Slot` proxy classes so user C++ code does not need to include the cxx
 /// bridge header before the proxy definitions.
 ///
 /// Both input kinds also expose `foo_header(&self) -> MessageHeader`, where the
@@ -196,6 +204,9 @@ fn view_definitions(
                 EndpointKind::Required => quote!(
                     #name: *const ::callback::RepeatedRequiredInput<'static, 'static, #payload>
                 ),
+                EndpointKind::IoxInput => quote!(
+                    #name: *const ::callback_iox2::Iox2RepeatedInput<'static, #payload>
+                ),
                 _ => quote!(
                     #name: *const ::callback::RepeatedInput<'static, 'static, #payload>
                 ),
@@ -204,6 +215,12 @@ fn view_definitions(
         match endpoint.kind {
             EndpointKind::Required => quote!(
                 #name: *const ::callback::RequiredInput<'static, 'static, #payload>
+            ),
+            EndpointKind::IoxEvent => quote!(
+                #name: *const ::callback_iox2::Iox2EventSubscriber<'static>
+            ),
+            EndpointKind::IoxInput => quote!(
+                #name: *mut ::callback_iox2::Iox2OptionalInput<'static, #payload>
             ),
             _ => quote!(#name: *mut ::callback::Input<'static, 'static, #payload>),
         }
@@ -216,11 +233,20 @@ fn view_definitions(
                 EndpointKind::Required => {
                     quote!(#name: &::callback::RepeatedRequiredInput<'_, '_, #payload>)
                 }
+                EndpointKind::IoxInput => {
+                    quote!(#name: &::callback_iox2::Iox2RepeatedInput<'_, #payload>)
+                }
                 _ => quote!(#name: &::callback::RepeatedInput<'_, '_, #payload>),
             };
         }
         match endpoint.kind {
             EndpointKind::Required => quote!(#name: &::callback::RequiredInput<'_, '_, #payload>),
+            EndpointKind::IoxEvent => {
+                quote!(#name: &::callback_iox2::Iox2EventSubscriber<'_>)
+            }
+            EndpointKind::IoxInput => {
+                quote!(#name: &mut ::callback_iox2::Iox2OptionalInput<'_, #payload>)
+            }
             _ => quote!(#name: &mut ::callback::Input<'_, '_, #payload>),
         }
     });
@@ -233,6 +259,10 @@ fn view_definitions(
                     #name: #name as *const ::callback::RepeatedRequiredInput<'_, '_, #payload>
                         as *const ::callback::RepeatedRequiredInput<'static, 'static, #payload>
                 ),
+                EndpointKind::IoxInput => quote!(
+                    #name: #name as *const ::callback_iox2::Iox2RepeatedInput<'_, #payload>
+                        as *const ::callback_iox2::Iox2RepeatedInput<'static, #payload>
+                ),
                 _ => quote!(
                     #name: #name as *const ::callback::RepeatedInput<'_, '_, #payload>
                         as *const ::callback::RepeatedInput<'static, 'static, #payload>
@@ -243,6 +273,14 @@ fn view_definitions(
             EndpointKind::Required => quote!(
                 #name: #name as *const ::callback::RequiredInput<'_, '_, #payload>
                     as *const ::callback::RequiredInput<'static, 'static, #payload>
+            ),
+            EndpointKind::IoxEvent => quote!(
+                #name: #name as *const ::callback_iox2::Iox2EventSubscriber<'_>
+                    as *const ::callback_iox2::Iox2EventSubscriber<'static>
+            ),
+            EndpointKind::IoxInput => quote!(
+                #name: #name as *mut ::callback_iox2::Iox2OptionalInput<'_, #payload>
+                    as *mut ::callback_iox2::Iox2OptionalInput<'static, #payload>
             ),
             _ => quote!(
                 #name: #name as *mut ::callback::Input<'_, '_, #payload>
@@ -272,76 +310,8 @@ fn view_definitions(
                     ::callback_cxx::message_header(unsafe { &*self.#name }.header())
                 }
             },
-            _ => {
-                let has_value = format_ident!("{name}_has_value");
-                let len = format_ident!("{name}_len");
-                let value = format_ident!("{name}_value");
-                let try_value = format_ident!("{name}_try_value");
-                let at = format_ident!("{name}_at");
-                let pop = format_ident!("{name}_pop");
-                let clear = format_ident!("{name}_clear");
-                quote! {
-                    pub fn #has_value(&self) -> bool {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        unsafe { &*self.#name }.value().is_some()
-                    }
-
-                    pub fn #len(&self) -> usize {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        unsafe { &*self.#name }.len()
-                    }
-
-                    /// # Safety
-                    /// The returned reference is only valid for the duration of the C++ `run` call.
-                    pub unsafe fn #value(&self) -> &#payload {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        unsafe { &*self.#name }
-                            .value()
-                            .expect("input value accessed while empty")
-                    }
-
-                    /// Returns null when the input queue is empty. The pointer is only
-                    /// valid for the duration of the C++ `run` call.
-                    pub fn #try_value(&self) -> *const #payload {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        unsafe { &*self.#name }
-                            .value()
-                            .map_or(::core::ptr::null(), |value| value as *const #payload)
-                    }
-
-                    /// # Safety
-                    /// The returned reference is only valid for the duration of the C++ `run` call.
-                    pub unsafe fn #at(&self, index: usize) -> &#payload {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        unsafe { &*self.#name }
-                            .inputs()
-                            .nth(index)
-                            .map(|message| &message.message)
-                            .expect("input index out of range")
-                    }
-
-                    /// Drops the front message and reports whether one existed.
-                    pub fn #pop(&mut self) -> bool {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        unsafe { &mut *self.#name }.pop().is_some()
-                    }
-
-                    /// Drops every queued message.
-                    pub fn #clear(&mut self) {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        let input = unsafe { &mut *self.#name };
-                        while input.pop().is_some() {}
-                    }
-
-                    pub fn #header(&self) -> ::callback_cxx::ffi::MessageHeader {
-                        // SAFETY: view construction guarantees the endpoint outlives the view.
-                        let header = unsafe { &*self.#name }
-                            .header()
-                            .expect("input header accessed while empty");
-                        ::callback_cxx::message_header(header)
-                    }
-                }
-            }
+            EndpointKind::IoxEvent => event_input_methods(endpoint),
+            _ => optional_input_methods(endpoint),
         }
     });
 
@@ -356,6 +326,11 @@ fn view_definitions(
                         ::core::option::Option<::callback::OutputDefault<'static, 'static, #ty>>
                     >
                 ),
+                EndpointKind::IoxOutput => quote!(
+                    #slots: *mut ::std::vec::Vec<
+                        ::core::option::Option<::callback_iox2::Iox2Output<'static, #ty>>
+                    >
+                ),
                 _ => quote!(),
             };
         }
@@ -363,6 +338,11 @@ fn view_definitions(
             EndpointKind::Output | EndpointKind::OutputDefault => quote!(
                 #name: *mut ::core::option::Option<
                     ::callback::OutputDefault<'static, 'static, #ty>
+                >
+            ),
+            EndpointKind::IoxOutput => quote!(
+                #name: *mut ::core::option::Option<
+                    ::callback_iox2::Iox2Output<'static, #ty>
                 >
             ),
             EndpointKind::Uninit => quote!(
@@ -378,6 +358,9 @@ fn view_definitions(
                     #entries: ::std::vec::Vec<#slot>
                 )
             }
+            EndpointKind::IoxNotifier => quote!(
+                #name: *mut ::callback_iox2::Iox2Notifier
+            ),
             _ => quote!(),
         }
     });
@@ -392,6 +375,11 @@ fn view_definitions(
                         ::core::option::Option<::callback::OutputDefault<'_, '_, #ty>>
                     >
                 ),
+                EndpointKind::IoxOutput => quote!(
+                    #slots: &mut ::std::vec::Vec<
+                        ::core::option::Option<::callback_iox2::Iox2Output<'_, #ty>>
+                    >
+                ),
                 _ => quote!(),
             };
         }
@@ -399,11 +387,17 @@ fn view_definitions(
             EndpointKind::Output | EndpointKind::OutputDefault => quote!(
                 #name: &mut ::core::option::Option<::callback::OutputDefault<'_, '_, #ty>>
             ),
+            EndpointKind::IoxOutput => quote!(
+                #name: &mut ::core::option::Option<::callback_iox2::Iox2Output<'_, #ty>>
+            ),
             EndpointKind::Uninit => quote!(
                 #name: &mut ::core::option::Option<::callback::Output<'_, '_, #ty>>
             ),
             EndpointKind::OutputSpan => quote!(
                 #name: &mut ::callback::OutputSpan<'_, '_, #ty>
+            ),
+            EndpointKind::IoxNotifier => quote!(
+                #name: &mut ::callback_iox2::Iox2Notifier
             ),
             _ => quote!(),
         }
@@ -421,6 +415,13 @@ fn view_definitions(
                         ::core::option::Option<::callback::OutputDefault<'static, 'static, #ty>>
                     >
                 ),
+                EndpointKind::IoxOutput => quote!(
+                    #slots: #slots as *mut ::std::vec::Vec<
+                        ::core::option::Option<::callback_iox2::Iox2Output<'_, #ty>>
+                    > as *mut ::std::vec::Vec<
+                        ::core::option::Option<::callback_iox2::Iox2Output<'static, #ty>>
+                    >
+                ),
                 _ => quote!(),
             };
         }
@@ -430,6 +431,13 @@ fn view_definitions(
                     ::callback::OutputDefault<'_, '_, #ty>
                 > as *mut ::core::option::Option<
                     ::callback::OutputDefault<'static, 'static, #ty>
+                >
+            ),
+            EndpointKind::IoxOutput => quote!(
+                #name: #name as *mut ::core::option::Option<
+                    ::callback_iox2::Iox2Output<'_, #ty>
+                > as *mut ::core::option::Option<
+                    ::callback_iox2::Iox2Output<'static, #ty>
                 >
             ),
             EndpointKind::Uninit => quote!(
@@ -447,6 +455,9 @@ fn view_definitions(
                     #entries: ::std::vec::Vec::new()
                 )
             }
+            EndpointKind::IoxNotifier => quote!(
+                #name: #name as *mut ::callback_iox2::Iox2Notifier
+            ),
             _ => quote!(),
         }
     });
@@ -457,7 +468,7 @@ fn view_definitions(
             return repeated_output_methods(endpoint);
         }
         match endpoint.kind {
-            EndpointKind::Output | EndpointKind::OutputDefault => {
+            EndpointKind::Output | EndpointKind::OutputDefault | EndpointKind::IoxOutput => {
                 let value = format_ident!("{name}_value");
                 let send = format_ident!("{name}_send");
                 quote! {
@@ -652,6 +663,16 @@ fn view_definitions(
                     }
                 }
             }
+            EndpointKind::IoxNotifier => {
+                let send = format_ident!("{name}_send");
+                quote! {
+                    pub fn #send(&mut self) {
+                        // SAFETY: view construction guarantees the notifier outlives the view;
+                        // the `&mut self` borrow makes access exclusive for its duration.
+                        ::callback_iox2::Iox2NotifyOutput::new(unsafe { &mut *self.#name }).send();
+                    }
+                }
+            }
             _ => quote!(),
         }
     });
@@ -797,6 +818,133 @@ fn view_definitions(
     }
 }
 
+fn optional_input_methods(endpoint: &Endpoint) -> TokenStream2 {
+    let name = &endpoint.name;
+    let payload = &endpoint.payload;
+    let has_value = format_ident!("{name}_has_value");
+    let len = format_ident!("{name}_len");
+    let value = format_ident!("{name}_value");
+    let try_value = format_ident!("{name}_try_value");
+    let at = format_ident!("{name}_at");
+    let pop = format_ident!("{name}_pop");
+    let clear = format_ident!("{name}_clear");
+    let header = format_ident!("{name}_header");
+    let iox = matches!(endpoint.kind, EndpointKind::IoxInput);
+    let pop_check = if iox {
+        quote!(unsafe { &mut *self.#name }.pop())
+    } else {
+        quote!(unsafe { &mut *self.#name }.pop().is_some())
+    };
+    let clear_loop = if iox {
+        quote!(while input.pop() {})
+    } else {
+        quote!(while input.pop().is_some() {})
+    };
+    quote! {
+        pub fn #has_value(&self) -> bool {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            unsafe { &*self.#name }.value().is_some()
+        }
+
+        pub fn #len(&self) -> usize {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            unsafe { &*self.#name }.len()
+        }
+
+        /// # Safety
+        /// The returned reference is only valid for the duration of the C++ `run` call.
+        pub unsafe fn #value(&self) -> &#payload {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            unsafe { &*self.#name }
+                .value()
+                .expect("input value accessed while empty")
+        }
+
+        /// Returns null when the input queue is empty. The pointer is only
+        /// valid for the duration of the C++ `run` call.
+        pub fn #try_value(&self) -> *const #payload {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            unsafe { &*self.#name }
+                .value()
+                .map_or(::core::ptr::null(), |value| value as *const #payload)
+        }
+
+        /// # Safety
+        /// The returned reference is only valid for the duration of the C++ `run` call.
+        pub unsafe fn #at(&self, index: usize) -> &#payload {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            unsafe { &*self.#name }
+                .inputs()
+                .nth(index)
+                .map(|message| &message.message)
+                .expect("input index out of range")
+        }
+
+        /// Drops the front message and reports whether one existed.
+        pub fn #pop(&mut self) -> bool {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            #pop_check
+        }
+
+        /// Drops every queued message.
+        pub fn #clear(&mut self) {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            let input = unsafe { &mut *self.#name };
+            #clear_loop
+        }
+
+        pub fn #header(&self) -> ::callback_cxx::ffi::MessageHeader {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            let header = unsafe { &*self.#name }
+                .header()
+                .expect("input header accessed while empty");
+            ::callback_cxx::message_header(header)
+        }
+    }
+}
+
+fn event_input_methods(endpoint: &Endpoint) -> TokenStream2 {
+    let name = &endpoint.name;
+    let count = format_ident!("{name}_count");
+    let len = format_ident!("{name}_len");
+    let event_id = format_ident!("{name}_event_id");
+    let record_count = format_ident!("{name}_record_count");
+    quote! {
+        pub fn #count(&self) -> u64 {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            ::callback_iox2::Iox2Event::new(unsafe { &*self.#name }).count()
+        }
+
+        pub fn #len(&self) -> usize {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            ::callback_iox2::Iox2Event::new(unsafe { &*self.#name })
+                .events()
+                .count()
+        }
+
+        pub fn #event_id(&self, index: usize) -> u64 {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            let event = ::callback_iox2::Iox2Event::new(unsafe { &*self.#name });
+            event
+                .events()
+                .nth(index)
+                .expect("event index out of range")
+                .event_id
+                .as_value() as u64
+        }
+
+        pub fn #record_count(&self, index: usize) -> u64 {
+            // SAFETY: view construction guarantees the endpoint outlives the view.
+            let event = ::callback_iox2::Iox2Event::new(unsafe { &*self.#name });
+            event
+                .events()
+                .nth(index)
+                .expect("event index out of range")
+                .count
+        }
+    }
+}
+
 fn repeated_output_slots_ident(endpoint: &Endpoint) -> Ident {
     let name = &endpoint.name;
     format_ident!("{name}_slots")
@@ -842,6 +990,17 @@ fn repeated_input_methods(endpoint: &Endpoint) -> TokenStream2 {
             let at = format_ident!("{name}_at");
             let pop = format_ident!("{name}_pop");
             let clear = format_ident!("{name}_clear");
+            let iox = matches!(endpoint.kind, EndpointKind::IoxInput);
+            let pop_check = if iox {
+                quote!(input.pop())
+            } else {
+                quote!(input.pop().is_some())
+            };
+            let clear_loop = if iox {
+                quote!(while input.pop() {})
+            } else {
+                quote!(while input.pop().is_some() {})
+            };
             quote! {
                 pub fn #count(&self) -> usize {
                     // SAFETY: view construction guarantees the endpoint outlives the view.
@@ -912,7 +1071,7 @@ fn repeated_input_methods(endpoint: &Endpoint) -> TokenStream2 {
                     let mut input = unsafe { &*self.#name }
                         .get(slot)
                         .expect("repeated input index out of range");
-                    input.pop().is_some()
+                    #pop_check
                 }
 
                 /// Drops every queued message in a slot.
@@ -921,7 +1080,7 @@ fn repeated_input_methods(endpoint: &Endpoint) -> TokenStream2 {
                     let mut input = unsafe { &*self.#name }
                         .get(slot)
                         .expect("repeated input index out of range");
-                    while input.pop().is_some() {}
+                    #clear_loop
                 }
 
                 pub fn #header(&self, slot: usize) -> ::callback_cxx::ffi::MessageHeader {
@@ -1030,6 +1189,11 @@ fn invocation(
                             let #endpoint_name = ::callback::RepeatedRequiredInput::new(&__cfw_inputs.#endpoint_name);
                         ));
                     }
+                    EndpointKind::IoxInput => {
+                        prelude.push(quote!(
+                            let #endpoint_name = ::callback_iox2::Iox2RepeatedInput::new(&__cfw_inputs.#endpoint_name);
+                        ));
+                    }
                     _ => {
                         prelude.push(quote!(
                             let #endpoint_name = ::callback::RepeatedInput::new(&__cfw_inputs.#endpoint_name);
@@ -1045,6 +1209,15 @@ fn invocation(
                         let #endpoint_name = ::callback::RequiredInput::new(&__cfw_inputs.#endpoint_name.0);
                     ));
                     input_args.push(quote!(&#endpoint_name));
+                }
+                EndpointKind::IoxInput => {
+                    prelude.push(quote!(
+                        let mut #endpoint_name = ::callback_iox2::Iox2OptionalInput::new(&__cfw_inputs.#endpoint_name);
+                    ));
+                    input_args.push(quote!(&mut #endpoint_name));
+                }
+                EndpointKind::IoxEvent => {
+                    input_args.push(quote!(&__cfw_inputs.#endpoint_name));
                 }
                 _ => {
                     prelude.push(quote!(
@@ -1067,6 +1240,18 @@ fn invocation(
                     });
                     output_args.push(quote!(&mut #slots));
                 }
+                EndpointKind::IoxOutput => {
+                    prelude.push(quote! {
+                        let mut #slots = ::std::vec::Vec::with_capacity(__cfw_outputs.#endpoint_name.len());
+                        for __cfw_publisher in &mut __cfw_outputs.#endpoint_name {
+                            #slots.push(::core::option::Option::Some(
+                                ::callback_iox2::Iox2Output::new_default(__cfw_publisher)
+                                    .expect("callback output loan failed")
+                            ));
+                        }
+                    });
+                    output_args.push(quote!(&mut #slots));
+                }
                 _ => {}
             }
         } else {
@@ -1079,6 +1264,19 @@ fn invocation(
                         );
                     });
                     output_args.push(quote!(&mut #slot));
+                }
+                EndpointKind::IoxOutput => {
+                    let slot = format_ident!("{endpoint_name}_slot");
+                    prelude.push(quote! {
+                        let mut #slot = ::core::option::Option::Some(
+                            ::callback_iox2::Iox2Output::new_default(&mut __cfw_outputs.#endpoint_name)
+                                .expect("callback output loan failed")
+                        );
+                    });
+                    output_args.push(quote!(&mut #slot));
+                }
+                EndpointKind::IoxNotifier => {
+                    output_args.push(quote!(&mut __cfw_outputs.#endpoint_name));
                 }
                 EndpointKind::Uninit => {
                     let slot = format_ident!("{endpoint_name}_slot");
@@ -1218,6 +1416,54 @@ mod tests {
     }
 
     #[test]
+    fn generates_iox2_endpoint_views() {
+        let tokens = expand_source(
+            r#"
+            bridge: ffi,
+            name: Probe,
+            cxx_type: ProbeCallback,
+            factory: make_probe_callback,
+            subscribers: {
+                input: Iox2OptionalInput<u64> { channel: "in", capacity: 4, keep_across_runs: false },
+                events: Iox2Event { channel: "events", capacity: 4 },
+                repeated: Iox2RepeatedInput<u64> { capacity: 4 },
+            },
+            publishers: {
+                output: Iox2Output<u64> { channel: "out" },
+                notify: Iox2NotifyOutput { channel: "notify" },
+                results: Iox2RepeatedOutput<u64> { capacity: 2 },
+            },
+            "#,
+        )
+        .unwrap()
+        .to_string();
+        for expected in [
+            "pub fn input_has_value",
+            "pub fn input_pop",
+            "pub fn input_clear",
+            "pub fn events_count",
+            "pub fn events_len",
+            "pub fn events_event_id",
+            "pub fn events_record_count",
+            "pub fn repeated_count",
+            "pub fn repeated_has_value",
+            "pub fn results_count",
+            "pub unsafe fn results_value",
+            "pub fn results_send",
+            "Iox2OptionalInput",
+            "Iox2Event",
+            "Iox2RepeatedInput",
+            "Iox2Output",
+            "Iox2NotifyOutput",
+        ] {
+            assert!(
+                tokens.contains(expected),
+                "missing `{expected}` in generated tokens:\n{tokens}"
+            );
+        }
+    }
+
+    #[test]
     fn run_errors_map_to_panics() {
         let tokens = expand_source(
             r#"
@@ -1247,8 +1493,8 @@ mod tests {
             "#,
             r#"
             bridge: ffi, name: Probe, cxx_type: T, factory: make,
-            subscribers: {},
-            publishers: { value: Iox2Output<u64> { channel: "out" } },
+            subscribers: { value: Iox2SpanInput<u64> { channel: "in", capacity: 4 } },
+            publishers: {},
             "#,
             r#"
             bridge: ffi, name: Probe, cxx_type: T, factory: make,

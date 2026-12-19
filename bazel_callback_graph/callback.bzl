@@ -43,6 +43,7 @@ def _wrapper_type(kind, input):
             "repeated_required": "RepeatedRequiredInput",
             "repeated_optional": "RepeatedInput",
             "iox2_input": "Iox2OptionalInput",
+            "iox2_repeated_input": "Iox2RepeatedInput",
             "iox2_span": "Iox2SpanInput",
             "iox2_event": "Iox2Event",
         }
@@ -55,6 +56,7 @@ def _wrapper_type(kind, input):
             "repeated_output_default": "RepeatedOutputDefault",
             "publisher": "Publisher",
             "iox2_output": "Iox2Output",
+            "iox2_repeated_output": "Iox2RepeatedOutput",
             "iox2_notifier": "Iox2NotifyOutput",
         }
     if kind not in wrappers:

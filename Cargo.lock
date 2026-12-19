@@ -219,6 +219,7 @@ dependencies = [
  "callback_cxx_codegen",
  "callback_cxx_macros",
  "callback_graph",
+ "callback_iox2",
  "cxx",
  "cxx-build",
  "live_executor",
