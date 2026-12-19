@@ -57,10 +57,12 @@ fn required_inputs_consume_one_message_per_run_unless_cleared() {
                     Ok(())
                 },
             );
+            let callback_name = Arc::new("drain".into());
             let channel_names = ChannelNameInterner::new();
             let callback_names = CallbackNameInterner::new();
             let context = Context::new(
                 timestamp(),
+                &callback_name,
                 &channel_names,
                 &callback_names,
                 &callback::executor::NoopStopSignal,
@@ -125,10 +127,12 @@ fn required_span_waits_for_min_count_and_clears_the_batch() {
             Ok(())
         },
     );
+    let callback_name = Arc::new("span".into());
     let channel_names = ChannelNameInterner::new();
     let callback_names = CallbackNameInterner::new();
     let context = Context::new(
         FrameworkTime::from_nanos(125),
+        &callback_name,
         &channel_names,
         &callback_names,
         &callback::executor::NoopStopSignal,

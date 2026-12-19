@@ -147,6 +147,7 @@ fn expand(spec: CxxCallbackSpec) -> Result<TokenStream2> {
         self_ty: quote!(#name),
         endpoints,
         arguments: Vec::new(),
+        injections: Vec::new(),
     };
     let endpoints = &callback.endpoints;
 

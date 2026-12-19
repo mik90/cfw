@@ -2,11 +2,14 @@
 use callback::callback;
 use callback::executor::TimeSource;
 use callback::time::FrameworkTime;
-use callback::{ChannelPlan, OutputDefault, RequiredInput};
+use callback::{
+    CallbackInjection, CallbackName, ChannelPlan, Context, OutputDefault, RequiredInput,
+};
 use callback_graph::{CallbackSchedule, GraphBuilder, ThreadPoolConfigList};
 use crossbeam::channel::{self, Receiver, Sender};
 use live_executor::LiveExecutor;
 use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -87,12 +90,39 @@ fn wait_idle(stop: &live_executor::StopSignal) {
     }
 }
 
+thread_local! {
+    static CURRENT_CALLBACK: Cell<Option<Arc<CallbackName>>> = const { Cell::new(None) };
+}
+
+struct CallbackNameGuard {
+    previous: Option<Arc<CallbackName>>,
+}
+
+impl Drop for CallbackNameGuard {
+    fn drop(&mut self) {
+        CURRENT_CALLBACK.with(|current| current.set(self.previous.take()));
+    }
+}
+
+struct TrackCallbackName;
+
+impl CallbackInjection for TrackCallbackName {
+    type Guard<'context> = CallbackNameGuard;
+
+    fn enter<'context>(context: &'context Context<'_>) -> Self::Guard<'context> {
+        assert_eq!(context.callback_name().as_str(), "produce");
+        let previous = CURRENT_CALLBACK
+            .with(|current| current.replace(Some(Arc::clone(context.callback_name_shared()))));
+        CallbackNameGuard { previous }
+    }
+}
+
 struct Produce {
     sent: usize,
     published: Sender<()>,
 }
 
-#[callback]
+#[callback(inject = TrackCallbackName)]
 impl Produce {
     fn run(&mut self, mut output: OutputDefault<u64>) {
         if self.sent == WARMUP + AUDITED {

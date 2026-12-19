@@ -859,7 +859,7 @@ impl GraphStorage {
                 let callback =
                     bind(bindings).map_err(|e| BuildError(format!("callback '{name}': {e}")))?;
                 Ok(ScheduledCallback {
-                    name,
+                    name: std::sync::Arc::new(name),
                     schedule,
                     callback,
                 })

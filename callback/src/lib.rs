@@ -40,7 +40,7 @@ pub use channel::{
     SubscriberKey,
 };
 pub use channel_name::ChannelName;
-pub use context::Context;
+pub use context::{CallbackInjection, Context};
 pub use execution_log_schema::{Direction, TransportId, TransportKind};
 pub use foreign_input::{ForeignInputPublisher, ForeignInputSource};
 pub use forwarded_message::{Forwarded, ForwardedSources};

@@ -139,6 +139,25 @@ unsafe impl cxx::ExternType for CallbackNameTable {
     type Kind = cxx::kind::Trivial;
 }
 
+/// Mirror of the pure C++ `cfw::Context` view.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Context {
+    pub now_nanos: i64,
+    pub channel_names: ChannelNameTable,
+    pub callback_names: CallbackNameTable,
+    callback_name_data: *const u8,
+    callback_name_len: usize,
+    stop_context: *const u8,
+}
+
+// SAFETY: `Context` is `#[repr(C)]` and matches the trivially copyable C++
+// struct declared in `context_decl.hpp`.
+unsafe impl cxx::ExternType for Context {
+    type Id = cxx::type_id!("cfw::Context");
+    type Kind = cxx::kind::Trivial;
+}
+
 #[cxx::bridge(namespace = "cfw")]
 pub mod ffi {
     /// Result of looking up an interned name by its index.
@@ -159,23 +178,6 @@ pub mod ffi {
         pub id: u32,
     }
 
-    /// Executor-provided time, interned-name tables, and stop control for one
-    /// callback invocation.
-    #[derive(Clone, Copy, Debug, Default)]
-    pub struct Context {
-        /// Executor time for one callback invocation, in nanoseconds.
-        now_nanos: i64,
-        /// Channel-name table for this execution. Only valid during the C++ `run`
-        /// call; do not retain it.
-        channel_names: ChannelNameTable,
-        /// Callback-name table for this execution. Only valid during the C++ `run`
-        /// call; do not retain it.
-        callback_names: CallbackNameTable,
-        /// Pointer to the live Rust callback context for `request_stop`. Internal;
-        /// only valid during the C++ `run` call; do not use directly.
-        stop_context: *const u8,
-    }
-
     /// Metadata attached to every message as it passes through the pub/sub system.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct MessageHeader {
@@ -189,9 +191,11 @@ pub mod ffi {
 
     unsafe extern "C++" {
         include!("callback_cxx/src/names_decl.hpp");
+        include!("callback_cxx/src/context_decl.hpp");
 
         type ChannelNameTable = crate::ChannelNameTable;
         type CallbackNameTable = crate::CallbackNameTable;
+        type Context = crate::Context;
     }
 
     extern "Rust" {
@@ -208,25 +212,30 @@ pub mod ffi {
 
         /// Ask the executor running this callback to stop. The current callback
         /// finishes normally; no new work is scheduled afterwards.
-        fn request_stop(self: &Context);
+        fn request_stop(context: &Context);
     }
 }
 
-impl ffi::Context {
-    /// Ask the executor running this callback to stop. The current callback
-    /// finishes normally; no new work is scheduled afterwards.
+/// Ask the executor running this callback to stop. The current callback
+/// finishes normally; no new work is scheduled afterwards.
+pub fn request_stop(context: &Context) {
+    if context.stop_context.is_null() {
+        return;
+    }
+    // SAFETY: `context()` points this field at the live callback context for
+    // the current invocation, and the C++ view never outlives that call.
+    unsafe { &*context.stop_context.cast::<callback::Context<'static>>() }.request_stop();
+}
+
+impl Context {
+    /// Ask the executor running this callback to stop.
     pub fn request_stop(&self) {
-        if self.stop_context.is_null() {
-            return;
-        }
-        // SAFETY: `context()` points this field at the live callback context for
-        // the current invocation, and the C++ view never outlives that call.
-        unsafe { &*self.stop_context.cast::<callback::Context<'static>>() }.request_stop();
+        request_stop(self);
     }
 }
 
 /// Convert the executor context into its C++ view.
-pub fn context(context: &callback::Context<'_>) -> ffi::Context {
+pub fn context(context: &callback::Context<'_>) -> Context {
     // `CallbackNameInterner` and `ChannelNameInterner` are
     // `#[repr(transparent)]` wrappers over the interners borrowed from
     // `context`, so these pointers are valid for the returned view.
@@ -239,10 +248,13 @@ pub fn context(context: &callback::Context<'_>) -> ffi::Context {
             as *const CallbackNameInterner,
     };
 
-    ffi::Context {
+    let callback_name = context.callback_name().as_str();
+    Context {
         now_nanos: context.now().to_nanoseconds(),
         channel_names,
         callback_names,
+        callback_name_data: callback_name.as_ptr(),
+        callback_name_len: callback_name.len(),
         stop_context: context as *const callback::Context<'_> as *const u8,
     }
 }
@@ -299,13 +311,19 @@ mod tests {
         let stop = RecordingStopSignal(stopped.clone());
         let channels = callback::ChannelNameInterner::new();
         let callbacks = callback::CallbackNameInterner::new();
-        let source =
-            callback::Context::new(FrameworkTime::from_nanos(7), &channels, &callbacks, &stop);
+        let callback_name = Arc::new(callback::CallbackName::from("probe"));
+        let source = callback::Context::new(
+            FrameworkTime::from_nanos(7),
+            &callback_name,
+            &channels,
+            &callbacks,
+            &stop,
+        );
         let view = context(&source);
         view.request_stop();
         assert!(stopped.load(Ordering::SeqCst));
-        assert!(ffi::Context::default().stop_context.is_null());
-        ffi::Context::default().request_stop();
+        assert!(Context::default().stop_context.is_null());
+        Context::default().request_stop();
     }
 
     #[test]
@@ -314,8 +332,10 @@ mod tests {
         let channel_id = channels.intern("input");
         let mut callbacks = callback::CallbackNameInterner::new();
         let callback_id = callbacks.intern("probe");
+        let callback_name = Arc::new(callback::CallbackName::from("probe"));
         let source = callback::Context::new(
             FrameworkTime::from_nanos(7),
+            &callback_name,
             &channels,
             &callbacks,
             &callback::executor::NoopStopSignal,

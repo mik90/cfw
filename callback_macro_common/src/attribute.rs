@@ -107,6 +107,7 @@ fn int_literal(expr: &syn::Expr) -> Option<usize> {
 struct CallbackArgs {
     schedule: Option<syn::Expr>,
     execution_duration: Option<syn::Expr>,
+    injections: Vec<Type>,
 }
 
 impl Parse for CallbackArgs {
@@ -119,10 +120,14 @@ impl Parse for CallbackArgs {
                 "execution_duration" => {
                     parse_callback_option(input, &key, &mut args.execution_duration)?
                 }
+                "inject" => {
+                    input.parse::<Token![=]>()?;
+                    args.injections.push(input.parse()?);
+                }
                 _ => {
                     return Err(syn::Error::new_spanned(
                         key,
-                        "expected schedule or execution_duration",
+                        "expected schedule, execution_duration, or inject",
                     ));
                 }
             }
@@ -180,8 +185,9 @@ pub fn expand(
     attr: proc_macro2::TokenStream,
     item: ItemImpl,
 ) -> syn::Result<proc_macro2::TokenStream> {
-    let args = syn::parse2::<CallbackArgs>(attr)?;
-    let callback = parse_callback(item)?;
+    let mut args = syn::parse2::<CallbackArgs>(attr)?;
+    let mut callback = parse_callback(item)?;
+    callback.injections = core::mem::take(&mut args.injections);
     validate_endpoints(&callback.endpoints)?;
     Ok(generate::callback(&callback, schedule_method(&args)))
 }
@@ -451,6 +457,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
         self_ty: quote!(#callback_name),
         endpoints,
         arguments,
+        injections: Vec::new(),
     })
 }
 
@@ -574,6 +581,16 @@ mod tests {
                 .is_err()
             );
         }
+    }
+
+    #[test]
+    fn accepts_repeated_injection_types() {
+        let args: CallbackArgs = syn::parse_str("inject = First, inject = org::Second").unwrap();
+        assert_eq!(args.injections.len(), 2);
+        assert_eq!(
+            args.injections[1].to_token_stream().to_string(),
+            "org :: Second"
+        );
     }
 
     #[test]

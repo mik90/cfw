@@ -18,6 +18,19 @@ if (auto id = context.callback_names.id("fizz_buzz")) {
 The returned views are only valid while the executor's interner tables are
 alive.
 
+`cfw::Context` also carries the registered name of the currently running
+callback as a zero-copy `std::string_view`:
+
+```cpp
+void MyCallback::run(MyCxxInputs& inputs, MyCxxOutputs& outputs,
+                     const Context& context) {
+    std::string_view name = context.callback_name();
+}
+```
+
+The view is only valid during the C++ `run` call; copy it into a `std::string`
+if retaining it.
+
 ## Stopping the executor
 
 C++ callbacks can ask the executor to stop through the context:

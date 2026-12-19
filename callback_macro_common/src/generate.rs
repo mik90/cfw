@@ -334,6 +334,24 @@ pub fn binding(
         .filter(|p| !p.is_input())
         .map(Endpoint::bind);
     let arity = arity(callback.endpoints.len() + 2);
+    let guards: Vec<_> = callback
+        .injections
+        .iter()
+        .enumerate()
+        .map(|(index, injection)| {
+            let guard = format_ident!("__cfw_guard_{index}");
+            quote! {
+                let #guard = <#injection as ::callback::CallbackInjection>::enter(__cfw_context);
+            }
+        })
+        .collect();
+    let drops: Vec<_> = (0..callback.injections.len())
+        .rev()
+        .map(|index| {
+            let guard = format_ident!("__cfw_guard_{index}");
+            quote!(::core::mem::drop(#guard);)
+        })
+        .collect();
     quote! {
         impl #self_ty {
             #arity
@@ -344,7 +362,10 @@ pub fn binding(
                 let mut __cfw_user = self;
                 Ok(::callback::CallbackNode::new(__cfw_inputs, __cfw_outputs,
                     move |__cfw_inputs: &#inputs<'graph_storage>, __cfw_outputs: &mut #outputs<'graph_storage>, __cfw_context: &::callback::Context| {
-                        #invocation
+                        #(#guards)*
+                        let __cfw_result = { #invocation };
+                        #(#drops)*
+                        __cfw_result
                     }
                 ))
             }

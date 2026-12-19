@@ -2,8 +2,8 @@ use crate::{
     FrameworkTime, SimulationConfig,
     callback_execution::{BatchExecutionError, BatchFailure, execute_callback_batch},
 };
-use callback::Callback;
 use callback::wake::Wake;
+use callback::{Callback, CallbackName};
 use callback_graph::{BuiltGraph, CallbackSchedule, GraphMetadata, TimingError};
 use std::collections::BTreeMap;
 use std::num::Saturating;
@@ -83,7 +83,7 @@ enum Action<'graph_storage> {
 pub struct SimulationState<'graph_storage> {
     timers: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
-    pub(crate) names: Vec<String>,
+    pub(crate) names: Vec<Arc<CallbackName>>,
     schedules: Vec<CallbackSchedule>,
     nodes: Vec<NodeState>,
     notifications: Vec<Arc<Notification>>,
@@ -144,7 +144,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             }
             if !node.schedule.has_execution_duration() {
                 return Err(StepError::Timing {
-                    callback: node.name.to_string(),
+                    callback: node.name.as_ref().to_string(),
                     source: TimingError::MissingDuration,
                 });
             }
@@ -153,7 +153,8 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 .is_ever_runnable(node.callback.has_triggering_inputs())
             {
                 return Err(StepError::InvalidConfig(
-                    callback_graph::GraphBuildError::NeverRuns(node.name).to_string(),
+                    callback_graph::GraphBuildError::NeverRuns(node.name.as_ref().clone())
+                        .to_string(),
                 ));
             }
             if !state
@@ -163,7 +164,8 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             {
                 return Err(StepError::InvalidConfig(format!(
                     "callback '{}' references missing pool {}",
-                    node.name, node.schedule.pool
+                    node.name.as_str(),
+                    node.schedule.pool
                 )));
             }
             let notification = Arc::new(Notification(AtomicU8::new(0)));
@@ -176,7 +178,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 node.schedule
                     .next_after(state.time)
                     .map_err(|source| StepError::Timing {
-                        callback: node.name.to_string(),
+                        callback: node.name.as_ref().to_string(),
                         source,
                     })?
             };
@@ -188,7 +190,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 next,
             });
             state.notifications.push(notification);
-            state.names.push(node.name.to_string());
+            state.names.push(node.name);
             state.schedules.push(node.schedule);
             state.callbacks.push(node.callback);
         }
@@ -313,7 +315,10 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         &self,
         callback: &str,
     ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
-        let index = self.names.iter().position(|name| name == callback)?;
+        let index = self
+            .names
+            .iter()
+            .position(|name| name.as_str() == callback)?;
         self.callbacks[index].recording_endpoints()
     }
 
@@ -410,13 +415,15 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             }
         }
         batch.sort_by_key(|(position, _, _)| *position);
+        let stop_signal = callback::executor::NoopStopSignal;
+        let metadata = &self.metadata;
+        let names = &self.names;
+        let time = self.time;
         let (executed, timing) = execute_callback_batch(
-            batch
-                .into_iter()
-                .map(|(_, index, callback)| (index, callback)),
-            &self
-                .metadata
-                .context(self.time, &callback::executor::NoopStopSignal),
+            batch.into_iter().map(|(_, index, callback)| {
+                let context = metadata.context(time, &names[index], &stop_signal);
+                (index, context, callback)
+            }),
             self.config.node_executor_thread_count,
             |executed| {
                 // Validate the whole batch's timing before publishing any outputs.
@@ -426,18 +433,18 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                         .time
                         .checked_add_duration(self.schedules[index].duration().map_err(
                             |source| StepError::Timing {
-                                callback: self.names[index].clone(),
+                                callback: self.names[index].as_ref().to_string(),
                                 source,
                             },
                         )?)
                         .ok_or_else(|| StepError::Timing {
-                            callback: self.names[index].clone(),
+                            callback: self.names[index].as_ref().to_string(),
                             source: TimingError::Overflow,
                         })?;
                     let next = if self.timers.load(Ordering::Acquire) {
                         self.schedules[index].next_after(finish).map_err(|source| {
                             StepError::Timing {
-                                callback: self.names[index].clone(),
+                                callback: self.names[index].as_ref().to_string(),
                                 source,
                             }
                         })?
@@ -451,7 +458,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         )
         .map_err(|error| match error {
             BatchExecutionError::Callback { index, failure } => StepError::Callback {
-                callback: self.names[index].clone(),
+                callback: self.names[index].as_ref().to_string(),
                 failure,
             },
             BatchExecutionError::BeforeCommit(error) => error,

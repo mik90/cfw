@@ -6,8 +6,8 @@ mod input_span {
         INPUT_SPAN_IN_CHANNEL, INPUT_SPAN_OUT_CHANNEL, IOX2_EVENT_CHANNEL, IOX2_IN_CHANNEL,
         IOX2_NOTIFY_SEEN_CHANNEL, IOX2_OUT_CHANNEL, IOX2_REPEATED_EVENT, IOX2_REPEATED_IN_A,
         IOX2_REPEATED_IN_B, IOX2_REPEATED_OUT_A, IOX2_REPEATED_OUT_B, InputSpanProbe, Iox2Observer,
-        Iox2Probe, Iox2RepeatedProbe, RepeatedProbe, REQUIRED_SPAN_IN_CHANNEL,
-        REQUIRED_SPAN_OUT_CHANNEL, RequiredSpanProbe, StopProbe,
+        Iox2Probe, Iox2RepeatedProbe, REQUIRED_SPAN_IN_CHANNEL, REQUIRED_SPAN_OUT_CHANNEL,
+        RepeatedProbe, RequiredSpanProbe, StopProbe,
     };
     use callback_iox2::{EventId, Iox2Runtime, Iox2TestingBuilderExt};
     use testing::UnitTestExecutorBuilder;
@@ -30,7 +30,7 @@ mod input_span {
         });
         assert_eq!(
             reports,
-            vec!["4:10:1:3:11:0:0:probe:input_span_in:0:0".to_string()]
+            vec!["4:10:1:3:11:0:0:probe:input_span_in:0:0:probe".to_string()]
         );
     }
 

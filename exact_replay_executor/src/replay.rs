@@ -88,6 +88,7 @@ pub struct ExactReplayExecutor<'graph_storage> {
     detail_endpoint: Option<(Direction, usize)>,
     detail_header: Option<callback::message::MessageHeader>,
     callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
+    callback_names: Vec<Arc<callback::CallbackName>>,
     mapping: Vec<usize>,
     publishers: Vec<BTreeMap<usize, PublisherIndices>>,
     metadata: GraphMetadata,
@@ -143,7 +144,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         for descriptor in &log.descriptor.callbacks {
             let index = nodes
                 .iter()
-                .position(|node| node.name == descriptor.name.as_str())
+                .position(|node| node.name.as_str() == descriptor.name.as_str())
                 .ok_or_else(|| {
                     ExactReplayStepError::Setup(format!("missing callback '{}'", descriptor.name))
                 })?;
@@ -237,10 +238,12 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         }
         let mut report = ReplayReport::new(log.executions.len(), config.max_mismatch_details);
         report.set_intern_tables(log.intern_tables.clone());
+        let callback_names = nodes.iter().map(|node| Arc::clone(&node.name)).collect();
         Ok(Self {
             detail_endpoint: None,
             detail_header: None,
             callbacks: nodes.into_iter().map(|n| n.callback).collect(),
+            callback_names,
             mapping,
             publishers,
             metadata,
@@ -425,7 +428,11 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             return Ok(skipped());
         }
         let completed = prepared
-            .run(&self.metadata.context(record.execution_time, &self.stop))
+            .run(&self.metadata.context(
+                record.execution_time,
+                &self.callback_names[index],
+                &self.stop,
+            ))
             .map_err(|e| ExactReplayStepError::Callback {
                 callback: name.clone(),
                 reason: format!("{e:?}"),

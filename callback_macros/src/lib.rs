@@ -33,8 +33,10 @@ pub fn forwarded_sources(item: TokenStream) -> TokenStream {
 /// annotations supply default wiring and registrations support per-instance overrides.
 /// `schedule = <CallbackSchedule expression>` and `execution_duration = <Duration
 /// expression>` configure the callback's default schedule; omitted durations default to
-/// zero. Typed binding details stay within the declaring crate. Tests additionally get
-/// `declare` and key accessors for checking low-level endpoint behavior.
+/// zero. Repeatable `inject = <Type>` arguments install `CallbackInjection` guards for
+/// the duration of each `run`. Typed binding details stay within the declaring crate.
+/// Tests additionally get `declare` and key accessors for checking low-level endpoint
+/// behavior.
 /// Generated registration requires direct dependencies on `callback` and `callback_graph`.
 #[proc_macro_attribute]
 pub fn callback(attr: TokenStream, item: TokenStream) -> TokenStream {

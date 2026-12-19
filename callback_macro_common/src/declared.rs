@@ -403,6 +403,7 @@ pub fn expand_declared(spec: DeclaredCallback) -> syn::Result<proc_macro2::Token
         self_ty: dollar_ty(),
         endpoints,
         arguments: Vec::new(),
+        injections: Vec::new(),
     };
     Ok(generate::bazel_api(
         &callback,

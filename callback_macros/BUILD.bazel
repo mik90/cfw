@@ -56,3 +56,13 @@ miri_test(
         "//testing",
     ],
 )
+
+rust_test(
+    name = "injection_test",
+    srcs = ["tests/injection.rs"],
+    proc_macro_deps = [":callback_macros"],
+    deps = all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)

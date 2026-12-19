@@ -6,6 +6,7 @@ use callback_iox2::{Iox2ChannelConfig, Iox2Event, Iox2NotifyOutput};
 use callback_iox2::{Iox2OptionalInput, Iox2Runtime};
 use crossbeam::channel::Sender;
 use live_executor::LiveExecutor;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
@@ -269,10 +270,12 @@ fn event_is_retained_until_required_native_input_allows_execution() {
         .unwrap()
         .take_publisher()
         .unwrap();
+    let callback_name = Arc::new("gated".into());
     let channels = Default::default();
     let callbacks = Default::default();
     let context = callback::Context::new(
         FrameworkTime::from_nanos(0),
+        &callback_name,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,

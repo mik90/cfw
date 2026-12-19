@@ -1,5 +1,5 @@
 use callback::callback;
-use callback::{ChannelPlan, Output, RequiredInput, time::FrameworkTime};
+use callback::{ChannelPlan, Context, Output, RequiredInput, time::FrameworkTime};
 use callback_graph::GraphBuilder;
 use exact_replay_executor::{
     DivergencePolicy, ExactReplayConfig, ExactReplayExecutor, ExactReplayStepError, OutputCapture,
@@ -58,6 +58,7 @@ impl callback::loggable::Loggable for Value {
 fn source_body<'a>(mode: u8) -> callback::testing::FakePublisherBody<'a, Value> {
     let mut next = 1;
     Box::new(move |publisher, context| {
+        assert_eq!(context.callback_name().as_str(), "source");
         let mut names = callback::string_interner::CallbackNameInterner::new();
         assert_eq!(
             context.callback_names.lookup_by_value("source"),
@@ -112,7 +113,13 @@ struct Transform {
 }
 #[callback]
 impl Transform {
-    fn run(&self, #[cfw(trigger = true)] input: RequiredInput<Value>, output: Output<Value>) {
+    fn run(
+        &self,
+        #[cfw(trigger = true)] input: RequiredInput<Value>,
+        output: Output<Value>,
+        context: &Context,
+    ) {
+        assert_eq!(context.callback_name().as_str(), "transform");
         output.write(Value(input.0 * self.factor)).send();
     }
 }

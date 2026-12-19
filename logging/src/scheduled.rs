@@ -311,7 +311,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
                 .zip(triggers)
                 .enumerate()
                 .map(|(index, (session, trigger))| ScheduledCallback {
-                    name: format!("LogCallback[{index}]").into(),
+                    name: std::sync::Arc::new(format!("LogCallback[{index}]").into()),
                     schedule: schedule
                         .clone()
                         .with_execution_duration(Duration::ZERO)

@@ -8,6 +8,7 @@ package(default_visibility = ["//visibility:public"])
 cc_library(
     name = "output_headers",
     hdrs = [
+        "src/context_decl.hpp",
         "src/names_decl.hpp",
         "src/output.hpp",
         "src/repeated.hpp",
@@ -16,7 +17,10 @@ cc_library(
 
 cc_library(
     name = "names",
-    srcs = ["src/names.cpp"],
+    srcs = [
+        "src/context.cpp",
+        "src/names.cpp",
+    ],
     deps = [
         ":bridge/include",
         ":output_headers",

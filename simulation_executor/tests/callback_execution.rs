@@ -5,6 +5,7 @@ use callback::{
 use simulation_executor::callback_execution::{
     BatchExecutionError, BatchFailure, execute_callback_batch,
 };
+use std::sync::Arc;
 
 #[test]
 fn rejected_batch_commit_cancels_outputs_before_single_callback_reuse() {
@@ -21,15 +22,16 @@ fn rejected_batch_commit_cancels_outputs_before_single_callback_reuse() {
     );
     let channels = Default::default();
     let callbacks = Default::default();
+    let callback_name = Arc::new("output".into());
     let context = Context::new(
         FrameworkTime::from_nanos(7),
+        &callback_name,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,
     );
     let result = execute_callback_batch(
-        [(17, &mut callback as &mut dyn Callback)],
-        &context,
+        [(17, context.clone(), &mut callback as &mut dyn Callback)],
         std::num::NonZeroUsize::new(1).unwrap(),
         |executed| {
             assert_eq!(executed, [17]);
@@ -62,18 +64,19 @@ fn batch_failure_reports_the_supplied_id_after_skipping_unready_callbacks() {
     let mut failing = |_| Err(LoanError::ArenaExhausted);
     let channels = Default::default();
     let callbacks = Default::default();
+    let callback_name = Arc::new("batch".into());
     let context = Context::new(
         FrameworkTime::from_nanos(0),
+        &callback_name,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,
     );
     let result = execute_callback_batch(
         [
-            (10, &mut gated as &mut dyn Callback),
-            (99, &mut failing as &mut dyn Callback),
+            (10, context.clone(), &mut gated as &mut dyn Callback),
+            (99, context, &mut failing as &mut dyn Callback),
         ],
-        &context,
         std::num::NonZeroUsize::new(2).unwrap(),
         |_| -> Result<(), ()> { panic!("failed bodies must not reach commit validation") },
     );

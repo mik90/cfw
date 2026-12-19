@@ -128,7 +128,7 @@ impl<'build, 'graph_storage> GraphBuilder<'build, 'graph_storage> {
                 source,
             })?;
             callbacks.push(ScheduledCallback {
-                name,
+                name: Arc::new(name),
                 callback,
                 schedule,
             });
@@ -193,7 +193,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
 
     fn extend(&mut self, callbacks: Vec<ScheduledCallback<'graph_storage>>) {
         for node in &callbacks {
-            Arc::make_mut(&mut self.metadata.callback_names).intern(&node.name);
+            Arc::make_mut(&mut self.metadata.callback_names).intern(node.name.as_str());
             node.callback.visit_channel_names(&mut |channel| {
                 if !channel.is_empty()
                     && self
@@ -215,7 +215,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
                 .schedule
                 .is_ever_runnable(node.callback.has_triggering_inputs())
             {
-                return Err(GraphBuildError::NeverRuns(node.name.clone()));
+                return Err(GraphBuildError::NeverRuns(node.name.as_ref().clone()));
             }
         }
         Ok(())
@@ -249,7 +249,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
             .enumerate()
             .map(|(index, node)| {
                 Ok(ScheduledCallback {
-                    callback: map(index, &node.name, node.callback)?,
+                    callback: map(index, node.name.as_ref(), node.callback)?,
                     name: node.name,
                     schedule: node.schedule,
                 })
@@ -291,7 +291,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     /// Override scheduling policy by callback name before handing off to an executor.
     pub fn configure_schedules(&mut self, mut configure: impl FnMut(&str, &mut CallbackSchedule)) {
         for callback in &mut self.callbacks {
-            configure(&callback.name, &mut callback.schedule);
+            configure(callback.name.as_str(), &mut callback.schedule);
         }
     }
     pub fn into_parts(self) -> GraphParts<'graph_storage> {
@@ -434,7 +434,7 @@ impl CallbackSchedule {
 }
 
 pub struct ScheduledCallback<'graph_storage> {
-    pub name: CallbackName,
+    pub name: Arc<CallbackName>,
     pub callback: Box<dyn Callback + 'graph_storage>,
     pub schedule: CallbackSchedule,
 }
@@ -458,8 +458,15 @@ impl GraphMetadata {
     pub fn context<'execution>(
         &'execution self,
         now: FrameworkTime,
+        callback_name: &'execution Arc<CallbackName>,
         stop_signal: &'execution dyn callback::executor::ExecutorStopSignal,
     ) -> Context<'execution> {
-        Context::new(now, &self.channel_names, &self.callback_names, stop_signal)
+        Context::new(
+            now,
+            callback_name,
+            &self.channel_names,
+            &self.callback_names,
+            stop_signal,
+        )
     }
 }

@@ -144,10 +144,12 @@ fn arrival_after_input_snapshot_does_not_make_an_empty_required_view_ready() {
             source.flush(FrameworkTime::from_nanos(0));
         },
     };
+    let callback_name = Arc::new("increment".into());
     let channels = Default::default();
     let callbacks = Default::default();
     let context = Context::new(
         FrameworkTime::from_nanos(10),
+        &callback_name,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,
@@ -198,6 +200,7 @@ fn pending_outputs_are_discarded_on_error_and_panic() {
                 &mut callback,
                 &Context::new(
                     FrameworkTime::from_nanos(0),
+                    &Arc::new("callback".into()),
                     &Default::default(),
                     &Default::default(),
                     &callback::executor::NoopStopSignal,
@@ -218,6 +221,7 @@ fn pending_outputs_are_discarded_on_error_and_panic() {
                 &mut callback,
                 &Context::new(
                     FrameworkTime::from_nanos(1),
+                    &Arc::new("callback".into()),
                     &Default::default(),
                     &Default::default(),
                     &callback::executor::NoopStopSignal,
@@ -359,6 +363,7 @@ fn span_outputs_cancel_sent_and_unsent_loans_on_failure() {
                     &mut callback,
                     &Context::new(
                         FrameworkTime::from_nanos(invocation),
+                        &Arc::new("callback".into()),
                         &Default::default(),
                         &Default::default(),
                         &callback::executor::NoopStopSignal,
@@ -399,6 +404,7 @@ fn generated_uninitialized_output_publishes_on_success() {
         &mut callback,
         &Context::new(
             FrameworkTime::from_nanos(3),
+            &Arc::new("callback".into()),
             &Default::default(),
             &Default::default(),
             &callback::executor::NoopStopSignal,
@@ -460,6 +466,7 @@ fn generated_forwarding_retains_storage_without_static_payload_bounds() {
         &mut callback,
         &Context::new(
             FrameworkTime::from_nanos(1),
+            &Arc::new("callback".into()),
             &Default::default(),
             &Default::default(),
             &callback::executor::NoopStopSignal,
@@ -608,10 +615,12 @@ fn required_span_waits_for_min_count_before_running() {
     }
     .bind(declaration, &bindings)
     .unwrap();
+    let callback_name = Arc::new("callback".into());
     let channel_names = Default::default();
     let callback_names = Default::default();
     let context = Context::new(
         FrameworkTime::from_nanos(1),
+        &callback_name,
         &channel_names,
         &callback_names,
         &callback::executor::NoopStopSignal,
@@ -652,6 +661,7 @@ fn explicit_keys_allow_input_and_output_on_the_same_channel() {
         &mut callback,
         &Context::new(
             FrameworkTime::from_nanos(1),
+            &Arc::new("callback".into()),
             &Default::default(),
             &Default::default(),
             &callback::executor::NoopStopSignal,

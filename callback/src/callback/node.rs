@@ -504,9 +504,16 @@ mod tests {
         );
 
         let now = FrameworkTime::from_nanos(10);
+        let callback_name = alloc::sync::Arc::new(crate::CallbackName::from("numbers"));
         let names = ChannelNameInterner::new();
         let callbacks = CallbackNameInterner::new();
-        let context = Context::new(now, &names, &callbacks, &crate::executor::NoopStopSignal);
+        let context = Context::new(
+            now,
+            &callback_name,
+            &names,
+            &callbacks,
+            &crate::executor::NoopStopSignal,
+        );
 
         test_number_publisher.publish(7).unwrap();
         test_number_publisher.flush(now);

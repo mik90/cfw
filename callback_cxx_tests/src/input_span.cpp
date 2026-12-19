@@ -59,6 +59,8 @@ void InputSpanProbeCallback::run(InputSpanProbeCxxInputs& inputs,
                       .has_value()
                   ? "1"
                   : "0";
+    report.push_back(':');
+    report.append(context.callback_name().data(), context.callback_name().size());
 
     outputs.report_value() = std::move(report);
     outputs.report_send();

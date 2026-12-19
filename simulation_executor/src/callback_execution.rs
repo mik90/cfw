@@ -20,7 +20,8 @@ pub enum BatchExecutionError<E> {
 }
 
 /// Prepare every input snapshot, run ready callbacks with bounded parallelism,
-/// then commit in the supplied order. Returns the caller-supplied IDs of callbacks
+/// then commit in the supplied order. Each callback carries its own invocation
+/// context so guards see the registered callback name. Returns the caller-supplied IDs of callbacks
 /// that ran and the value produced by `before_commit`.
 ///
 /// `before_commit` runs after all bodies finish and before any output is published,
@@ -29,26 +30,30 @@ pub enum BatchExecutionError<E> {
 /// state and consumed inputs are not rolled back. Preparation/validation/commit
 /// panics propagate with the same cleanup; a commit panic cannot retract an
 /// already-published prefix. Phase handles remain internal to this utility.
-pub fn execute_callback_batch<'a, 'graph_storage: 'a, R, E>(
-    callbacks: impl IntoIterator<Item = (usize, &'a mut (dyn Callback + 'graph_storage))>,
-    context: &Context,
+pub fn execute_callback_batch<'a, 'context, 'graph_storage: 'a, R, E>(
+    callbacks: impl IntoIterator<
+        Item = (
+            usize,
+            Context<'context>,
+            &'a mut (dyn Callback + 'graph_storage),
+        ),
+    >,
     workers: NonZeroUsize,
     before_commit: impl FnOnce(&[usize]) -> Result<R, E>,
 ) -> Result<(Vec<usize>, R), BatchExecutionError<E>> {
     let mut executed = Vec::new();
     let mut prepared = Vec::new();
-    for (index, callback) in callbacks {
+    for (index, context, callback) in callbacks {
         if let Some(invocation) = prepare_callback(callback) {
             executed.push(index);
-            prepared.push(invocation);
+            prepared.push((invocation, context));
         }
     }
-    let completed = run_prepared_batch(prepared, context, workers).map_err(|error| {
-        BatchExecutionError::Callback {
+    let completed =
+        run_prepared_batch(prepared, workers).map_err(|error| BatchExecutionError::Callback {
             index: executed[error.position],
             failure: error.failure,
-        }
-    })?;
+        })?;
     let result = before_commit(&executed).map_err(BatchExecutionError::BeforeCommit)?;
     for invocation in completed {
         invocation.commit();
@@ -59,9 +64,8 @@ pub fn execute_callback_batch<'a, 'graph_storage: 'a, R, E>(
 /// Execute prepared callbacks with bounded parallelism, retaining input order.
 /// No outputs are committed here. On failure, all successful results are dropped
 /// and cancelled after workers join. User state and consumed inputs are not rolled back.
-fn run_prepared_batch<'a>(
-    prepared: Vec<PreparedCallback<'a>>,
-    context: &Context,
+fn run_prepared_batch<'a, 'context>(
+    prepared: Vec<(PreparedCallback<'a>, Context<'context>)>,
     workers: NonZeroUsize,
 ) -> Result<Vec<CompletedCallback<'a>>, BatchError> {
     if prepared.is_empty() {
@@ -72,11 +76,11 @@ fn run_prepared_batch<'a>(
     for (position, job) in prepared.into_iter().enumerate() {
         chunks[position % count].push((position, job));
     }
-    let run_chunk = |jobs: Vec<(usize, PreparedCallback<'a>)>| {
+    let run_chunk = |jobs: Vec<(usize, (PreparedCallback<'a>, Context<'context>))>| {
         jobs.into_iter()
-            .map(|(position, job)| {
+            .map(|(position, (job, context))| {
                 let result =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run(context)));
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run(&context)));
                 (
                     position,
                     match result {

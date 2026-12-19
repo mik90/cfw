@@ -32,7 +32,7 @@ fn appending_callbacks_preserves_existing_ids_and_registers_infrastructure_names
         .unwrap();
     let mut graph = graph
         .append_callbacks([callback_graph::ScheduledCallback {
-            name: "logger".into(),
+            name: std::sync::Arc::new("logger".into()),
             callback: Box::new(infrastructure()),
             schedule: callback_graph::CallbackSchedule::input_triggered(),
         }])
@@ -63,7 +63,7 @@ fn appending_callbacks_preserves_existing_ids_and_registers_infrastructure_names
     let graph = builder.build().unwrap();
     assert!(matches!(
         graph.append_callbacks([callback_graph::ScheduledCallback {
-            name: "logger".into(),
+            name: std::sync::Arc::new("logger".into()),
             callback: Box::new(infrastructure()),
             schedule: callback_graph::CallbackSchedule::input_triggered(),
         }]),
@@ -72,7 +72,7 @@ fn appending_callbacks_preserves_existing_ids_and_registers_infrastructure_names
     assert!(matches!(
         GraphBuilder::new().build().unwrap().append_callbacks([
             callback_graph::ScheduledCallback {
-                name: "logger".into(),
+                name: std::sync::Arc::new("logger".into()),
                 callback: Box::new(infrastructure()),
                 schedule: callback_graph::CallbackSchedule::periodic(std::time::Duration::ZERO),
             }
