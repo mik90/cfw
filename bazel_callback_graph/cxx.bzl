@@ -2,6 +2,8 @@
 
 load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:common.bzl", "no_lint_library")
+load("//bazel:cxx.bzl", "include_kwargs")
 load(
     "//bazel:rust.bzl",
     "RUST_SOURCE_TOOLCHAINS",
@@ -37,25 +39,13 @@ _CXX_PUBLISHER_KINDS = {
     "iox2_notifier": "Iox2NotifyOutput",
 }
 
-def _include_kwargs(include_prefix):
-    if not include_prefix:
-        return {}
-    return {"include_prefix": include_prefix}
-
-def _generated_library_kwargs(kwargs):
-    tags = list(kwargs.get("tags", []))
-    if "no-lint" not in tags:
-        tags.append("no-lint")
-    kwargs["tags"] = tags
-    return kwargs
-
 def _cxx_bridge_library(name, source, header, shim_header, include_prefix, deps, visibility = None, **kwargs):
     cc_library(
         name = "%s/include" % name,
         hdrs = [header, shim_header],
         deps = ["@cxx.rs//:core"],
         visibility = visibility,
-        **_include_kwargs(include_prefix)
+        **include_kwargs(include_prefix)
     )
     cc_library(
         name = name,
@@ -65,7 +55,7 @@ def _cxx_bridge_library(name, source, header, shim_header, include_prefix, deps,
             "//bazel:cxx_runtime",
         ],
         visibility = visibility,
-        **_generated_library_kwargs(kwargs)
+        **no_lint_library(kwargs)
     )
 
 def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "gen/", visibility = None, **kwargs):

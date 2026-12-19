@@ -1,3 +1,9 @@
+# For -clang-diagnostic-builtin-macro-redefined:
+#   Bazel defines __DATE__, __TIMESTAMP__, and __TIME__ to fixed values for
+#   reproducible builds. The clang-tidy aspect reconstructs compile flags without
+#   the corresponding -Wno-builtin-macro-redefined flag, so that diagnostic fires
+#   on every translation unit. Disable only this diagnostic; all other checks are
+#   still enforced.
 Checks: >
   bugprone-*,
   clang-analyzer-*,
