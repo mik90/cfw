@@ -1,6 +1,6 @@
 use callback::callback;
-use callback::{ChannelPlan, Context, Output, RequiredInput, time::FrameworkTime};
-use callback_graph::GraphBuilder;
+use callback::{ChannelPlan, Context, Input, Output, RequiredInput, time::FrameworkTime};
+use callback_graph::{CallbackSchedule, GraphBuilder};
 use exact_replay_executor::{
     DivergencePolicy, ExactReplayConfig, ExactReplayExecutor, ExactReplayStepError, OutputCapture,
     ReplayBindings, ReplayInputPlan, ReplayLog,
@@ -1074,4 +1074,182 @@ fn exact_replay_rejects_live_foreign_sources() {
         matches!(error, ExactReplayStepError::Setup(ref reason) if reason.contains("foreign input")),
         "unexpected error: {error:?}"
     );
+}
+
+struct LoopbackSeed;
+#[callback]
+impl LoopbackSeed {
+    fn run(&self, output: Output<u64>) {
+        output.write(1).send();
+    }
+}
+
+struct LoopbackRecord {
+    observed: Arc<Mutex<Vec<(u64, FrameworkTime, FrameworkTime)>>>,
+}
+#[callback]
+impl LoopbackRecord {
+    fn run(
+        &mut self,
+        #[cfw(trigger = true)] mut input: Input<u64>,
+        output: Output<u64>,
+        context: &Context,
+    ) {
+        let Some(message) = input.pop() else {
+            return;
+        };
+        let value = message.message;
+        let published_at = message.header.published_at;
+        drop(message);
+        self.observed
+            .lock()
+            .unwrap()
+            .push((value, published_at, context.now()));
+        if value < 3 {
+            output.write(value + 1).send();
+        }
+    }
+}
+
+fn recorded_loopback(logged: bool) -> ReplayLog {
+    let bytes = Bytes::default();
+    {
+        let mut plan = ChannelPlan::<u64>::new("loop");
+        let seed = LoopbackSeed::declare(&mut plan).unwrap();
+        let loopback = LoopbackRecordDeclaration::from_keys(
+            plan.subscriber_with_policy(
+                1,
+                callback::SubscriberPolicy {
+                    trigger: true,
+                    keep_across_runs: false,
+                },
+            ),
+            plan.publisher(1),
+        );
+        let capture = logged.then(|| CapturePlan::declare(&mut plan, 8));
+        let storage = plan.allocate().unwrap();
+        let bindings = storage.bind();
+        let mut graph = GraphBuilder::with_channel_names([storage.name()]);
+        graph.add_scheduled_callback(
+            "seed",
+            CallbackSchedule::on_start().with_execution_duration(std::time::Duration::ZERO),
+            || Ok(LoopbackSeed.bind(seed, &bindings)?),
+        );
+        graph.add_scheduled_callback(
+            "loopback",
+            CallbackSchedule::input_triggered()
+                .with_execution_duration(std::time::Duration::from_nanos(5)),
+            || {
+                Ok(LoopbackRecord {
+                    observed: Default::default(),
+                }
+                .bind(loopback, &bindings, &bindings)?)
+            },
+        );
+        let graph = graph.build().unwrap();
+        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(8)).unwrap();
+        let log_storage = log_plan.allocate().unwrap();
+        let (graph, metadata, mut captures) = log_storage.attach(graph).unwrap();
+        if let Some(capture) = capture {
+            captures.push(capture.bind(&bindings).unwrap());
+        }
+        let session = LogSession::new(
+            logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
+            captures,
+        )
+        .with_execution_log(metadata)
+        .unwrap();
+        let mut graph = testing::UnitTestExecutor::new_with_graph(
+            graph,
+            testing::UnitTestExecutorConfig {
+                start_time: at(10),
+                ..Default::default()
+            },
+        );
+        graph.run_until_idle(16).unwrap();
+        session.finish().unwrap();
+    }
+    ReplayLog::from_reader(
+        &logging::log_file_json::JsonLogFileReader::from_reader(bytes.0.lock().unwrap().as_slice())
+            .unwrap(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn loopback_headers_and_payloads_replay_exactly_both_logged_and_reproduced() {
+    for logged in [true, false] {
+        let log = recorded_loopback(logged);
+        let mut plan = ChannelPlan::<u64>::new("loop");
+        let seed = LoopbackSeed::declare(&mut plan).unwrap();
+        let loopback = LoopbackRecordDeclaration::from_keys(
+            plan.subscriber_with_policy(
+                1,
+                callback::SubscriberPolicy {
+                    trigger: true,
+                    keep_across_runs: false,
+                },
+            ),
+            plan.publisher(1),
+        );
+        let hydration = ReplayInputPlan::declare(&mut plan, loopback.input_key()).unwrap();
+        let storage = plan.allocate().unwrap();
+        let bindings = storage.bind();
+        let mut endpoints = ReplayBindings::new();
+        endpoints
+            .add_input("loopback", 0, hydration.bind(&bindings).unwrap())
+            .unwrap();
+        endpoints
+            .add_output(
+                "seed",
+                0,
+                bindings
+                    .configure_publisher(seed.output_key(), |publisher| {
+                        OutputCapture::native(publisher, 8)
+                    })
+                    .unwrap(),
+            )
+            .unwrap();
+        endpoints
+            .add_output(
+                "loopback",
+                0,
+                bindings
+                    .configure_publisher(loopback.output_key(), |publisher| {
+                        OutputCapture::native(publisher, 8)
+                    })
+                    .unwrap(),
+            )
+            .unwrap();
+
+        let observed = Arc::new(Mutex::new(Vec::new()));
+        let observed_for_callback = observed.clone();
+        let mut graph = GraphBuilder::with_channel_names([storage.name()]);
+        graph.add_callback("seed", || Ok(LoopbackSeed.bind(seed, &bindings)?));
+        graph.add_callback("loopback", || {
+            Ok(LoopbackRecord {
+                observed: observed_for_callback.clone(),
+            }
+            .bind(loopback, &bindings, &bindings)?)
+        });
+        let report = ExactReplayExecutor::new(graph.build().unwrap(), log, endpoints)
+            .unwrap()
+            .run()
+            .unwrap();
+        assert!(report.is_exact(), "{report:?}");
+        assert_eq!(report.consumed_executions(), 4);
+        let expected_counts = if logged { (6, 0) } else { (0, 6) };
+        assert_eq!(
+            (report.logged_count(), report.reproduced_count()),
+            expected_counts
+        );
+        assert_eq!(
+            *observed.lock().unwrap(),
+            [
+                (1, at(10), at(10)),
+                (2, at(10), at(15)),
+                (3, at(15), at(20)),
+            ]
+        );
+    }
 }
