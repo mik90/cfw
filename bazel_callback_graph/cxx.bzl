@@ -25,6 +25,7 @@ _CXX_SUBSCRIBER_KINDS = {
     "repeated_required": "RepeatedRequiredInput",
     "repeated_optional": "RepeatedInput",
     "iox2_input": "Iox2OptionalInput",
+    "iox2_required_input": "Iox2RequiredInput",
     "iox2_repeated_input": "Iox2RepeatedInput",
     "iox2_event": "Iox2Event",
 }

@@ -137,12 +137,13 @@ def _subscriber_impl(
         "repeated_required",
         "repeated_optional",
         "iox2_input",
+        "iox2_required_input",
         "iox2_repeated_input",
         "iox2_span",
         "iox2_event",
     ]:
         fail(
-            "subscriber '%s': kind must be required, optional, span, required_span, repeated_required, repeated_optional, iox2_input, iox2_repeated_input, iox2_span, or iox2_event" % name,
+            "subscriber '%s': kind must be required, optional, span, required_span, repeated_required, repeated_optional, iox2_input, iox2_required_input, iox2_repeated_input, iox2_span, or iox2_event" % name,
         )
     if kind == "required_span":
         if min_count <= 0:
@@ -231,6 +232,7 @@ cfw_subscriber = macro(
                 "repeated_required",
                 "repeated_optional",
                 "iox2_input",
+                "iox2_required_input",
                 "iox2_repeated_input",
                 "iox2_span",
                 "iox2_event",

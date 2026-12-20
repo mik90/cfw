@@ -492,6 +492,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
                     .create()
                     .map_err(transport)?,
                 read: RefCell::new(VecDeque::with_capacity(capacity)),
+                prepared_len: std::cell::Cell::new(0),
                 receive_errors: AtomicUsize::new(0),
                 replay: None,
                 sources: subscriber.sources.clone(),

@@ -96,6 +96,7 @@ pub fn callback_endpoints(
             | EndpointKind::RequiredSpan
             | EndpointKind::Input
             | EndpointKind::IoxInput
+            | EndpointKind::IoxRequired
             | EndpointKind::Output
             | EndpointKind::OutputDefault
             | EndpointKind::Uninit
@@ -108,8 +109,8 @@ pub fn callback_endpoints(
                     &endpoint.name,
                     "C++ callbacks support RequiredInput, RequiredSpan, OptionalInput, InputSpan, \
                      RepeatedInput, RepeatedRequiredInput, Iox2OptionalInput, \
-                     Iox2RepeatedInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, \
-                     Iox2NotifyOutput, Output, RepeatedOutput, OutputDefault, \
+                     Iox2RequiredInput, Iox2RepeatedInput, Iox2Output, Iox2RepeatedOutput, \
+                     Iox2Event, Iox2NotifyOutput, Output, RepeatedOutput, OutputDefault, \
                      RepeatedOutputDefault, OutputUninit, and OutputSpan endpoints only",
                 ));
             }
@@ -702,7 +703,7 @@ fn input_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
         };
     }
     match endpoint.kind {
-        EndpointKind::Required => vec![
+        EndpointKind::Required | EndpointKind::IoxRequired => vec![
             quote!(unsafe fn #name(self: &#view) -> &#ty;),
             quote!(fn #header(self: &#view) -> MessageHeader;),
         ],
@@ -1011,6 +1012,7 @@ mod tests {
             factory: make_probe,
             subscribers: {
                 input: Iox2OptionalInput<u64> { channel: "in", capacity: 4 },
+                required: Iox2RequiredInput<u64> { channel: "required", capacity: 4, keep_across_runs: false },
                 events: Iox2Event { channel: "events", capacity: 4 },
                 repeated: Iox2RepeatedInput<u64> { capacity: 4 },
             },
@@ -1029,6 +1031,8 @@ mod tests {
             "fn input_len(self: &ProbeCxxInputs) -> usize;",
             "unsafe fn input_value(self: &ProbeCxxInputs) -> &u64;",
             "fn input_pop(self: &mut ProbeCxxInputs) -> bool;",
+            "unsafe fn required(self: &ProbeCxxInputs) -> &u64;",
+            "fn required_header(self: &ProbeCxxInputs) -> MessageHeader;",
             "fn events_count(self: &ProbeCxxInputs) -> u64;",
             "fn events_len(self: &ProbeCxxInputs) -> usize;",
             "fn events_event_id(self: &ProbeCxxInputs, index: usize) -> u64;",

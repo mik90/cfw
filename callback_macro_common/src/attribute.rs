@@ -294,6 +294,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             "OutputUninit" if reference.is_none() => (EndpointKind::Uninit, false),
             "OutputSpan" if reference.is_none() => (EndpointKind::OutputSpan, false),
             "Iox2OptionalInput" if reference.is_none() => (EndpointKind::IoxInput, false),
+            "Iox2RequiredInput" if reference.is_none() => (EndpointKind::IoxRequired, false),
             "Iox2RepeatedInput" if reference.is_none() => (EndpointKind::IoxInput, true),
             "Iox2SpanInput" if reference.is_none() => (EndpointKind::IoxSpan, false),
             "Iox2Output" if reference.is_none() => (EndpointKind::IoxOutput, false),
@@ -303,7 +304,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             _ => {
                 return Err(syn::Error::new_spanned(
                     &arg.ty,
-                    "expected Input, RequiredInput, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RepeatedRequiredInput, Output, OutputDefault, OutputUninit, OutputSpan, RepeatedOutput, RepeatedOutputDefault, Iox2OptionalInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, Iox2NotifyOutput, or &Context",
+                    "expected Input, RequiredInput, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RepeatedRequiredInput, Output, OutputDefault, OutputUninit, OutputSpan, RepeatedOutput, RepeatedOutputDefault, Iox2OptionalInput, Iox2RequiredInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, Iox2NotifyOutput, or &Context",
                 ));
             }
         };

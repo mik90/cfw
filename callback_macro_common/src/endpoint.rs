@@ -13,6 +13,7 @@ pub enum EndpointKind {
     Uninit,
     OutputSpan,
     IoxInput,
+    IoxRequired,
     IoxSpan,
     IoxOutput,
     IoxEvent,
@@ -100,6 +101,7 @@ pub(crate) fn validate_endpoint_policies(
                 | EndpointKind::Required
                 | EndpointKind::RequiredSpan
                 | EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
         )
     {

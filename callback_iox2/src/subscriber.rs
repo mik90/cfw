@@ -8,7 +8,7 @@ use iceoryx2::{
     service::ipc_threadsafe,
 };
 use std::{
-    cell::{RefCell, RefMut},
+    cell::{Cell, RefCell, RefMut},
     collections::VecDeque,
     fmt::Debug,
     sync::{
@@ -25,6 +25,7 @@ pub struct Iox2Subscriber<T: Debug + ZeroCopySend + Send + Sync + 'static> {
     pub(super) port: DataSubscriber<ipc_threadsafe::Service, WireMessage<T>, ()>,
     pub(super) read: RefCell<VecDeque<Received<T>>>,
     pub(super) replay: Option<ReplayQueue<T>>,
+    pub(super) prepared_len: Cell<usize>,
     pub(super) receive_errors: AtomicUsize,
     pub(super) _runtime: Arc<Iox2Runtime>,
 }
@@ -68,6 +69,7 @@ impl<T> Iox2ReplayInput<T> {
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Subscriber<T> {
     pub fn clear(&self) {
         self.read.borrow_mut().clear();
+        self.prepared_len.set(0);
         if let Some(queue) = &self.replay {
             queue.lock().unwrap().clear();
         }
@@ -78,9 +80,53 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Subscriber<T> {
             self.read.borrow_mut().clear();
         }
     }
+    /// Consume the message exposed by a required input unless the callback
+    /// already consumed it.
+    pub fn finish_required_iteration(&self) {
+        if !self.keep_across_runs {
+            let mut read = self.read.borrow_mut();
+            if read.len() == self.prepared_len.get() {
+                read.pop_front();
+            }
+        }
+    }
     pub fn visit_headers(&self, mut visit: impl FnMut(MessageHeader)) {
         for sample in self.read.borrow().iter() {
             visit(sample.as_message().header);
+        }
+    }
+    /// Visit only the message exposed by a required input.
+    pub fn visit_front_header(&self, mut visit: impl FnMut(MessageHeader)) {
+        if let Some(message) = self.read.borrow().front() {
+            visit(message.as_message().header);
+        }
+    }
+    /// Whether the prepared read buffer contains a message.
+    pub fn is_ready(&self) -> bool {
+        !self.read.borrow().is_empty()
+    }
+    /// Whether a message is buffered or available from the transport without
+    /// consuming it.
+    pub fn is_available(&self) -> bool {
+        if !self.read.borrow().is_empty() {
+            return true;
+        }
+        match &self.replay {
+            Some(queue) => !queue.lock().unwrap().is_empty(),
+            None => self.port.has_samples().unwrap_or(false),
+        }
+    }
+    /// Buffered messages plus a non-consuming hint for incoming transport data.
+    pub fn pending_len(&self) -> usize {
+        let buffered = self.read.borrow().len()
+            + self
+                .replay
+                .as_ref()
+                .map_or(0, |queue| queue.lock().unwrap().len());
+        if self.replay.is_none() && self.port.has_samples().unwrap_or(false) {
+            buffered + 1
+        } else {
+            buffered
         }
     }
     pub fn channel_name(&self) -> &str {
@@ -108,30 +154,29 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Subscriber<T> {
                 }
                 read.push_back(Received::Replay(message));
             }
-            return;
-        }
-        for _ in 0..self.capacity {
-            match self.port.receive() {
-                Ok(Some(sample)) => {
-                    if self
-                        .sources
-                        .as_ref()
-                        .is_some_and(|sources| !sources.contains(&sample.header.publisher_index))
-                    {
-                        continue;
+        } else {
+            for _ in 0..self.capacity {
+                match self.port.receive() {
+                    Ok(Some(sample)) => {
+                        if self.sources.as_ref().is_some_and(|sources| {
+                            !sources.contains(&sample.header.publisher_index)
+                        }) {
+                            continue;
+                        }
+                        if read.len() == self.capacity {
+                            read.pop_front();
+                        }
+                        read.push_back(Received::Transport(sample));
                     }
-                    if read.len() == self.capacity {
-                        read.pop_front();
+                    Ok(None) => break,
+                    Err(_) => {
+                        self.receive_errors.fetch_add(1, Ordering::Relaxed);
+                        break;
                     }
-                    read.push_back(Received::Transport(sample));
-                }
-                Ok(None) => break,
-                Err(_) => {
-                    self.receive_errors.fetch_add(1, Ordering::Relaxed);
-                    break;
                 }
             }
         }
+        self.prepared_len.set(read.len());
     }
 }
 pub struct Iox2OptionalInput<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> {
@@ -168,6 +213,52 @@ impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2OptionalInput<'a, 
         self.read.pop_front();
     }
 }
+/// A required iceoryx2 input endpoint whose prepared queue must be non-empty.
+pub struct Iox2Required<T: Debug + ZeroCopySend + Send + Sync + 'static>(pub Iox2Subscriber<T>);
+
+/// A required iceoryx2 input view constructed only after readiness is checked.
+pub struct Iox2RequiredInput<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> {
+    read: RefMut<'a, VecDeque<Received<T>>>,
+}
+impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2RequiredInput<'a, T> {
+    pub fn new(subscriber: &'a Iox2Subscriber<T>) -> Self {
+        let read = subscriber.read.borrow_mut();
+        assert!(!read.is_empty(), "required iox2 input is empty");
+        Self { read }
+    }
+
+    pub fn value(&self) -> &T {
+        &self
+            .read
+            .front()
+            .expect("required iox2 input is empty")
+            .as_message()
+            .message
+    }
+
+    pub fn header(&self) -> &MessageHeader {
+        &self
+            .read
+            .front()
+            .expect("required iox2 input is empty")
+            .as_message()
+            .header
+    }
+
+    pub fn clear(&mut self) {
+        self.read.pop_front();
+    }
+}
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> core::ops::Deref
+    for Iox2RequiredInput<'_, T>
+{
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        self.value()
+    }
+}
+
 pub struct Iox2SpanInput<'a, T: Debug + ZeroCopySend + Send + Sync + 'static>(
     Iox2OptionalInput<'a, T>,
 );

@@ -3,7 +3,7 @@ use callback::StorageError;
 use callback::time::FrameworkTime;
 use callback_iox2::{
     Iox2ChannelConfig, Iox2ChannelPlan, Iox2LoanError, Iox2Notification, Iox2NotifyOutput,
-    Iox2OptionalInput, Iox2Runtime, Iox2SpanInput,
+    Iox2OptionalInput, Iox2Required, Iox2RequiredInput, Iox2Runtime, Iox2SpanInput,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -41,6 +41,78 @@ fn keep_across_runs_controls_the_iox2_read_buffer() {
             if keep { 2 } else { 0 }
         );
     }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn required_iox2_input_waits_consumes_one_and_tracks_clear() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let publisher_key = plan.publisher(2);
+    let subscriber_key = plan.subscriber_with_keep(4, false);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut publisher = bindings.take_publisher(&publisher_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+    let mut required = Iox2Required(subscriber);
+    assert!(!InputEndpoint::required_available(&required));
+    assert!(!InputEndpoint::required_ready(&required));
+    assert_eq!(InputEndpoint::required_pending_len(&required), Some(0));
+
+    publisher.loan(1).unwrap().send();
+    publisher.loan(2).unwrap().send();
+    publisher.flush(FrameworkTime::from_nanos(3));
+    assert!(InputEndpoint::required_available(&required));
+    assert!(!InputEndpoint::required_ready(&required));
+
+    InputEndpoint::update(&mut required);
+    assert!(InputEndpoint::required_ready(&required));
+    assert_eq!(InputEndpoint::required_pending_len(&required), Some(2));
+    let mut headers = Vec::new();
+    InputEndpoint::visit_headers(&required, |header| headers.push(header));
+    assert_eq!(
+        headers,
+        [callback::message::MessageHeader::new(
+            FrameworkTime::from_nanos(3)
+        )]
+    );
+    {
+        let view = Iox2RequiredInput::new(&required.0);
+        assert_eq!(*view, 1);
+        assert_eq!(view.header().published_at, FrameworkTime::from_nanos(3));
+    }
+    InputEndpoint::finish(&mut required);
+    assert_eq!(Iox2OptionalInput::new(&required.0).len(), 1);
+    InputEndpoint::update(&mut required);
+    {
+        let mut view = Iox2RequiredInput::new(&required.0);
+        assert_eq!(*view, 2);
+        view.clear();
+    }
+    InputEndpoint::finish(&mut required);
+    assert!(Iox2OptionalInput::new(&required.0).is_empty());
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn required_iox2_replay_injection_satisfies_readiness() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let subscriber_key = plan.subscriber_with_keep(2, true);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut replay = bindings.replay_input(&subscriber_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+    let mut required = Iox2Required(subscriber);
+    let header = callback::message::MessageHeader::new(FrameworkTime::from_nanos(9));
+    replay.inject(header, 42).unwrap();
+    assert!(InputEndpoint::required_available(&required));
+    assert!(!InputEndpoint::required_ready(&required));
+    InputEndpoint::update(&mut required);
+    assert!(InputEndpoint::required_ready(&required));
+    let view = Iox2RequiredInput::new(&required.0);
+    assert_eq!(*view, 42);
+    assert_eq!(*view.header(), header);
 }
 
 #[test]

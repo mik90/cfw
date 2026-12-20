@@ -45,6 +45,7 @@ pub fn generate_registration(
                 | EndpointKind::Required
                 | EndpointKind::RequiredSpan
                 | EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxEvent
         ) {
@@ -105,7 +106,7 @@ pub fn generate_registration(
                 }
             } else {
                 match endpoint.kind {
-                    EndpointKind::IoxInput | EndpointKind::IoxSpan => {
+                    EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
                         quote!(::callback_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, #channel, #capacity, #keep))
                     }
                     EndpointKind::IoxOutput => {
@@ -176,6 +177,7 @@ pub fn generate_registration(
                     quote!(__cfw_bindings.bundle::<#message,#sources>(#channel_ref)?)
                 }
                 EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxOutput
                 | EndpointKind::IoxEvent
@@ -184,7 +186,7 @@ pub fn generate_registration(
             }
         } else {
             match endpoint.kind {
-                EndpointKind::IoxInput | EndpointKind::IoxSpan => {
+                EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
                     quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
                 }
                 EndpointKind::IoxOutput => {
@@ -223,9 +225,10 @@ pub fn generate_registration(
         } else {
             let capture_kind = match endpoint.kind {
                 EndpointKind::IoxEvent | EndpointKind::IoxNotifier => None,
-                EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
-                    Some(true)
-                }
+                EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
+                | EndpointKind::IoxSpan
+                | EndpointKind::IoxOutput => Some(true),
                 _ => Some(false),
             };
             if let Some(iox2) = capture_kind {
@@ -288,6 +291,7 @@ pub fn generate_registration(
         matches!(
             endpoint.kind,
             EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxOutput
                 | EndpointKind::IoxEvent

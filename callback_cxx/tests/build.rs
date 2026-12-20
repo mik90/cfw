@@ -16,6 +16,7 @@ fn main() {
     println!("cargo:rerun-if-changed=iox2_probe_test.cpp");
     println!("cargo:rerun-if-changed=iox2_observer_test.cpp");
     println!("cargo:rerun-if-changed=iox2_repeated_probe_test.cpp");
+    println!("cargo:rerun-if-changed=iox2_required_probe_test.cpp");
     println!("cargo:rerun-if-changed=iox2_probe_test.hpp");
 
     let crate_name = std::env::var("CARGO_PKG_NAME").unwrap();
@@ -37,6 +38,7 @@ fn main() {
         "iox2_probe_gen/iox2_probe_cxx_bridge.h",
         "iox2_observer_gen/iox2_observer_cxx_bridge.h",
         "iox2_repeated_probe_gen/iox2_repeated_probe_cxx_bridge.h",
+        "iox2_required_probe_gen/iox2_required_probe_cxx_bridge.h",
     ] {
         let shim = include_root.join(relative);
         std::fs::create_dir_all(shim.parent().unwrap()).unwrap();
@@ -50,6 +52,7 @@ fn main() {
         .file("iox2_probe_test.cpp")
         .file("iox2_observer_test.cpp")
         .file("iox2_repeated_probe_test.cpp")
+        .file("iox2_required_probe_test.cpp")
         .std("c++17")
         .include("../..")
         .compile("callback_cxx_tests");

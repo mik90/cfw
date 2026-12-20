@@ -204,6 +204,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         (true, "RequiredSpan") => (EndpointKind::RequiredSpan, false),
         (true, "RepeatedRequiredInput") => (EndpointKind::Required, true),
         (true, "Iox2OptionalInput") => (EndpointKind::IoxInput, false),
+        (true, "Iox2RequiredInput") => (EndpointKind::IoxRequired, false),
         (true, "Iox2RepeatedInput") => (EndpointKind::IoxInput, true),
         (true, "Iox2SpanInput") => (EndpointKind::IoxSpan, false),
         (true, "Iox2Event") => (EndpointKind::IoxEvent, false),
@@ -219,7 +220,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         _ => {
             return Err(syn::Error::new_spanned(
                 &ty,
-                "expected Input, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RequiredInput, RepeatedRequiredInput, Output, RepeatedOutput, OutputDefault, RepeatedOutputDefault, OutputUninit, OutputSpan, Iox2OptionalInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, or Iox2NotifyOutput",
+                "expected Input, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RequiredInput, RepeatedRequiredInput, Output, RepeatedOutput, OutputDefault, RepeatedOutputDefault, OutputUninit, OutputSpan, Iox2OptionalInput, Iox2RequiredInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, or Iox2NotifyOutput",
             ));
         }
     };
@@ -293,6 +294,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         && matches!(
             kind,
             EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxOutput
                 | EndpointKind::IoxEvent

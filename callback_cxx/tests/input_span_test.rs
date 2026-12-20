@@ -5,9 +5,10 @@ mod input_span {
     use callback_cxx_tests::{
         INPUT_SPAN_IN_CHANNEL, INPUT_SPAN_OUT_CHANNEL, IOX2_EVENT_CHANNEL, IOX2_IN_CHANNEL,
         IOX2_NOTIFY_SEEN_CHANNEL, IOX2_OUT_CHANNEL, IOX2_REPEATED_EVENT, IOX2_REPEATED_IN_A,
-        IOX2_REPEATED_IN_B, IOX2_REPEATED_OUT_A, IOX2_REPEATED_OUT_B, InputSpanProbe, Iox2Observer,
-        Iox2Probe, Iox2RepeatedProbe, REQUIRED_SPAN_IN_CHANNEL, REQUIRED_SPAN_OUT_CHANNEL,
-        RepeatedProbe, RequiredSpanProbe, StopProbe,
+        IOX2_REPEATED_IN_B, IOX2_REPEATED_OUT_A, IOX2_REPEATED_OUT_B, IOX2_REQUIRED_EVENT_CHANNEL,
+        IOX2_REQUIRED_IN_CHANNEL, IOX2_REQUIRED_OUT_CHANNEL, InputSpanProbe, Iox2Observer,
+        Iox2Probe, Iox2RepeatedProbe, Iox2RequiredProbe, REQUIRED_SPAN_IN_CHANNEL,
+        REQUIRED_SPAN_OUT_CHANNEL, RepeatedProbe, RequiredSpanProbe, StopProbe,
     };
     use callback_iox2::{EventId, Iox2Runtime, Iox2TestingBuilderExt};
     use testing::UnitTestExecutorBuilder;
@@ -215,5 +216,41 @@ mod input_span {
         let stop = executor.stop_signal();
         executor.run().unwrap();
         assert!(stop.is_stopped());
+    }
+
+    #[test]
+    fn iox2_required_input_gates_until_data_and_event() {
+        let mut builder =
+            UnitTestExecutorBuilder::new().with_iox2_runtime(Iox2Runtime::new().unwrap());
+        builder.add_callback(
+            "iox2_required_probe",
+            Iox2RequiredProbe::new(),
+            Duration::from_nanos(1),
+        );
+        let mut input = builder.add_iox2_test_publisher::<u64>(IOX2_REQUIRED_IN_CHANNEL);
+        let mut events = builder.add_iox2_test_notifier(IOX2_REQUIRED_EVENT_CHANNEL);
+        let output = builder.add_iox2_test_subscriber::<u64>(IOX2_REQUIRED_OUT_CHANNEL);
+
+        let mut reports = Vec::new();
+        builder.run(|mut executor| {
+            events.notify(EventId::new(1), 2);
+            for _ in 0..4 {
+                executor.step();
+            }
+            assert_eq!(output.consume(&executor, |_, _| panic!("not ready")), 0);
+
+            input.send(7);
+            for _ in 0..4 {
+                executor.step();
+            }
+            output.consume(&executor, |_, message| reports.push(message.message));
+
+            events.notify(EventId::new(2), 1);
+            for _ in 0..4 {
+                executor.step();
+            }
+            assert_eq!(output.consume(&executor, |_, _| panic!("not ready")), 0);
+        });
+        assert_eq!(reports, [72]);
     }
 }

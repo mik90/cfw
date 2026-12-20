@@ -389,6 +389,7 @@ impl Endpoint {
                 | EndpointKind::Required
                 | EndpointKind::RequiredSpan
                 | EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxEvent
         )
@@ -396,7 +397,7 @@ impl Endpoint {
     pub fn key_type(&self) -> TokenStream {
         let payload = &self.payload;
         let key = match self.kind {
-            EndpointKind::IoxInput | EndpointKind::IoxSpan => {
+            EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2SubscriberKey<#payload>)
             }
             EndpointKind::IoxOutput => quote!(::callback_iox2::Iox2PublisherKey<#payload>),
@@ -424,7 +425,10 @@ impl Endpoint {
             };
         }
         match self.kind {
-            EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
+            EndpointKind::IoxInput
+            | EndpointKind::IoxRequired
+            | EndpointKind::IoxSpan
+            | EndpointKind::IoxOutput => {
                 quote!(&mut ::callback_iox2::Iox2ChannelPlan<#payload>)
             }
             // Event endpoints are declared through the graph plan, so the
@@ -446,7 +450,10 @@ impl Endpoint {
             };
         }
         match self.kind {
-            EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxOutput => {
+            EndpointKind::IoxInput
+            | EndpointKind::IoxRequired
+            | EndpointKind::IoxSpan
+            | EndpointKind::IoxOutput => {
                 quote!(&::callback_iox2::Iox2Bindings<#payload>)
             }
             EndpointKind::IoxEvent | EndpointKind::IoxNotifier => {
@@ -467,6 +474,9 @@ impl Endpoint {
             }
             EndpointKind::IoxInput | EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2Subscriber<#payload>)
+            }
+            EndpointKind::IoxRequired => {
+                quote!(::callback_iox2::Iox2Required<#payload>)
             }
             EndpointKind::IoxOutput => quote!(::callback_iox2::Iox2Publisher<#payload>),
             EndpointKind::IoxEvent => {
@@ -542,6 +552,9 @@ impl Endpoint {
             EndpointKind::IoxInput => {
                 quote!(::callback_iox2::Iox2OptionalInput<#lifetime, #payload>)
             }
+            EndpointKind::IoxRequired => {
+                quote!(::callback_iox2::Iox2RequiredInput<#lifetime, #payload>)
+            }
             EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2SpanInput<#lifetime, #payload>)
             }
@@ -592,7 +605,7 @@ impl Endpoint {
                     "event endpoints are declared through GraphPlan"
                 ))
             }
-            EndpointKind::IoxInput | EndpointKind::IoxSpan => {
+            EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
                 quote!(#name.subscriber_with_keep(#capacity, #keep))
             }
             EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
@@ -639,6 +652,8 @@ impl Endpoint {
         let endpoint = quote!(#name.#take(&__cfw_declaration.#name)?);
         if matches!(self.kind, EndpointKind::Required) {
             quote!(#name: ::callback::Required(#endpoint))
+        } else if matches!(self.kind, EndpointKind::IoxRequired) {
+            quote!(#name: ::callback_iox2::Iox2Required(#endpoint))
         } else if matches!(self.kind, EndpointKind::RequiredSpan) {
             let min_count = self
                 .min_count
@@ -702,6 +717,9 @@ impl Endpoint {
             EndpointKind::OutputSpan => quote!(__cfw_outputs.#name.span()),
             EndpointKind::IoxInput => {
                 quote!(::callback_iox2::Iox2OptionalInput::new(&__cfw_inputs.#name))
+            }
+            EndpointKind::IoxRequired => {
+                quote!(::callback_iox2::Iox2RequiredInput::new(&__cfw_inputs.#name.0))
             }
             EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2SpanInput::new(&__cfw_inputs.#name))

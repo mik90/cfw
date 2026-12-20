@@ -23,6 +23,9 @@ pub const IOX2_REPEATED_IN_B: &str = "iox2_rep_in_b";
 pub const IOX2_REPEATED_EVENT: &str = "iox2_rep_events";
 pub const IOX2_REPEATED_OUT_A: &str = "iox2_rep_out_a";
 pub const IOX2_REPEATED_OUT_B: &str = "iox2_rep_out_b";
+pub const IOX2_REQUIRED_IN_CHANNEL: &str = "iox2_required_in";
+pub const IOX2_REQUIRED_EVENT_CHANNEL: &str = "iox2_required_events";
+pub const IOX2_REQUIRED_OUT_CHANNEL: &str = "iox2_required_out";
 
 callback_cxx_macros::define_cxx_callback! {
     bridge: ffi,
@@ -112,5 +115,19 @@ callback_cxx_macros::define_cxx_callback! {
     },
     publishers: {
         results: Iox2RepeatedOutput<u64> { capacity: 2 },
+    },
+}
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: Iox2RequiredProbe,
+    cxx_type: Iox2RequiredProbeCallback,
+    factory: make_iox2_required_probe_callback,
+    subscribers: {
+        required: Iox2RequiredInput<u64> { channel: "iox2_required_in", capacity: 4, keep_across_runs: false },
+        events: Iox2Event { channel: "iox2_required_events", capacity: 4 },
+    },
+    publishers: {
+        output: Iox2Output<u64> { channel: "iox2_required_out" },
     },
 }

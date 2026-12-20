@@ -1,7 +1,7 @@
 //! Integrations between core callback/message types and iceoryx2 endpoints.
 use super::types::OutputDelivery;
 use super::{IOX2_DATA, IOX2_EVENT};
-use super::{Iox2Notifier, Iox2Publisher, Iox2Subscriber};
+use super::{Iox2Notifier, Iox2Publisher, Iox2Required, Iox2Subscriber};
 use callback::{
     Endpoint, InputEndpoint, OutputEndpoint,
     execution_log_schema::{TransportId, TransportKind},
@@ -37,6 +37,45 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Subs
         self.visit_headers(visit);
     }
 }
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Required<T> {
+    type Payload = T;
+
+    fn channel_name(&self) -> &str {
+        self.0.channel_name()
+    }
+
+    fn transport(&self) -> TransportId {
+        IOX2_DATA
+    }
+
+    fn publisher_index(&self) -> Option<u32> {
+        None
+    }
+}
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Required<T> {
+    fn update(&mut self) {
+        Iox2Subscriber::update(&self.0);
+    }
+    fn clear(&mut self) {
+        Iox2Subscriber::clear(&self.0);
+    }
+    fn finish(&mut self) {
+        self.0.finish_required_iteration();
+    }
+    fn required_ready(&self) -> bool {
+        self.0.is_ready()
+    }
+    fn required_available(&self) -> bool {
+        self.0.is_available()
+    }
+    fn required_pending_len(&self) -> Option<usize> {
+        Some(self.0.pending_len())
+    }
+    fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
+        self.0.visit_front_header(visit);
+    }
+}
+
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Publisher<T> {
     type Payload = T;
     fn channel_name(&self) -> &str {

@@ -98,6 +98,8 @@ pub fn define_cxx_bridge(input: TokenStream) -> TokenStream {
 /// - iceoryx2 data endpoints (`Iox2OptionalInput`, `Iox2Output`,
 ///   `Iox2RepeatedInput`, `Iox2RepeatedOutput`): the same methods as their
 ///   native optional/default-initialized counterparts
+/// - required iceoryx2 input (`Iox2RequiredInput`): the same methods as
+///   `RequiredInput`
 /// - iceoryx2 event input (`Iox2Event`): `foo_count(&self) -> u64`,
 ///   `foo_len(&self) -> usize`, `foo_event_id(&self, index: usize) -> u64`,
 ///   and `foo_record_count(&self, index: usize) -> u64`
@@ -229,6 +231,9 @@ fn view_definitions(
             EndpointKind::IoxInput => quote!(
                 #name: *mut ::callback_iox2::Iox2OptionalInput<'static, #payload>
             ),
+            EndpointKind::IoxRequired => quote!(
+                #name: *const ::callback_iox2::Iox2RequiredInput<'static, #payload>
+            ),
             _ => quote!(#name: *mut ::callback::Input<'static, 'static, #payload>),
         }
     });
@@ -256,6 +261,9 @@ fn view_definitions(
             }
             EndpointKind::IoxInput => {
                 quote!(#name: &mut ::callback_iox2::Iox2OptionalInput<'_, #payload>)
+            }
+            EndpointKind::IoxRequired => {
+                quote!(#name: &::callback_iox2::Iox2RequiredInput<'_, #payload>)
             }
             _ => quote!(#name: &mut ::callback::Input<'_, '_, #payload>),
         }
@@ -296,6 +304,10 @@ fn view_definitions(
                 #name: #name as *mut ::callback_iox2::Iox2OptionalInput<'_, #payload>
                     as *mut ::callback_iox2::Iox2OptionalInput<'static, #payload>
             ),
+            EndpointKind::IoxRequired => quote!(
+                #name: #name as *const ::callback_iox2::Iox2RequiredInput<'_, #payload>
+                    as *const ::callback_iox2::Iox2RequiredInput<'static, #payload>
+            ),
             _ => quote!(
                 #name: #name as *mut ::callback::Input<'_, '_, #payload>
                     as *mut ::callback::Input<'static, 'static, #payload>
@@ -310,7 +322,7 @@ fn view_definitions(
         }
         let header = format_ident!("{name}_header");
         match endpoint.kind {
-            EndpointKind::Required => quote! {
+            EndpointKind::Required | EndpointKind::IoxRequired => quote! {
                 /// # Safety
                 /// The returned reference is only valid for the duration of the C++ `run` call.
                 pub unsafe fn #name(&self) -> &#payload {
@@ -1224,6 +1236,12 @@ fn invocation(
                     ));
                     input_args.push(quote!(&#endpoint_name));
                 }
+                EndpointKind::IoxRequired => {
+                    prelude.push(quote!(
+                        let #endpoint_name = ::callback_iox2::Iox2RequiredInput::new(&__cfw_inputs.#endpoint_name.0);
+                    ));
+                    input_args.push(quote!(&#endpoint_name));
+                }
                 EndpointKind::RequiredSpan => {
                     prelude.push(quote!(
                         let mut #endpoint_name = ::callback::RequiredSpan::new(
@@ -1455,6 +1473,7 @@ mod tests {
             factory: make_probe_callback,
             subscribers: {
                 input: Iox2OptionalInput<u64> { channel: "in", capacity: 4, keep_across_runs: false },
+                required: Iox2RequiredInput<u64> { channel: "required", capacity: 4, keep_across_runs: false },
                 events: Iox2Event { channel: "events", capacity: 4 },
                 repeated: Iox2RepeatedInput<u64> { capacity: 4 },
             },
@@ -1471,6 +1490,8 @@ mod tests {
             "pub fn input_has_value",
             "pub fn input_pop",
             "pub fn input_clear",
+            "pub unsafe fn required",
+            "pub fn required_header",
             "pub fn events_count",
             "pub fn events_len",
             "pub fn events_event_id",
@@ -1481,6 +1502,7 @@ mod tests {
             "pub unsafe fn results_value",
             "pub fn results_send",
             "Iox2OptionalInput",
+            "Iox2RequiredInput",
             "Iox2Event",
             "Iox2RepeatedInput",
             "Iox2Output",

@@ -17,6 +17,8 @@ struct Iox2ObserverCxxInputs;
 struct Iox2ObserverCxxOutputs;
 struct Iox2RepeatedProbeCxxInputs;
 struct Iox2RepeatedProbeCxxOutputs;
+struct Iox2RequiredProbeCxxInputs;
+struct Iox2RequiredProbeCxxOutputs;
 
 class Iox2ProbeCallback {
   public:
@@ -38,5 +40,12 @@ class Iox2RepeatedProbeCallback {
 };
 
 std::unique_ptr<Iox2RepeatedProbeCallback> make_iox2_repeated_probe_callback();
+
+class Iox2RequiredProbeCallback {
+  public:
+    void run(Iox2RequiredProbeCxxInputs& inputs, Iox2RequiredProbeCxxOutputs& outputs, const Context& context);
+};
+
+std::unique_ptr<Iox2RequiredProbeCallback> make_iox2_required_probe_callback();
 
 }  // namespace cfw::callback_cxx_tests
