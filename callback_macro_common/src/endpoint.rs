@@ -15,6 +15,7 @@ pub enum EndpointKind {
     IoxInput,
     IoxRequired,
     IoxSpan,
+    IoxRequiredSpan,
     IoxOutput,
     IoxEvent,
     IoxNotifier,
@@ -132,6 +133,12 @@ pub const ENDPOINT_TYPES: &[EndpointTypeSpec] = &[
         input: true,
     },
     EndpointTypeSpec {
+        name: "Iox2RequiredSpanInput",
+        kind: EndpointKind::IoxRequiredSpan,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
         name: "Iox2Output",
         kind: EndpointKind::IoxOutput,
         repeated: false,
@@ -228,7 +235,7 @@ pub struct EndpointSpec {
 pub(crate) fn span_endpoint(segment: &syn::PathSegment) -> bool {
     matches!(
         segment.ident.to_string().as_str(),
-        "InputSpan" | "RequiredSpan" | "OutputSpan" | "Iox2SpanInput"
+        "InputSpan" | "RequiredSpan" | "OutputSpan" | "Iox2SpanInput" | "Iox2RequiredSpanInput"
     )
 }
 
@@ -264,6 +271,7 @@ pub(crate) fn validate_endpoint_policies(
                 | EndpointKind::IoxInput
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan
         )
     {
         return Err(syn::Error::new_spanned(
@@ -271,10 +279,15 @@ pub(crate) fn validate_endpoint_policies(
             "keep_across_runs applies to native or iox2 data inputs only",
         ));
     }
-    if has_min_count && !matches!(kind, EndpointKind::RequiredSpan) {
+    if has_min_count
+        && !matches!(
+            kind,
+            EndpointKind::RequiredSpan | EndpointKind::IoxRequiredSpan
+        )
+    {
         return Err(syn::Error::new_spanned(
             tokens,
-            "min_count applies to RequiredSpan inputs only",
+            "min_count applies to required span inputs only",
         ));
     }
     Ok(())

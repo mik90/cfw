@@ -391,13 +391,17 @@ impl Endpoint {
                 | EndpointKind::IoxInput
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxEvent
         )
     }
     pub fn key_type(&self) -> TokenStream {
         let payload = &self.payload;
         let key = match self.kind {
-            EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
+            EndpointKind::IoxInput
+            | EndpointKind::IoxRequired
+            | EndpointKind::IoxSpan
+            | EndpointKind::IoxRequiredSpan => {
                 quote!(::callback_iox2::Iox2SubscriberKey<#payload>)
             }
             EndpointKind::IoxOutput => quote!(::callback_iox2::Iox2PublisherKey<#payload>),
@@ -428,6 +432,7 @@ impl Endpoint {
             EndpointKind::IoxInput
             | EndpointKind::IoxRequired
             | EndpointKind::IoxSpan
+            | EndpointKind::IoxRequiredSpan
             | EndpointKind::IoxOutput => {
                 quote!(&mut ::callback_iox2::Iox2ChannelPlan<#payload>)
             }
@@ -453,6 +458,7 @@ impl Endpoint {
             EndpointKind::IoxInput
             | EndpointKind::IoxRequired
             | EndpointKind::IoxSpan
+            | EndpointKind::IoxRequiredSpan
             | EndpointKind::IoxOutput => {
                 quote!(&::callback_iox2::Iox2Bindings<#payload>)
             }
@@ -477,6 +483,9 @@ impl Endpoint {
             }
             EndpointKind::IoxRequired => {
                 quote!(::callback_iox2::Iox2Required<#payload>)
+            }
+            EndpointKind::IoxRequiredSpan => {
+                quote!(::callback_iox2::Iox2RequiredSpan<#payload>)
             }
             EndpointKind::IoxOutput => quote!(::callback_iox2::Iox2Publisher<#payload>),
             EndpointKind::IoxEvent => {
@@ -558,6 +567,9 @@ impl Endpoint {
             EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2SpanInput<#lifetime, #payload>)
             }
+            EndpointKind::IoxRequiredSpan => {
+                quote!(::callback_iox2::Iox2RequiredSpanInput<#lifetime, #payload>)
+            }
             EndpointKind::IoxOutput => {
                 quote!(::callback_iox2::Iox2Output<#lifetime, #payload>)
             }
@@ -605,7 +617,10 @@ impl Endpoint {
                     "event endpoints are declared through GraphPlan"
                 ))
             }
-            EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
+            EndpointKind::IoxInput
+            | EndpointKind::IoxRequired
+            | EndpointKind::IoxSpan
+            | EndpointKind::IoxRequiredSpan => {
                 quote!(#name.subscriber_with_keep(#capacity, #keep))
             }
             EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
@@ -660,6 +675,12 @@ impl Endpoint {
                 .as_ref()
                 .expect("RequiredSpan requires min_count");
             quote!(#name: ::callback::RequiredSpanEndpoint::new(#endpoint, #min_count))
+        } else if matches!(self.kind, EndpointKind::IoxRequiredSpan) {
+            let min_count = self
+                .min_count
+                .as_ref()
+                .expect("Iox2RequiredSpanInput requires min_count");
+            quote!(#name: ::callback_iox2::Iox2RequiredSpan::new(#endpoint, #min_count))
         } else {
             quote!(#name: #endpoint)
         }
@@ -723,6 +744,12 @@ impl Endpoint {
             }
             EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2SpanInput::new(&__cfw_inputs.#name))
+            }
+            EndpointKind::IoxRequiredSpan => {
+                quote!(::callback_iox2::Iox2RequiredSpanInput::new(
+                    __cfw_inputs.#name.subscriber(),
+                    __cfw_inputs.#name.min_count(),
+                ))
             }
             EndpointKind::IoxEvent => quote!(::callback_iox2::Iox2Event::new(&__cfw_inputs.#name)),
             EndpointKind::IoxOutput => {

@@ -24,6 +24,7 @@ _SUBSCRIBER_KINDS = [
     "iox2_required_input",
     "iox2_repeated_input",
     "iox2_span",
+    "iox2_required_span",
     "iox2_event",
 ]
 
@@ -37,6 +38,11 @@ _FORWARDABLE_SUBSCRIBER_KINDS = [
     "required",
     "optional",
     "required_span",
+]
+
+_REQUIRED_SPAN_SUBSCRIBER_KINDS = [
+    "required_span",
+    "iox2_required_span",
 ]
 
 CfwSubscriberInfo = provider(
@@ -155,11 +161,13 @@ def _subscriber_impl(
         fail(
             "subscriber '%s': kind must be one of: %s" % (name, ", ".join(_SUBSCRIBER_KINDS)),
         )
-    if kind == "required_span":
+    if kind in _REQUIRED_SPAN_SUBSCRIBER_KINDS:
         if min_count <= 0:
-            fail("subscriber '%s': required_span requires a positive min_count" % name)
+            fail(
+                "subscriber '%s': required span kinds require a positive min_count" % name,
+            )
     elif min_count != 0:
-        fail("subscriber '%s': min_count applies to required_span only" % name)
+        fail("subscriber '%s': min_count applies to required span kinds only" % name)
     repeated = kind in _REPEATED_SUBSCRIBER_KINDS
     if repeated:
         if channel != None:
@@ -178,7 +186,7 @@ def _subscriber_impl(
             "subscriber '%s': forwardable applies to required, optional, or required_span inputs only" % name,
         )
     capacity = endpoint_default_capacity(name, kind, queue_capacity)
-    if kind == "required_span" and min_count > capacity:
+    if kind in _REQUIRED_SPAN_SUBSCRIBER_KINDS and min_count > capacity:
         fail(
             "subscriber '%s': min_count (%d) cannot exceed queue_capacity (%d)" % (
                 name,

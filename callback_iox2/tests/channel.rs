@@ -3,7 +3,8 @@ use callback::StorageError;
 use callback::time::FrameworkTime;
 use callback_iox2::{
     Iox2ChannelConfig, Iox2ChannelPlan, Iox2LoanError, Iox2Notification, Iox2NotifyOutput,
-    Iox2OptionalInput, Iox2Required, Iox2RequiredInput, Iox2Runtime, Iox2SpanInput,
+    Iox2OptionalInput, Iox2Required, Iox2RequiredInput, Iox2RequiredSpan, Iox2RequiredSpanInput,
+    Iox2Runtime, Iox2SpanInput,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -41,6 +42,152 @@ fn keep_across_runs_controls_the_iox2_read_buffer() {
             if keep { 2 } else { 0 }
         );
     }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn iox2_span_input_exposes_front_value_and_pops() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let publisher_key = plan.publisher(2);
+    let subscriber_key = plan.subscriber_with_keep(4, false);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut publisher = bindings.take_publisher(&publisher_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+    publisher.loan(10).unwrap().send();
+    publisher.loan(20).unwrap().send();
+    publisher.flush(FrameworkTime::from_nanos(5));
+    subscriber.update();
+    let mut view = Iox2SpanInput::new(&subscriber);
+    assert_eq!(view.len(), 2);
+    assert_eq!(view.value(), Some(&10));
+    assert_eq!(
+        view.header().unwrap().published_at,
+        FrameworkTime::from_nanos(5)
+    );
+    assert_eq!(
+        view.inputs()
+            .map(|message| message.message)
+            .collect::<Vec<_>>(),
+        [10, 20]
+    );
+    assert!(view.pop());
+    assert_eq!(view.value(), Some(&20));
+    view.clear();
+    assert!(view.is_empty());
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn required_iox2_span_waits_for_min_count_and_clears_batch() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let publisher_key = plan.publisher(2);
+    let subscriber_key = plan.subscriber_with_keep(4, false);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut publisher = bindings.take_publisher(&publisher_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+    let mut required = Iox2RequiredSpan::new(subscriber, 2);
+    assert!(!InputEndpoint::required_available(&required));
+    assert!(!InputEndpoint::required_ready(&required));
+
+    publisher.loan(1).unwrap().send();
+    publisher.flush(FrameworkTime::from_nanos(1));
+    assert!(!InputEndpoint::required_available(&required));
+    assert!(!InputEndpoint::required_ready(&required));
+
+    publisher.loan(2).unwrap().send();
+    publisher.flush(FrameworkTime::from_nanos(2));
+    assert!(InputEndpoint::required_available(&required));
+    assert!(InputEndpoint::required_ready(&required));
+    assert_eq!(InputEndpoint::required_pending_len(&required), Some(2));
+
+    let mut headers = Vec::new();
+    InputEndpoint::visit_headers(&required, |header| headers.push(header));
+    assert_eq!(
+        headers,
+        [
+            callback::message::MessageHeader::new(FrameworkTime::from_nanos(1)),
+            callback::message::MessageHeader::new(FrameworkTime::from_nanos(2)),
+        ]
+    );
+    {
+        let view = Iox2RequiredSpanInput::new(required.subscriber(), required.min_count());
+        assert_eq!(view.min_count(), 2);
+        assert_eq!(view.len(), 2);
+        assert_eq!(view.value(), Some(&1));
+        assert_eq!(
+            view.header().unwrap().published_at,
+            FrameworkTime::from_nanos(1)
+        );
+        assert_eq!(
+            view.inputs()
+                .map(|message| message.message)
+                .collect::<Vec<_>>(),
+            [1, 2]
+        );
+    }
+    InputEndpoint::finish(&mut required);
+    assert!(!InputEndpoint::required_ready(&required));
+    assert!(!InputEndpoint::required_available(&required));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn required_iox2_span_retains_batch_when_keep_across_runs() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let publisher_key = plan.publisher(1);
+    let subscriber_key = plan.subscriber_with_keep(2, true);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut publisher = bindings.take_publisher(&publisher_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+    let mut required = Iox2RequiredSpan::new(subscriber, 1);
+    publisher.loan(7).unwrap().send();
+    publisher.flush(FrameworkTime::from_nanos(4));
+    assert!(InputEndpoint::required_available(&required));
+    assert!(InputEndpoint::required_ready(&required));
+    InputEndpoint::finish(&mut required);
+    assert!(InputEndpoint::required_ready(&required));
+    assert_eq!(required.subscriber().reader_len(), 1);
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn required_iox2_span_replay_injection_reaches_min_count() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let subscriber_key = plan.subscriber_with_keep(4, true);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut replay = bindings.replay_input(&subscriber_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+    let required = Iox2RequiredSpan::new(subscriber, 2);
+    replay
+        .inject(
+            callback::message::MessageHeader::new(FrameworkTime::from_nanos(6)),
+            41,
+        )
+        .unwrap();
+    replay
+        .inject(
+            callback::message::MessageHeader::new(FrameworkTime::from_nanos(7)),
+            42,
+        )
+        .unwrap();
+    assert!(!InputEndpoint::required_ready(&required));
+    assert!(InputEndpoint::required_available(&required));
+    assert!(InputEndpoint::required_ready(&required));
+    let view = Iox2RequiredSpanInput::new(required.subscriber(), required.min_count());
+    assert_eq!(
+        view.inputs()
+            .map(|message| message.message)
+            .collect::<Vec<_>>(),
+        [41, 42]
+    );
 }
 
 #[test]

@@ -132,6 +132,12 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Subscriber<T> {
     pub fn channel_name(&self) -> &str {
         &self.channel
     }
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
+    pub fn reader_len(&self) -> usize {
+        self.read.borrow().len()
+    }
     pub fn receive_errors(&self) -> usize {
         self.receive_errors.load(Ordering::Relaxed)
     }
@@ -266,6 +272,18 @@ impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2SpanInput<'a, T> {
     pub fn new(subscriber: &'a Iox2Subscriber<T>) -> Self {
         Self(Iox2OptionalInput::new(subscriber))
     }
+    pub fn value(&self) -> Option<&T> {
+        self.0
+            .read
+            .front()
+            .map(|message| &message.as_message().message)
+    }
+    pub fn header(&self) -> Option<&MessageHeader> {
+        self.0
+            .read
+            .front()
+            .map(|message| &message.as_message().header)
+    }
     pub fn inputs(&self) -> impl Iterator<Item = &Message<T>> {
         self.0.inputs()
     }
@@ -274,6 +292,79 @@ impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2SpanInput<'a, T> {
     }
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
+    }
+    pub fn pop(&mut self) -> bool {
+        self.0.pop()
+    }
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
+
+/// A required iceoryx2 span endpoint whose prepared queue must have at least
+/// `min_count` messages.
+pub struct Iox2RequiredSpan<T: Debug + ZeroCopySend + Send + Sync + 'static> {
+    subscriber: Iox2Subscriber<T>,
+    min_count: usize,
+}
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2RequiredSpan<T> {
+    pub fn new(subscriber: Iox2Subscriber<T>, min_count: usize) -> Self {
+        assert!(min_count > 0, "required span min_count must be positive");
+        assert!(
+            min_count <= subscriber.capacity(),
+            "required span min_count exceeds subscriber capacity"
+        );
+        Self {
+            subscriber,
+            min_count,
+        }
+    }
+    pub fn subscriber(&self) -> &Iox2Subscriber<T> {
+        &self.subscriber
+    }
+    pub fn min_count(&self) -> usize {
+        self.min_count
+    }
+}
+
+/// A required iceoryx2 span view constructed only after `min_count` messages
+/// are prepared.
+pub struct Iox2RequiredSpanInput<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> {
+    span: Iox2SpanInput<'a, T>,
+    min_count: usize,
+}
+impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2RequiredSpanInput<'a, T> {
+    pub fn new(subscriber: &'a Iox2Subscriber<T>, min_count: usize) -> Self {
+        let span = Iox2SpanInput::new(subscriber);
+        assert!(
+            span.len() >= min_count,
+            "required span has fewer than min_count prepared messages"
+        );
+        Self { span, min_count }
+    }
+    pub fn min_count(&self) -> usize {
+        self.min_count
+    }
+    pub fn value(&self) -> Option<&T> {
+        self.span.value()
+    }
+    pub fn header(&self) -> Option<&MessageHeader> {
+        self.span.header()
+    }
+    pub fn inputs(&self) -> impl Iterator<Item = &Message<T>> {
+        self.span.inputs()
+    }
+    pub fn len(&self) -> usize {
+        self.span.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.span.is_empty()
+    }
+    pub fn pop(&mut self) -> bool {
+        self.span.pop()
+    }
+    pub fn clear(&mut self) {
+        self.span.clear();
     }
 }
 

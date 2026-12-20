@@ -40,6 +40,7 @@ rust_library(
         ("logging_scheduled_ipc", "tests/logging_scheduled_ipc.rs"),
         ("log_simulation_ipc", "tests/log_simulation_ipc.rs"),
         ("required_input", "tests/required_input.rs"),
+        ("required_span", "tests/required_span.rs"),
         ("simulation", "tests/simulation.rs"),
         ("testing_builder", "tests/testing_builder.rs"),
         ("testing_executor", "tests/testing_executor.rs"),

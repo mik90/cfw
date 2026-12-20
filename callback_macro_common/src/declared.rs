@@ -218,10 +218,14 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         min_count.is_some(),
         &ty,
     )?;
-    if matches!(kind, EndpointKind::RequiredSpan) && min_count.is_none() {
+    if matches!(
+        kind,
+        EndpointKind::RequiredSpan | EndpointKind::IoxRequiredSpan
+    ) && min_count.is_none()
+    {
         return Err(syn::Error::new_spanned(
             &ty,
-            "RequiredSpan requires an explicit min_count",
+            "required span inputs require an explicit min_count",
         ));
     }
     if let Some(min_count) = &min_count {
@@ -277,6 +281,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
             EndpointKind::IoxInput
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxOutput
                 | EndpointKind::IoxEvent
                 | EndpointKind::IoxNotifier

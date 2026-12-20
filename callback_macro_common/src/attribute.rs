@@ -371,10 +371,14 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             min_count.is_some(),
             &arg.ty,
         )?;
-        if matches!(kind, EndpointKind::RequiredSpan) && min_count.is_none() {
+        if matches!(
+            kind,
+            EndpointKind::RequiredSpan | EndpointKind::IoxRequiredSpan
+        ) && min_count.is_none()
+        {
             return Err(syn::Error::new_spanned(
                 &arg.ty,
-                "RequiredSpan requires an explicit #[cfw(min_count = ...)]",
+                "required span inputs require an explicit #[cfw(min_count = ...)]",
             ));
         }
         if let Some(min_count) = &min_count {
@@ -499,6 +503,11 @@ mod tests {
             "impl Callback { fn run(&mut self, input: InputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, output: OutputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Iox2SpanInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, input: Iox2RequiredSpanInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4)] input: Iox2RequiredSpanInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 0)] input: Iox2RequiredSpanInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 5)] input: Iox2RequiredSpanInput<u64>) {} }",
+            "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 2, trigger = true)] input: Iox2RequiredSpanInput<u64>) {} }",
             "impl Callback { fn run(&mut self, #[cfw(capacity = 4)] input: RequiredSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 0)] input: RequiredSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, #[cfw(capacity = 4, min_count = 5)] input: RequiredSpan<u64>) {} }",

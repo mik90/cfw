@@ -75,6 +75,7 @@ C++ callbacks support single and repeated iceoryx2 data endpoints alongside
 event inputs and notification outputs:
 
 - `Iox2OptionalInput<T>` / `Iox2RequiredInput<T>` / `Iox2Output<T>` for single data channels. `Iox2RequiredInput<T>` gates execution like `RequiredInput<T>`; pair it with an `Iox2Event`, timer, or other trigger.
+- `Iox2SpanInput<T>` / `Iox2RequiredSpanInput<T>` for prepared iox2 spans. Required spans take `capacity` and `min_count` and gate execution like `RequiredSpan<T>`.
 - `Iox2Event` for event inputs:
   - `foo_count()` returns the summed notification count.
   - `foo_len()`, `foo_event_id(index)`, and `foo_record_count(index)` expose

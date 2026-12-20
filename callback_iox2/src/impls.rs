@@ -1,7 +1,7 @@
 //! Integrations between core callback/message types and iceoryx2 endpoints.
 use super::types::OutputDelivery;
 use super::{IOX2_DATA, IOX2_EVENT};
-use super::{Iox2Notifier, Iox2Publisher, Iox2Required, Iox2Subscriber};
+use super::{Iox2Notifier, Iox2Publisher, Iox2Required, Iox2RequiredSpan, Iox2Subscriber};
 use callback::{
     Endpoint, InputEndpoint, OutputEndpoint,
     execution_log_schema::{TransportId, TransportKind},
@@ -73,6 +73,47 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
     }
     fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
         self.0.visit_front_header(visit);
+    }
+}
+
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2RequiredSpan<T> {
+    type Payload = T;
+
+    fn channel_name(&self) -> &str {
+        self.subscriber().channel_name()
+    }
+
+    fn transport(&self) -> TransportId {
+        IOX2_DATA
+    }
+
+    fn publisher_index(&self) -> Option<u32> {
+        None
+    }
+}
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2RequiredSpan<T> {
+    fn update(&mut self) {
+        self.subscriber().update();
+    }
+    fn clear(&mut self) {
+        self.subscriber().clear();
+    }
+    fn finish(&mut self) {
+        self.subscriber().finish_iteration();
+    }
+    fn required_ready(&self) -> bool {
+        self.subscriber().reader_len() >= self.min_count()
+    }
+    fn required_available(&self) -> bool {
+        self.subscriber().update();
+        self.subscriber().reader_len() >= self.min_count()
+    }
+    fn required_pending_len(&self) -> Option<usize> {
+        self.subscriber().update();
+        Some(self.subscriber().reader_len())
+    }
+    fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
+        self.subscriber().visit_headers(visit);
     }
 }
 

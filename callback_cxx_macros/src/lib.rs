@@ -100,6 +100,9 @@ pub fn define_cxx_bridge(input: TokenStream) -> TokenStream {
 ///   native optional/default-initialized counterparts
 /// - required iceoryx2 input (`Iox2RequiredInput`): the same methods as
 ///   `RequiredInput`
+/// - iceoryx2 spans (`Iox2SpanInput` / `Iox2RequiredSpanInput`, requiring
+///   `capacity` and, for required spans, `min_count`): the same methods as
+///   their native span counterparts
 /// - iceoryx2 event input (`Iox2Event`): `foo_count(&self) -> u64`,
 ///   `foo_len(&self) -> usize`, `foo_event_id(&self, index: usize) -> u64`,
 ///   and `foo_record_count(&self, index: usize) -> u64`
@@ -234,6 +237,12 @@ fn view_definitions(
             EndpointKind::IoxRequired => quote!(
                 #name: *const ::callback_iox2::Iox2RequiredInput<'static, #payload>
             ),
+            EndpointKind::IoxSpan => quote!(
+                #name: *mut ::callback_iox2::Iox2SpanInput<'static, #payload>
+            ),
+            EndpointKind::IoxRequiredSpan => quote!(
+                #name: *mut ::callback_iox2::Iox2RequiredSpanInput<'static, #payload>
+            ),
             _ => quote!(#name: *mut ::callback::Input<'static, 'static, #payload>),
         }
     });
@@ -264,6 +273,12 @@ fn view_definitions(
             }
             EndpointKind::IoxRequired => {
                 quote!(#name: &::callback_iox2::Iox2RequiredInput<'_, #payload>)
+            }
+            EndpointKind::IoxSpan => {
+                quote!(#name: &mut ::callback_iox2::Iox2SpanInput<'_, #payload>)
+            }
+            EndpointKind::IoxRequiredSpan => {
+                quote!(#name: &mut ::callback_iox2::Iox2RequiredSpanInput<'_, #payload>)
             }
             _ => quote!(#name: &mut ::callback::Input<'_, '_, #payload>),
         }
@@ -307,6 +322,14 @@ fn view_definitions(
             EndpointKind::IoxRequired => quote!(
                 #name: #name as *const ::callback_iox2::Iox2RequiredInput<'_, #payload>
                     as *const ::callback_iox2::Iox2RequiredInput<'static, #payload>
+            ),
+            EndpointKind::IoxSpan => quote!(
+                #name: #name as *mut ::callback_iox2::Iox2SpanInput<'_, #payload>
+                    as *mut ::callback_iox2::Iox2SpanInput<'static, #payload>
+            ),
+            EndpointKind::IoxRequiredSpan => quote!(
+                #name: #name as *mut ::callback_iox2::Iox2RequiredSpanInput<'_, #payload>
+                    as *mut ::callback_iox2::Iox2RequiredSpanInput<'static, #payload>
             ),
             _ => quote!(
                 #name: #name as *mut ::callback::Input<'_, '_, #payload>
@@ -855,7 +878,10 @@ fn optional_input_methods(endpoint: &Endpoint) -> TokenStream2 {
     let pop = format_ident!("{name}_pop");
     let clear = format_ident!("{name}_clear");
     let header = format_ident!("{name}_header");
-    let iox = matches!(endpoint.kind, EndpointKind::IoxInput);
+    let iox = matches!(
+        endpoint.kind,
+        EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxRequiredSpan
+    );
     let pop_check = if iox {
         quote!(unsafe { &mut *self.#name }.pop())
     } else {
@@ -1016,7 +1042,10 @@ fn repeated_input_methods(endpoint: &Endpoint) -> TokenStream2 {
             let at = format_ident!("{name}_at");
             let pop = format_ident!("{name}_pop");
             let clear = format_ident!("{name}_clear");
-            let iox = matches!(endpoint.kind, EndpointKind::IoxInput);
+            let iox = matches!(
+                endpoint.kind,
+                EndpointKind::IoxInput | EndpointKind::IoxSpan | EndpointKind::IoxRequiredSpan
+            );
             let pop_check = if iox {
                 quote!(input.pop())
             } else {
@@ -1257,6 +1286,21 @@ fn invocation(
                     ));
                     input_args.push(quote!(&mut #endpoint_name));
                 }
+                EndpointKind::IoxSpan => {
+                    prelude.push(quote!(
+                        let mut #endpoint_name = ::callback_iox2::Iox2SpanInput::new(&__cfw_inputs.#endpoint_name);
+                    ));
+                    input_args.push(quote!(&mut #endpoint_name));
+                }
+                EndpointKind::IoxRequiredSpan => {
+                    prelude.push(quote!(
+                        let mut #endpoint_name = ::callback_iox2::Iox2RequiredSpanInput::new(
+                            __cfw_inputs.#endpoint_name.subscriber(),
+                            __cfw_inputs.#endpoint_name.min_count(),
+                        );
+                    ));
+                    input_args.push(quote!(&mut #endpoint_name));
+                }
                 EndpointKind::IoxEvent => {
                     input_args.push(quote!(&__cfw_inputs.#endpoint_name));
                 }
@@ -1474,6 +1518,8 @@ mod tests {
             subscribers: {
                 input: Iox2OptionalInput<u64> { channel: "in", capacity: 4, keep_across_runs: false },
                 required: Iox2RequiredInput<u64> { channel: "required", capacity: 4, keep_across_runs: false },
+                span: Iox2SpanInput<u64> { channel: "span", capacity: 4, keep_across_runs: false },
+                required_span: Iox2RequiredSpanInput<u64> { channel: "required_span", capacity: 4, min_count: 2, keep_across_runs: false },
                 events: Iox2Event { channel: "events", capacity: 4 },
                 repeated: Iox2RepeatedInput<u64> { capacity: 4 },
             },
@@ -1492,6 +1538,15 @@ mod tests {
             "pub fn input_clear",
             "pub unsafe fn required",
             "pub fn required_header",
+            "pub fn span_has_value",
+            "pub unsafe fn span_value",
+            "pub fn span_pop",
+            "pub fn span_header",
+            "pub fn required_span_has_value",
+            "pub fn required_span_len",
+            "pub unsafe fn required_span_value",
+            "pub fn required_span_pop",
+            "pub fn required_span_header",
             "pub fn events_count",
             "pub fn events_len",
             "pub fn events_event_id",
@@ -1503,6 +1558,8 @@ mod tests {
             "pub fn results_send",
             "Iox2OptionalInput",
             "Iox2RequiredInput",
+            "Iox2SpanInput",
+            "Iox2RequiredSpanInput",
             "Iox2Event",
             "Iox2RepeatedInput",
             "Iox2Output",
@@ -1545,7 +1602,7 @@ mod tests {
             "#,
             r#"
             bridge: ffi, name: Probe, cxx_type: T, factory: make,
-            subscribers: { value: Iox2SpanInput<u64> { channel: "in", capacity: 4 } },
+            subscribers: { value: RequiredInput<u64, Forwardable> { channel: "in" } },
             publishers: {},
             "#,
             r#"

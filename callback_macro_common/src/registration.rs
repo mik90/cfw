@@ -47,6 +47,7 @@ pub fn generate_registration(
                 | EndpointKind::IoxInput
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxEvent
         ) {
             quote!(Input)
@@ -106,7 +107,10 @@ pub fn generate_registration(
                 }
             } else {
                 match endpoint.kind {
-                    EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
+                    EndpointKind::IoxInput
+                    | EndpointKind::IoxRequired
+                    | EndpointKind::IoxSpan
+                    | EndpointKind::IoxRequiredSpan => {
                         quote!(::callback_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, #channel, #capacity, #keep))
                     }
                     EndpointKind::IoxOutput => {
@@ -179,6 +183,7 @@ pub fn generate_registration(
                 EndpointKind::IoxInput
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxOutput
                 | EndpointKind::IoxEvent
                 | EndpointKind::IoxNotifier => return quote!(),
@@ -186,7 +191,10 @@ pub fn generate_registration(
             }
         } else {
             match endpoint.kind {
-                EndpointKind::IoxInput | EndpointKind::IoxRequired | EndpointKind::IoxSpan => {
+                EndpointKind::IoxInput
+                | EndpointKind::IoxRequired
+                | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan => {
                     quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
                 }
                 EndpointKind::IoxOutput => {
@@ -228,6 +236,7 @@ pub fn generate_registration(
                 EndpointKind::IoxInput
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxOutput => Some(true),
                 _ => Some(false),
             };
@@ -293,6 +302,7 @@ pub fn generate_registration(
             EndpointKind::IoxInput
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
+                | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxOutput
                 | EndpointKind::IoxEvent
                 | EndpointKind::IoxNotifier

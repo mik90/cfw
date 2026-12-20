@@ -92,43 +92,6 @@ pub fn callback_endpoints(
     }
     validate_endpoints(&endpoints)?;
     for endpoint in &endpoints {
-        match endpoint.kind {
-            EndpointKind::Required
-            | EndpointKind::RequiredSpan
-            | EndpointKind::Input
-            | EndpointKind::IoxInput
-            | EndpointKind::IoxRequired
-            | EndpointKind::Output
-            | EndpointKind::OutputDefault
-            | EndpointKind::Uninit
-            | EndpointKind::OutputSpan
-            | EndpointKind::IoxOutput
-            | EndpointKind::IoxEvent
-            | EndpointKind::IoxNotifier => {}
-            _ => {
-                return Err(syn::Error::new_spanned(
-                    &endpoint.name,
-                    format!(
-                        "C++ callbacks support {} endpoints only",
-                        endpoint_type_names(|spec| matches!(
-                            spec.kind,
-                            EndpointKind::Required
-                                | EndpointKind::RequiredSpan
-                                | EndpointKind::Input
-                                | EndpointKind::IoxInput
-                                | EndpointKind::IoxRequired
-                                | EndpointKind::Output
-                                | EndpointKind::OutputDefault
-                                | EndpointKind::Uninit
-                                | EndpointKind::OutputSpan
-                                | EndpointKind::IoxOutput
-                                | EndpointKind::IoxEvent
-                                | EndpointKind::IoxNotifier
-                        ))
-                    ),
-                ));
-            }
-        }
         if endpoint.repeated
             && !matches!(
                 endpoint.kind,
@@ -731,7 +694,11 @@ fn input_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
             quote!(unsafe fn #name(self: &#view) -> &#ty;),
             quote!(fn #header(self: &#view) -> MessageHeader;),
         ],
-        EndpointKind::Input | EndpointKind::RequiredSpan | EndpointKind::IoxInput => {
+        EndpointKind::Input
+        | EndpointKind::RequiredSpan
+        | EndpointKind::IoxInput
+        | EndpointKind::IoxSpan
+        | EndpointKind::IoxRequiredSpan => {
             let has_value = format_ident!("{name}_has_value");
             let len = format_ident!("{name}_len");
             let value = format_ident!("{name}_value");
@@ -1037,6 +1004,8 @@ mod tests {
             subscribers: {
                 input: Iox2OptionalInput<u64> { channel: "in", capacity: 4 },
                 required: Iox2RequiredInput<u64> { channel: "required", capacity: 4, keep_across_runs: false },
+                span: Iox2SpanInput<u64> { channel: "span", capacity: 4, keep_across_runs: false },
+                required_span: Iox2RequiredSpanInput<u64> { channel: "required_span", capacity: 4, min_count: 2, keep_across_runs: false },
                 events: Iox2Event { channel: "events", capacity: 4 },
                 repeated: Iox2RepeatedInput<u64> { capacity: 4 },
             },
@@ -1057,6 +1026,15 @@ mod tests {
             "fn input_pop(self: &mut ProbeCxxInputs) -> bool;",
             "unsafe fn required(self: &ProbeCxxInputs) -> &u64;",
             "fn required_header(self: &ProbeCxxInputs) -> MessageHeader;",
+            "fn span_has_value(self: &ProbeCxxInputs) -> bool;",
+            "unsafe fn span_value(self: &ProbeCxxInputs) -> &u64;",
+            "fn span_pop(self: &mut ProbeCxxInputs) -> bool;",
+            "fn span_header(self: &ProbeCxxInputs) -> MessageHeader;",
+            "fn required_span_has_value(self: &ProbeCxxInputs) -> bool;",
+            "fn required_span_len(self: &ProbeCxxInputs) -> usize;",
+            "unsafe fn required_span_value(self: &ProbeCxxInputs) -> &u64;",
+            "fn required_span_pop(self: &mut ProbeCxxInputs) -> bool;",
+            "fn required_span_header(self: &ProbeCxxInputs) -> MessageHeader;",
             "fn events_count(self: &ProbeCxxInputs) -> u64;",
             "fn events_len(self: &ProbeCxxInputs) -> usize;",
             "fn events_event_id(self: &ProbeCxxInputs, index: usize) -> u64;",
@@ -1107,7 +1085,7 @@ mod tests {
             name: Probe,
             cxx_type: ProbeCallback,
             factory: make_probe,
-            subscribers: { span: Iox2SpanInput<u64> { channel: "in", capacity: 4 } },
+            subscribers: { value: RequiredInput<u64, Forwardable> { channel: "in" } },
             publishers: {},
         }
         "#;

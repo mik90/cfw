@@ -26,6 +26,10 @@ pub const IOX2_REPEATED_OUT_B: &str = "iox2_rep_out_b";
 pub const IOX2_REQUIRED_IN_CHANNEL: &str = "iox2_required_in";
 pub const IOX2_REQUIRED_EVENT_CHANNEL: &str = "iox2_required_events";
 pub const IOX2_REQUIRED_OUT_CHANNEL: &str = "iox2_required_out";
+pub const IOX2_SPAN_IN_CHANNEL: &str = "iox2_span_in";
+pub const IOX2_REQUIRED_SPAN_IN_CHANNEL: &str = "iox2_required_span_in";
+pub const IOX2_SPAN_EVENT_CHANNEL: &str = "iox2_span_events";
+pub const IOX2_SPAN_OUT_CHANNEL: &str = "iox2_span_out";
 
 callback_cxx_macros::define_cxx_callback! {
     bridge: ffi,
@@ -129,5 +133,20 @@ callback_cxx_macros::define_cxx_callback! {
     },
     publishers: {
         output: Iox2Output<u64> { channel: "iox2_required_out" },
+    },
+}
+
+callback_cxx_macros::define_cxx_callback! {
+    bridge: ffi,
+    name: Iox2SpanProbe,
+    cxx_type: Iox2SpanProbeCallback,
+    factory: make_iox2_span_probe_callback,
+    subscribers: {
+        span: Iox2SpanInput<u64> { channel: "iox2_span_in", capacity: 4, keep_across_runs: false },
+        required: Iox2RequiredSpanInput<u64> { channel: "iox2_required_span_in", capacity: 4, min_count: 2, keep_across_runs: false },
+        events: Iox2Event { channel: "iox2_span_events", capacity: 4 },
+    },
+    publishers: {
+        output: Iox2Output<u64> { channel: "iox2_span_out" },
     },
 }
