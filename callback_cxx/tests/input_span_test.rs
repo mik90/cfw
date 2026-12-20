@@ -320,9 +320,8 @@ mod input_span {
             }
             output.consume(&executor, |_, message| reports.push(message.message));
         });
-        assert_eq!(
-            reports,
-            [span_report([1, 2], [10, 20]), span_report([3, 4], [30, 40])]
-        );
+        let first = span_report([1, 2], [10, 20]);
+        let second = span_report([3, 4], [30, 40]);
+        assert_eq!(reports, [first + 1, first, second + 1, second]);
     }
 }

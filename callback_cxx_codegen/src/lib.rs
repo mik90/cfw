@@ -763,7 +763,7 @@ fn output_items(view: &Ident, endpoint: &Endpoint) -> Vec<TokenStream> {
             let uninit = format_ident!("{name}_uninit");
             vec![quote!(fn #uninit(self: &mut #view) -> OutputUninit;)]
         }
-        EndpointKind::OutputSpan => {
+        EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
             let span = format_ident!("{name}_span");
             vec![quote!(fn #span(self: &mut #view) -> SpanHandle;)]
         }
@@ -1011,6 +1011,7 @@ mod tests {
             },
             publishers: {
                 output: Iox2Output<u64> { channel: "out" },
+                span_out: Iox2OutputSpan<u64> { channel: "span_out", capacity: 4 },
                 notify: Iox2NotifyOutput { channel: "notify" },
                 results: Iox2RepeatedOutput<u64> { capacity: 2 },
             },
@@ -1043,6 +1044,7 @@ mod tests {
             "fn repeated_has_value(self: &ProbeCxxInputs, slot: usize) -> bool;",
             "unsafe fn output_value(self: &mut ProbeCxxOutputs) -> &mut u64;",
             "fn output_send(self: &mut ProbeCxxOutputs);",
+            "fn span_out_span(self: &mut ProbeCxxOutputs) -> SpanHandle;",
             "fn notify_send(self: &mut ProbeCxxOutputs);",
             "fn results_count(self: &ProbeCxxOutputs) -> usize;",
             "fn results_send(self: &mut ProbeCxxOutputs, slot: usize);",

@@ -502,6 +502,7 @@ mod tests {
             "impl Callback { fn run(&self, input: Input<u64,Forwardable>, #[cfw(forwards(source = input))] output: Output<u64>) {} }",
             "impl Callback { fn run(&mut self, input: InputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, output: OutputSpan<u64>) {} }",
+            "impl Callback { fn run(&mut self, output: Iox2OutputSpan<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Iox2SpanInput<u64>) {} }",
             "impl Callback { fn run(&mut self, input: Iox2RequiredSpanInput<u64>) {} }",
             "impl Callback { fn run(&mut self, #[cfw(capacity = 4)] input: Iox2RequiredSpanInput<u64>) {} }",

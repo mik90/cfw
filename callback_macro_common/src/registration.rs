@@ -113,7 +113,7 @@ pub fn generate_registration(
                     | EndpointKind::IoxRequiredSpan => {
                         quote!(::callback_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, #channel, #capacity, #keep))
                     }
-                    EndpointKind::IoxOutput => {
+                    EndpointKind::IoxOutput | EndpointKind::IoxOutputSpan => {
                         quote!(::callback_iox2::Iox2GraphPlanExt::ipc_publisher::<#payload>(__cfw_plan, #channel, #capacity))
                     }
                     EndpointKind::IoxEvent => {
@@ -185,6 +185,7 @@ pub fn generate_registration(
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxOutput
+                | EndpointKind::IoxOutputSpan
                 | EndpointKind::IoxEvent
                 | EndpointKind::IoxNotifier => return quote!(),
                 _ => quote!(__cfw_bindings.bundle::<#message,#sources>(#channel_ref)?),
@@ -197,7 +198,7 @@ pub fn generate_registration(
                 | EndpointKind::IoxRequiredSpan => {
                     quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
                 }
-                EndpointKind::IoxOutput => {
+                EndpointKind::IoxOutput | EndpointKind::IoxOutputSpan => {
                     quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
                 }
                 EndpointKind::IoxEvent => {
@@ -237,7 +238,8 @@ pub fn generate_registration(
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxRequiredSpan
-                | EndpointKind::IoxOutput => Some(true),
+                | EndpointKind::IoxOutput
+                | EndpointKind::IoxOutputSpan => Some(true),
                 _ => Some(false),
             };
             if let Some(iox2) = capture_kind {
@@ -304,6 +306,7 @@ pub fn generate_registration(
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxOutput
+                | EndpointKind::IoxOutputSpan
                 | EndpointKind::IoxEvent
                 | EndpointKind::IoxNotifier
         )

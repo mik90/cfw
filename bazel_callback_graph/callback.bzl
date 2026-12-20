@@ -59,6 +59,7 @@ def _wrapper_type(kind, input):
             "repeated_output_default": "RepeatedOutputDefault",
             "publisher": "Publisher",
             "iox2_output": "Iox2Output",
+            "iox2_output_span": "Iox2OutputSpan",
             "iox2_repeated_output": "Iox2RepeatedOutput",
             "iox2_notifier": "Iox2NotifyOutput",
         }

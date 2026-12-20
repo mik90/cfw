@@ -470,7 +470,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
                             .map_err(transport)?,
                     ),
                 },
-                pending: Vec::with_capacity(capacity),
+                pending: RefCell::new(Vec::with_capacity(capacity)),
                 observers: Vec::new(),
                 delivery,
                 runtime: self.plan.runtime.clone(),

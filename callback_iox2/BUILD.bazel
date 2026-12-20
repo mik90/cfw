@@ -37,6 +37,7 @@ rust_library(
         ("live_replay_ipc", "tests/live_replay_ipc.rs"),
         ("logging_graph_planning", "tests/logging_graph_planning.rs"),
         ("logging_ipc", "tests/logging_ipc.rs"),
+        ("output_span", "tests/output_span.rs"),
         ("logging_scheduled_ipc", "tests/logging_scheduled_ipc.rs"),
         ("log_simulation_ipc", "tests/log_simulation_ipc.rs"),
         ("required_input", "tests/required_input.rs"),

@@ -21,6 +21,7 @@ _PUBLISHER_KINDS = [
     "repeated_output_default",
     "publisher",
     "iox2_output",
+    "iox2_output_span",
     "iox2_repeated_output",
     "iox2_notifier",
 ]

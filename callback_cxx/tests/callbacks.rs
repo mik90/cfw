@@ -147,6 +147,6 @@ callback_cxx_macros::define_cxx_callback! {
         events: Iox2Event { channel: "iox2_span_events", capacity: 4 },
     },
     publishers: {
-        output: Iox2Output<u64> { channel: "iox2_span_out" },
+        output: Iox2OutputSpan<u64> { channel: "iox2_span_out", capacity: 4 },
     },
 }

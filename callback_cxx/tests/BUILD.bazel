@@ -453,8 +453,8 @@ cfw_publisher(
     name = "iox2_span_probe_output",
     channel = ":iox2_span_out",
     field = "output",
-    kind = "iox2_output",
-    queue_capacity = 1,
+    kind = "iox2_output_span",
+    queue_capacity = 4,
 )
 
 cfw_subscriber(

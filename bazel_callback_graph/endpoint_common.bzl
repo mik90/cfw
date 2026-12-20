@@ -7,7 +7,14 @@ load(
     "rust_source_attrs",
 )
 
-_SPAN_KINDS = ["span", "required_span", "output_span", "iox2_span", "iox2_required_span"]
+_SPAN_KINDS = [
+    "span",
+    "required_span",
+    "output_span",
+    "iox2_span",
+    "iox2_required_span",
+    "iox2_output_span",
+]
 
 def endpoint_default_capacity(label, kind, queue_capacity):
     """Resolve an endpoint queue capacity, requiring explicit span capacities.

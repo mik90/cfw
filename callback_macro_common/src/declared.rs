@@ -283,6 +283,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxRequiredSpan
                 | EndpointKind::IoxOutput
+                | EndpointKind::IoxOutputSpan
                 | EndpointKind::IoxEvent
                 | EndpointKind::IoxNotifier
         )

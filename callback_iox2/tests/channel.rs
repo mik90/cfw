@@ -1,5 +1,6 @@
 use callback::InputEndpoint;
 use callback::StorageError;
+use callback::TakeEntry;
 use callback::time::FrameworkTime;
 use callback_iox2::{
     Iox2ChannelConfig, Iox2ChannelPlan, Iox2LoanError, Iox2Notification, Iox2NotifyOutput,
@@ -132,6 +133,77 @@ fn required_iox2_span_waits_for_min_count_and_clears_batch() {
     InputEndpoint::finish(&mut required);
     assert!(!InputEndpoint::required_ready(&required));
     assert!(!InputEndpoint::required_available(&required));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn iox2_output_span_publishes_send_order_and_enforces_capacity() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let publisher_key = plan.publisher(2);
+    let subscriber_key = plan.subscriber(4);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut publisher = bindings.take_publisher(&publisher_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+
+    let span = publisher.span();
+    let first = span.take_entry(10).unwrap();
+    let second = span.take_entry(20).unwrap();
+    assert!(matches!(span.try_take_entry(30), TakeEntry::Full));
+    second.send();
+    drop(first);
+    let third = span.take_entry_uninit().unwrap();
+    let mut third = third;
+    third.payload_uninit().write(40);
+    // SAFETY: the payload was initialized immediately above.
+    let third = unsafe { third.assume_init() };
+    assert_eq!(*third, 40);
+    third.send();
+    assert!(matches!(span.try_take_entry(50), TakeEntry::Full));
+
+    publisher.flush(FrameworkTime::from_nanos(5));
+    subscriber.update();
+    let view = Iox2SpanInput::new(&subscriber);
+    assert_eq!(
+        view.inputs()
+            .map(|message| message.message)
+            .collect::<Vec<_>>(),
+        [20, 40]
+    );
+    assert_eq!(
+        view.header().unwrap().published_at,
+        FrameworkTime::from_nanos(5)
+    );
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn iox2_output_span_dropped_entry_releases_quota() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let mut plan = Iox2ChannelPlan::<u64>::new(name(), &runtime);
+    let publisher_key = plan.publisher(1);
+    let subscriber_key = plan.subscriber(2);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut publisher = bindings.take_publisher(&publisher_key).unwrap();
+    let subscriber = bindings.take_subscriber(&subscriber_key).unwrap();
+    let span = publisher.span();
+    let first = span.take_entry(1).unwrap();
+    assert!(matches!(span.try_take_entry(2), TakeEntry::Full));
+    drop(first);
+    let replacement = span.take_entry(3).unwrap();
+    replacement.send();
+    assert!(matches!(span.try_take_entry(4), TakeEntry::Full));
+    publisher.flush(FrameworkTime::from_nanos(1));
+    subscriber.update();
+    assert_eq!(
+        Iox2SpanInput::new(&subscriber)
+            .inputs()
+            .map(|message| message.message)
+            .collect::<Vec<_>>(),
+        [3]
+    );
 }
 
 #[test]

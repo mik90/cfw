@@ -103,6 +103,8 @@ pub fn define_cxx_bridge(input: TokenStream) -> TokenStream {
 /// - iceoryx2 spans (`Iox2SpanInput` / `Iox2RequiredSpanInput`, requiring
 ///   `capacity` and, for required spans, `min_count`): the same methods as
 ///   their native span counterparts
+/// - iceoryx2 span output (`Iox2OutputSpan`, requiring `capacity`): the same
+///   `SpanHandle` methods as `OutputSpan`
 /// - iceoryx2 event input (`Iox2Event`): `foo_count(&self) -> u64`,
 ///   `foo_len(&self) -> usize`, `foo_event_id(&self, index: usize) -> u64`,
 ///   and `foo_record_count(&self, index: usize) -> u64`
@@ -399,11 +401,20 @@ fn view_definitions(
                     ::callback::Output<'static, 'static, #ty>
                 >
             ),
-            EndpointKind::OutputSpan => {
+            EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
                 let slot = span_slot_ident(callback_ident, endpoint);
                 let entries = span_entries_ident(endpoint);
+                let span_ty = match endpoint.kind {
+                    EndpointKind::OutputSpan => {
+                        quote!(::callback::OutputSpan<'static, 'static, #ty>)
+                    }
+                    EndpointKind::IoxOutputSpan => {
+                        quote!(::callback_iox2::Iox2OutputSpan<'static, #ty>)
+                    }
+                    _ => unreachable!(),
+                };
                 quote!(
-                    #name: *mut ::callback::OutputSpan<'static, 'static, #ty>,
+                    #name: *mut #span_ty,
                     #entries: ::std::vec::Vec<#slot>
                 )
             }
@@ -442,9 +453,18 @@ fn view_definitions(
             EndpointKind::Uninit => quote!(
                 #name: &mut ::core::option::Option<::callback::Output<'_, '_, #ty>>
             ),
-            EndpointKind::OutputSpan => quote!(
-                #name: &mut ::callback::OutputSpan<'_, '_, #ty>
-            ),
+            EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
+                let span_ty = match endpoint.kind {
+                    EndpointKind::OutputSpan => {
+                        quote!(::callback::OutputSpan<'_, '_, #ty>)
+                    }
+                    EndpointKind::IoxOutputSpan => {
+                        quote!(::callback_iox2::Iox2OutputSpan<'_, #ty>)
+                    }
+                    _ => unreachable!(),
+                };
+                quote!(#name: &mut #span_ty)
+            }
             EndpointKind::IoxNotifier => quote!(
                 #name: &mut ::callback_iox2::Iox2Notifier
             ),
@@ -496,11 +516,22 @@ fn view_definitions(
                     ::callback::Output<'static, 'static, #ty>
                 >
             ),
-            EndpointKind::OutputSpan => {
+            EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
                 let entries = span_entries_ident(endpoint);
+                let (from_ty, to_ty) = match endpoint.kind {
+                    EndpointKind::OutputSpan => (
+                        quote!(::callback::OutputSpan<'_, '_, #ty>),
+                        quote!(::callback::OutputSpan<'static, 'static, #ty>),
+                    ),
+                    EndpointKind::IoxOutputSpan => (
+                        quote!(::callback_iox2::Iox2OutputSpan<'_, #ty>),
+                        quote!(::callback_iox2::Iox2OutputSpan<'static, #ty>),
+                    ),
+                    _ => unreachable!(),
+                };
                 quote!(
-                    #name: #name as *mut ::callback::OutputSpan<'_, '_, #ty>
-                        as *mut ::callback::OutputSpan<'static, 'static, #ty>,
+                    #name: #name as *mut #from_ty
+                        as *mut #to_ty,
                     #entries: ::std::vec::Vec::new()
                 )
             }
@@ -572,145 +603,8 @@ fn view_definitions(
                     }
                 }
             }
-            EndpointKind::OutputSpan => {
-                let slot = span_slot_ident(callback_ident, endpoint);
-                let entries = span_entries_ident(endpoint);
-                let span = format_ident!("{name}_span");
-                let take_entry_uninit_inner = format_ident!("{name}_span_take_entry_uninit_inner");
-                let take_entry_inner = format_ident!("{name}_span_take_entry_inner");
-                let send_inner = format_ident!("{name}_span_send_inner");
-                let discard_inner = format_ident!("{name}_span_discard_inner");
-                let (take_entry_uninit_thunk, take_entry_thunk, send_thunk, discard_thunk) =
-                    span_thunk_idents(callback_ident, endpoint);
-                quote! {
-                    /// Returns a span proxy. Each take returns an owning handle
-                    /// that sends or releases only its own slot.
-                    pub fn #span(&mut self) -> ::callback_cxx::SpanHandle {
-                        ::callback_cxx::SpanHandle {
-                            context: self as *mut Self as *mut ::core::ffi::c_void,
-                            take_entry_uninit_fn: #take_entry_uninit_thunk,
-                            take_entry_fn: #take_entry_thunk,
-                        }
-                    }
-
-                    fn #take_entry_uninit_inner(&mut self) -> ::callback_cxx::SpanEntryOutcome {
-                        // SAFETY: view construction guarantees the span outlives the view.
-                        let span = unsafe { &*self.#name };
-                        match span.try_take_entry_uninit() {
-                            ::callback::TakeEntry::Taken(mut entry) => {
-                                let payload = entry.payload_uninit().as_mut_ptr()
-                                    as *mut ::core::ffi::c_void;
-                                let index = self.#entries.len();
-                                self.#entries.push(#slot::Uninit(entry));
-                                ::callback_cxx::SpanEntryOutcome {
-                                    output: ::callback_cxx::OutputUninit {
-                                        payload,
-                                        context: self as *mut Self as *mut ::core::ffi::c_void,
-                                        send: #send_thunk,
-                                        discard: #discard_thunk,
-                                        index,
-                                    },
-                                    status: ::callback_cxx::SpanEntryStatus::Taken,
-                                }
-                            }
-                            ::callback::TakeEntry::Full => {
-                                ::callback_cxx::SpanEntryOutcome {
-                                    output: ::callback_cxx::OutputUninit {
-                                        payload: ::core::ptr::null_mut(),
-                                        context: self as *mut Self as *mut ::core::ffi::c_void,
-                                        send: #send_thunk,
-                                        discard: #discard_thunk,
-                                        index: 0,
-                                    },
-                                    status: ::callback_cxx::SpanEntryStatus::Full,
-                                }
-                            }
-                            ::callback::TakeEntry::ArenaExhausted => {
-                                ::callback_cxx::SpanEntryOutcome {
-                                    output: ::callback_cxx::OutputUninit {
-                                        payload: ::core::ptr::null_mut(),
-                                        context: self as *mut Self as *mut ::core::ffi::c_void,
-                                        send: #send_thunk,
-                                        discard: #discard_thunk,
-                                        index: 0,
-                                    },
-                                    status: ::callback_cxx::SpanEntryStatus::ArenaExhausted,
-                                }
-                            }
-                        }
-                    }
-
-                    fn #take_entry_inner(&mut self, value: #ty) -> ::callback_cxx::SpanEntryOutcome {
-                        // SAFETY: view construction guarantees the span outlives the view.
-                        let span = unsafe { &*self.#name };
-                        match span.try_take_entry(value) {
-                            ::callback::TakeEntry::Taken(mut entry) => {
-                                let payload = entry.value_mut() as *mut #ty
-                                    as *mut ::core::ffi::c_void;
-                                let index = self.#entries.len();
-                                self.#entries.push(#slot::Written(entry));
-                                ::callback_cxx::SpanEntryOutcome {
-                                    output: ::callback_cxx::OutputUninit {
-                                        payload,
-                                        context: self as *mut Self as *mut ::core::ffi::c_void,
-                                        send: #send_thunk,
-                                        discard: #discard_thunk,
-                                        index,
-                                    },
-                                    status: ::callback_cxx::SpanEntryStatus::Taken,
-                                }
-                            }
-                            ::callback::TakeEntry::Full => {
-                                ::callback_cxx::SpanEntryOutcome {
-                                    output: ::callback_cxx::OutputUninit {
-                                        payload: ::core::ptr::null_mut(),
-                                        context: self as *mut Self as *mut ::core::ffi::c_void,
-                                        send: #send_thunk,
-                                        discard: #discard_thunk,
-                                        index: 0,
-                                    },
-                                    status: ::callback_cxx::SpanEntryStatus::Full,
-                                }
-                            }
-                            ::callback::TakeEntry::ArenaExhausted => {
-                                ::callback_cxx::SpanEntryOutcome {
-                                    output: ::callback_cxx::OutputUninit {
-                                        payload: ::core::ptr::null_mut(),
-                                        context: self as *mut Self as *mut ::core::ffi::c_void,
-                                        send: #send_thunk,
-                                        discard: #discard_thunk,
-                                        index: 0,
-                                    },
-                                    status: ::callback_cxx::SpanEntryStatus::ArenaExhausted,
-                                }
-                            }
-                        }
-                    }
-
-                    fn #send_inner(&mut self, index: usize) {
-                        let ::core::option::Option::Some(slot) =
-                            self.#entries.get_mut(index)
-                        else {
-                            return;
-                        };
-                        let slot = ::core::mem::replace(slot, #slot::Sent);
-                        match slot {
-                            // SAFETY: C++ initialized the payload in place.
-                            #slot::Uninit(entry) => unsafe { entry.assume_init() }.send(),
-                            #slot::Written(entry) => entry.send(),
-                            #slot::Sent => {}
-                        }
-                    }
-
-                    fn #discard_inner(&mut self, index: usize) {
-                        let ::core::option::Option::Some(slot) =
-                            self.#entries.get_mut(index)
-                        else {
-                            return;
-                        };
-                        let _ = ::core::mem::replace(slot, #slot::Sent);
-                    }
-                }
+            EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
+                span_output_methods(callback_ident, endpoint)
             }
             EndpointKind::IoxNotifier => {
                 let send = format_ident!("{name}_send");
@@ -762,7 +656,12 @@ fn view_definitions(
 
     let span_thunks = output_endpoints
         .iter()
-        .filter(|endpoint| matches!(endpoint.kind, EndpointKind::OutputSpan))
+        .filter(|endpoint| {
+            matches!(
+                endpoint.kind,
+                EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan
+            )
+        })
         .map(|endpoint| {
             let name = &endpoint.name;
             let ty = &endpoint.payload;
@@ -818,15 +717,31 @@ fn view_definitions(
 
     let span_slots = output_endpoints
         .iter()
-        .filter(|endpoint| matches!(endpoint.kind, EndpointKind::OutputSpan))
+        .filter(|endpoint| {
+            matches!(
+                endpoint.kind,
+                EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan
+            )
+        })
         .map(|endpoint| {
             let slot = span_slot_ident(callback_ident, endpoint);
             let ty = &endpoint.payload;
+            let (uninit_ty, entry_ty) = match endpoint.kind {
+                EndpointKind::OutputSpan => (
+                    quote!(::callback::OutputSpanEntryUninit<'static, 'static, 'static, #ty>),
+                    quote!(::callback::OutputSpanEntry<'static, 'static, 'static, #ty>),
+                ),
+                EndpointKind::IoxOutputSpan => (
+                    quote!(::callback_iox2::Iox2OutputSpanEntryUninit<'static, 'static, #ty>),
+                    quote!(::callback_iox2::Iox2OutputSpanEntry<'static, 'static, #ty>),
+                ),
+                _ => unreachable!(),
+            };
             quote! {
                 #[doc(hidden)]
                 enum #slot {
-                    Uninit(::callback::OutputSpanEntryUninit<'static, 'static, 'static, #ty>),
-                    Written(::callback::OutputSpanEntry<'static, 'static, 'static, #ty>),
+                    Uninit(#uninit_ty),
+                    Written(#entry_ty),
                     Sent,
                 }
             }
@@ -1205,6 +1120,149 @@ fn uninit_thunk_idents(callback_ident: &Ident, endpoint: &Endpoint) -> (Ident, I
     )
 }
 
+fn span_output_methods(callback_ident: &Ident, endpoint: &Endpoint) -> TokenStream2 {
+    let name = &endpoint.name;
+    let ty = &endpoint.payload;
+    let slot = span_slot_ident(callback_ident, endpoint);
+    let entries = span_entries_ident(endpoint);
+    let span = format_ident!("{name}_span");
+    let take_entry_uninit_inner = format_ident!("{name}_span_take_entry_uninit_inner");
+    let take_entry_inner = format_ident!("{name}_span_take_entry_inner");
+    let send_inner = format_ident!("{name}_span_send_inner");
+    let discard_inner = format_ident!("{name}_span_discard_inner");
+    let (take_entry_uninit_thunk, take_entry_thunk, send_thunk, discard_thunk) =
+        span_thunk_idents(callback_ident, endpoint);
+    quote! {
+        /// Returns a span proxy. Each take returns an owning handle
+        /// that sends or releases only its own slot.
+        pub fn #span(&mut self) -> ::callback_cxx::SpanHandle {
+            ::callback_cxx::SpanHandle {
+                context: self as *mut Self as *mut ::core::ffi::c_void,
+                take_entry_uninit_fn: #take_entry_uninit_thunk,
+                take_entry_fn: #take_entry_thunk,
+            }
+        }
+
+        fn #take_entry_uninit_inner(&mut self) -> ::callback_cxx::SpanEntryOutcome {
+            // SAFETY: view construction guarantees the span outlives the view.
+            let span = unsafe { &*self.#name };
+            match span.try_take_entry_uninit() {
+                ::callback::TakeEntry::Taken(mut entry) => {
+                    let payload = entry.payload_uninit().as_mut_ptr()
+                        as *mut ::core::ffi::c_void;
+                    let index = self.#entries.len();
+                    self.#entries.push(#slot::Uninit(entry));
+                    ::callback_cxx::SpanEntryOutcome {
+                        output: ::callback_cxx::OutputUninit {
+                            payload,
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            send: #send_thunk,
+                            discard: #discard_thunk,
+                            index,
+                        },
+                        status: ::callback_cxx::SpanEntryStatus::Taken,
+                    }
+                }
+                ::callback::TakeEntry::Full => {
+                    ::callback_cxx::SpanEntryOutcome {
+                        output: ::callback_cxx::OutputUninit {
+                            payload: ::core::ptr::null_mut(),
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            send: #send_thunk,
+                            discard: #discard_thunk,
+                            index: 0,
+                        },
+                        status: ::callback_cxx::SpanEntryStatus::Full,
+                    }
+                }
+                ::callback::TakeEntry::ArenaExhausted => {
+                    ::callback_cxx::SpanEntryOutcome {
+                        output: ::callback_cxx::OutputUninit {
+                            payload: ::core::ptr::null_mut(),
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            send: #send_thunk,
+                            discard: #discard_thunk,
+                            index: 0,
+                        },
+                        status: ::callback_cxx::SpanEntryStatus::ArenaExhausted,
+                    }
+                }
+            }
+        }
+
+        fn #take_entry_inner(&mut self, value: #ty) -> ::callback_cxx::SpanEntryOutcome {
+            // SAFETY: view construction guarantees the span outlives the view.
+            let span = unsafe { &*self.#name };
+            match span.try_take_entry(value) {
+                ::callback::TakeEntry::Taken(mut entry) => {
+                    let payload = entry.value_mut() as *mut #ty
+                        as *mut ::core::ffi::c_void;
+                    let index = self.#entries.len();
+                    self.#entries.push(#slot::Written(entry));
+                    ::callback_cxx::SpanEntryOutcome {
+                        output: ::callback_cxx::OutputUninit {
+                            payload,
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            send: #send_thunk,
+                            discard: #discard_thunk,
+                            index,
+                        },
+                        status: ::callback_cxx::SpanEntryStatus::Taken,
+                    }
+                }
+                ::callback::TakeEntry::Full => {
+                    ::callback_cxx::SpanEntryOutcome {
+                        output: ::callback_cxx::OutputUninit {
+                            payload: ::core::ptr::null_mut(),
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            send: #send_thunk,
+                            discard: #discard_thunk,
+                            index: 0,
+                        },
+                        status: ::callback_cxx::SpanEntryStatus::Full,
+                    }
+                }
+                ::callback::TakeEntry::ArenaExhausted => {
+                    ::callback_cxx::SpanEntryOutcome {
+                        output: ::callback_cxx::OutputUninit {
+                            payload: ::core::ptr::null_mut(),
+                            context: self as *mut Self as *mut ::core::ffi::c_void,
+                            send: #send_thunk,
+                            discard: #discard_thunk,
+                            index: 0,
+                        },
+                        status: ::callback_cxx::SpanEntryStatus::ArenaExhausted,
+                    }
+                }
+            }
+        }
+
+        fn #send_inner(&mut self, index: usize) {
+            let ::core::option::Option::Some(slot) =
+                self.#entries.get_mut(index)
+            else {
+                return;
+            };
+            let slot = ::core::mem::replace(slot, #slot::Sent);
+            match slot {
+                // SAFETY: C++ initialized the payload in place.
+                #slot::Uninit(entry) => unsafe { entry.assume_init() }.send(),
+                #slot::Written(entry) => entry.send(),
+                #slot::Sent => {}
+            }
+        }
+
+        fn #discard_inner(&mut self, index: usize) {
+            let ::core::option::Option::Some(slot) =
+                self.#entries.get_mut(index)
+            else {
+                return;
+            };
+            let _ = ::core::mem::replace(slot, #slot::Sent);
+        }
+    }
+}
+
 fn span_thunk_idents(callback_ident: &Ident, endpoint: &Endpoint) -> (Ident, Ident, Ident, Ident) {
     let name = &endpoint.name;
     (
@@ -1372,7 +1430,7 @@ fn invocation(
                     });
                     output_args.push(quote!(&mut #slot));
                 }
-                EndpointKind::OutputSpan => {
+                EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
                     // The span is declared before the view, so the view's entries
                     // (which borrow it) drop first on both normal and unwinding exits.
                     prelude.push(quote! {
@@ -1525,6 +1583,7 @@ mod tests {
             },
             publishers: {
                 output: Iox2Output<u64> { channel: "out" },
+                span_output: Iox2OutputSpan<u64> { channel: "span_out", capacity: 4 },
                 notify: Iox2NotifyOutput { channel: "notify" },
                 results: Iox2RepeatedOutput<u64> { capacity: 2 },
             },
@@ -1556,6 +1615,7 @@ mod tests {
             "pub fn results_count",
             "pub unsafe fn results_value",
             "pub fn results_send",
+            "pub fn span_output_span",
             "Iox2OptionalInput",
             "Iox2RequiredInput",
             "Iox2SpanInput",
@@ -1563,6 +1623,7 @@ mod tests {
             "Iox2Event",
             "Iox2RepeatedInput",
             "Iox2Output",
+            "Iox2OutputSpan",
             "Iox2NotifyOutput",
         ] {
             assert!(

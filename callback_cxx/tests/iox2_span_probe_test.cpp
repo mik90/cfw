@@ -1,4 +1,5 @@
 #include <cstdint>
+#include <utility>
 
 #include "callback_cxx/tests/iox2_probe_test.hpp"
 #include "callback_cxx_tests/iox2_span_probe_gen/iox2_span_probe_cxx_bridge.h"
@@ -36,8 +37,16 @@ void Iox2SpanProbeCallback::run(Iox2SpanProbeCxxInputs& inputs, Iox2SpanProbeCxx
     report = report * 100 + req_at0;
     report = report * 100 + req_at1;
     report = report * 4 + static_cast<std::uint64_t>(span_popped) + 2 * static_cast<std::uint64_t>(req_popped);
-    outputs.output_value() = report;
-    outputs.output_send();
+    auto output_span = outputs.output_span();
+    auto second = output_span.take_entry_uninit();
+    if (second) {
+        auto second_output = std::move(*second).init<std::uint64_t>(report + 1);
+        std::move(second_output).send();
+    }
+    auto first = output_span.take_entry(report);
+    if (first) {
+        std::move(*first).send();
+    }
 }
 
 std::unique_ptr<Iox2SpanProbeCallback> make_iox2_span_probe_callback() {

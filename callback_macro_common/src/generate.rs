@@ -404,7 +404,9 @@ impl Endpoint {
             | EndpointKind::IoxRequiredSpan => {
                 quote!(::callback_iox2::Iox2SubscriberKey<#payload>)
             }
-            EndpointKind::IoxOutput => quote!(::callback_iox2::Iox2PublisherKey<#payload>),
+            EndpointKind::IoxOutput | EndpointKind::IoxOutputSpan => {
+                quote!(::callback_iox2::Iox2PublisherKey<#payload>)
+            }
             EndpointKind::IoxEvent => quote!(::callback_iox2::Iox2EventKey),
             EndpointKind::IoxNotifier => quote!(::callback_iox2::Iox2NotifierKey),
             EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
@@ -433,7 +435,8 @@ impl Endpoint {
             | EndpointKind::IoxRequired
             | EndpointKind::IoxSpan
             | EndpointKind::IoxRequiredSpan
-            | EndpointKind::IoxOutput => {
+            | EndpointKind::IoxOutput
+            | EndpointKind::IoxOutputSpan => {
                 quote!(&mut ::callback_iox2::Iox2ChannelPlan<#payload>)
             }
             // Event endpoints are declared through the graph plan, so the
@@ -459,7 +462,8 @@ impl Endpoint {
             | EndpointKind::IoxRequired
             | EndpointKind::IoxSpan
             | EndpointKind::IoxRequiredSpan
-            | EndpointKind::IoxOutput => {
+            | EndpointKind::IoxOutput
+            | EndpointKind::IoxOutputSpan => {
                 quote!(&::callback_iox2::Iox2Bindings<#payload>)
             }
             EndpointKind::IoxEvent | EndpointKind::IoxNotifier => {
@@ -487,7 +491,9 @@ impl Endpoint {
             EndpointKind::IoxRequiredSpan => {
                 quote!(::callback_iox2::Iox2RequiredSpan<#payload>)
             }
-            EndpointKind::IoxOutput => quote!(::callback_iox2::Iox2Publisher<#payload>),
+            EndpointKind::IoxOutput | EndpointKind::IoxOutputSpan => {
+                quote!(::callback_iox2::Iox2Publisher<#payload>)
+            }
             EndpointKind::IoxEvent => {
                 quote!(::callback_iox2::Iox2EventSubscriber<'graph_storage>)
             }
@@ -572,6 +578,9 @@ impl Endpoint {
             }
             EndpointKind::IoxOutput => {
                 quote!(::callback_iox2::Iox2Output<#lifetime, #payload>)
+            }
+            EndpointKind::IoxOutputSpan => {
+                quote!(::callback_iox2::Iox2OutputSpan<#lifetime, #payload>)
             }
             EndpointKind::IoxEvent => {
                 quote!(::callback_iox2::Iox2Event<#lifetime, 'graph_storage>)
@@ -735,7 +744,9 @@ impl Endpoint {
             EndpointKind::OutputDefault => {
                 quote!(__cfw_outputs.#name.loan(::core::default::Default::default()).expect("callback output loan failed"))
             }
-            EndpointKind::OutputSpan => quote!(__cfw_outputs.#name.span()),
+            EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
+                quote!(__cfw_outputs.#name.span())
+            }
             EndpointKind::IoxInput => {
                 quote!(::callback_iox2::Iox2OptionalInput::new(&__cfw_inputs.#name))
             }

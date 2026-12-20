@@ -17,6 +17,7 @@ pub enum EndpointKind {
     IoxSpan,
     IoxRequiredSpan,
     IoxOutput,
+    IoxOutputSpan,
     IoxEvent,
     IoxNotifier,
 }
@@ -151,6 +152,12 @@ pub const ENDPOINT_TYPES: &[EndpointTypeSpec] = &[
         input: false,
     },
     EndpointTypeSpec {
+        name: "Iox2OutputSpan",
+        kind: EndpointKind::IoxOutputSpan,
+        repeated: false,
+        input: false,
+    },
+    EndpointTypeSpec {
         name: "Iox2Event",
         kind: EndpointKind::IoxEvent,
         repeated: false,
@@ -235,7 +242,12 @@ pub struct EndpointSpec {
 pub(crate) fn span_endpoint(segment: &syn::PathSegment) -> bool {
     matches!(
         segment.ident.to_string().as_str(),
-        "InputSpan" | "RequiredSpan" | "OutputSpan" | "Iox2SpanInput" | "Iox2RequiredSpanInput"
+        "InputSpan"
+            | "RequiredSpan"
+            | "OutputSpan"
+            | "Iox2SpanInput"
+            | "Iox2RequiredSpanInput"
+            | "Iox2OutputSpan"
     )
 }
 
