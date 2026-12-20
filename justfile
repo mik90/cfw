@@ -141,4 +141,4 @@ no-std:
     cargo check -p base -p callback --no-default-features --target thumbv7em-none-eabihf
 
 # Little bit of everything
-mini-ci: lint bazel-lint test bazel-test bazel-miri no-std no-default-features cxx-check
+mini-ci: lint bazel-lint test bazel-test bazel-miri no-std no-default-features cxx-format cxx-format-check cxx-check

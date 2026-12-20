@@ -1,13 +1,11 @@
-#include "callback_cxx/tests/iox2_probe_test.hpp"
-
 #include <cstdint>
 
+#include "callback_cxx/tests/iox2_probe_test.hpp"
 #include "callback_cxx_tests/iox2_required_probe_gen/iox2_required_probe_cxx_bridge.h"
 
 namespace cfw::callback_cxx_tests {
 
-void Iox2RequiredProbeCallback::run(Iox2RequiredProbeCxxInputs& inputs,
-                                    Iox2RequiredProbeCxxOutputs& outputs,
+void Iox2RequiredProbeCallback::run(Iox2RequiredProbeCxxInputs& inputs, Iox2RequiredProbeCxxOutputs& outputs,
                                     const Context& /*context*/) {
     const std::uint64_t required = inputs.required();
     (void)inputs.required_header();
