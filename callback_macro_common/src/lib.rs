@@ -14,7 +14,8 @@ mod sources;
 pub use attribute::expand;
 pub use declared::{DeclaredCallback, declared_endpoint, expand_declared, parse_endpoint_block};
 pub use endpoint::{
-    CallbackSpec, Endpoint, EndpointKind, EndpointSpec, ForwardedFamily, validate_endpoints,
+    CallbackSpec, Endpoint, EndpointKind, EndpointSpec, EndpointTypeSpec, ForwardedFamily,
+    endpoint_type_names, validate_endpoints,
 };
 pub use registration::generate_registration;
 pub use sources::derive_sources;

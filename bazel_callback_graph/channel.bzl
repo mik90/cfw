@@ -89,7 +89,7 @@ pub type Payload<'a> =
             fail("channel '%s': sources applies to forwarded channels only" % name)
         content = "pub type Payload = %s;" % payload
     else:
-        fail("channel '%s': kind must be data, forwarded, or iox2_event" % name)
+        fail("channel '%s': kind must be one of: %s" % (name, ", ".join(_CHANNEL_KINDS)))
 
     endpoint_reexport_src(
         name = name + "_src",

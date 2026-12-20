@@ -13,6 +13,30 @@ load(
 )
 load("//bazel_callback_graph:labels.bzl", "field_name", "info_label")
 
+_PUBLISHER_KINDS = [
+    "output",
+    "output_span",
+    "uninit",
+    "repeated_output",
+    "repeated_output_default",
+    "publisher",
+    "iox2_output",
+    "iox2_repeated_output",
+    "iox2_notifier",
+]
+
+_REPEATED_PUBLISHER_KINDS = [
+    "repeated_output",
+    "repeated_output_default",
+    "iox2_repeated_output",
+]
+
+_NATIVE_PUBLISHER_KINDS = [
+    kind
+    for kind in _PUBLISHER_KINDS
+    if not kind.startswith("iox2_")
+]
+
 CfwPublisherInfo = provider(
     doc = "A configured cfw publisher endpoint.",
     fields = {
@@ -112,25 +136,11 @@ def _publisher_impl(
         queue_capacity = 0,
         forwards = {},
         **kwargs):
-    if kind not in [
-        "output",
-        "output_span",
-        "uninit",
-        "repeated_output",
-        "repeated_output_default",
-        "publisher",
-        "iox2_output",
-        "iox2_repeated_output",
-        "iox2_notifier",
-    ]:
+    if kind not in _PUBLISHER_KINDS:
         fail(
-            "publisher '%s': kind must be output, output_span, uninit, repeated_output, repeated_output_default, publisher, iox2_output, iox2_repeated_output, or iox2_notifier" % name,
+            "publisher '%s': kind must be one of: %s" % (name, ", ".join(_PUBLISHER_KINDS)),
         )
-    repeated = kind in [
-        "repeated_output",
-        "repeated_output_default",
-        "iox2_repeated_output",
-    ]
+    repeated = kind in _REPEATED_PUBLISHER_KINDS
     if repeated:
         if channel != None:
             fail("publisher '%s': repeated kinds must use channels instead of channel" % name)
@@ -143,14 +153,7 @@ def _publisher_impl(
         if channels:
             fail("publisher '%s': channels applies to repeated kinds only" % name)
         payload_channel = channel
-    if forwards and kind not in [
-        "output",
-        "output_span",
-        "uninit",
-        "repeated_output",
-        "repeated_output_default",
-        "publisher",
-    ]:
+    if forwards and kind not in _NATIVE_PUBLISHER_KINDS:
         fail(
             "publisher '%s': forwards applies to native outputs only" % name,
         )
@@ -195,17 +198,7 @@ cfw_publisher = macro(
         ),
         "kind": attr.string(
             default = "output",
-            values = [
-                "output",
-                "output_span",
-                "uninit",
-                "repeated_output",
-                "repeated_output_default",
-                "publisher",
-                "iox2_output",
-                "iox2_repeated_output",
-                "iox2_notifier",
-            ],
+            values = _PUBLISHER_KINDS,
             configurable = False,
             doc = "Publisher endpoint kind.",
         ),

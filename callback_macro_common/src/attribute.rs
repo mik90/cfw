@@ -9,8 +9,8 @@ use syn::{
 };
 
 use crate::endpoint::{
-    CallbackSpec, Endpoint, EndpointKind, default_keep, span_endpoint, validate_endpoint_policies,
-    validate_endpoints,
+    CallbackSpec, Endpoint, EndpointKind, default_keep, endpoint_type, expected_endpoint_message,
+    span_endpoint, validate_endpoint_policies, validate_endpoints,
 };
 use crate::generate;
 
@@ -279,32 +279,12 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             arguments.push(None);
             continue;
         }
-        let (kind, repeated) = match segment.ident.to_string().as_str() {
-            "Input" | "OptionalInput" | "InputSpan" if reference.is_none() => {
-                (EndpointKind::Input, false)
-            }
-            "RepeatedInput" if reference.is_none() => (EndpointKind::Input, true),
-            "RequiredInput" if reference.is_none() => (EndpointKind::Required, false),
-            "RequiredSpan" if reference.is_none() => (EndpointKind::RequiredSpan, false),
-            "RepeatedRequiredInput" if reference.is_none() => (EndpointKind::Required, true),
-            "Output" if reference.is_none() => (EndpointKind::Output, false),
-            "RepeatedOutput" if reference.is_none() => (EndpointKind::Output, true),
-            "OutputDefault" if reference.is_none() => (EndpointKind::OutputDefault, false),
-            "RepeatedOutputDefault" if reference.is_none() => (EndpointKind::OutputDefault, true),
-            "OutputUninit" if reference.is_none() => (EndpointKind::Uninit, false),
-            "OutputSpan" if reference.is_none() => (EndpointKind::OutputSpan, false),
-            "Iox2OptionalInput" if reference.is_none() => (EndpointKind::IoxInput, false),
-            "Iox2RequiredInput" if reference.is_none() => (EndpointKind::IoxRequired, false),
-            "Iox2RepeatedInput" if reference.is_none() => (EndpointKind::IoxInput, true),
-            "Iox2SpanInput" if reference.is_none() => (EndpointKind::IoxSpan, false),
-            "Iox2Output" if reference.is_none() => (EndpointKind::IoxOutput, false),
-            "Iox2RepeatedOutput" if reference.is_none() => (EndpointKind::IoxOutput, true),
-            "Iox2Event" if reference.is_none() => (EndpointKind::IoxEvent, false),
-            "Iox2NotifyOutput" if reference.is_none() => (EndpointKind::IoxNotifier, false),
+        let (kind, repeated) = match endpoint_type(&segment.ident.to_string(), None) {
+            Some(spec) if reference.is_none() => (spec.kind, spec.repeated),
             _ => {
                 return Err(syn::Error::new_spanned(
                     &arg.ty,
-                    "expected Input, RequiredInput, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RepeatedRequiredInput, Output, OutputDefault, OutputUninit, OutputSpan, RepeatedOutput, RepeatedOutputDefault, Iox2OptionalInput, Iox2RequiredInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, Iox2NotifyOutput, or &Context",
+                    expected_endpoint_message(true),
                 ));
             }
         };

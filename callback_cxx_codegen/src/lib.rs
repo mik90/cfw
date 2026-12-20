@@ -24,7 +24,8 @@ use syn::parse::{Parse, ParseStream};
 use syn::{Ident, LitStr, Result, Token};
 
 use callback_macro_common::{
-    Endpoint, EndpointKind, EndpointSpec, declared_endpoint, validate_endpoints,
+    Endpoint, EndpointKind, EndpointSpec, declared_endpoint, endpoint_type_names,
+    validate_endpoints,
 };
 
 /// A parsed `define_cxx_callback!` invocation.
@@ -107,11 +108,24 @@ pub fn callback_endpoints(
             _ => {
                 return Err(syn::Error::new_spanned(
                     &endpoint.name,
-                    "C++ callbacks support RequiredInput, RequiredSpan, OptionalInput, InputSpan, \
-                     RepeatedInput, RepeatedRequiredInput, Iox2OptionalInput, \
-                     Iox2RequiredInput, Iox2RepeatedInput, Iox2Output, Iox2RepeatedOutput, \
-                     Iox2Event, Iox2NotifyOutput, Output, RepeatedOutput, OutputDefault, \
-                     RepeatedOutputDefault, OutputUninit, and OutputSpan endpoints only",
+                    format!(
+                        "C++ callbacks support {} endpoints only",
+                        endpoint_type_names(|spec| matches!(
+                            spec.kind,
+                            EndpointKind::Required
+                                | EndpointKind::RequiredSpan
+                                | EndpointKind::Input
+                                | EndpointKind::IoxInput
+                                | EndpointKind::IoxRequired
+                                | EndpointKind::Output
+                                | EndpointKind::OutputDefault
+                                | EndpointKind::Uninit
+                                | EndpointKind::OutputSpan
+                                | EndpointKind::IoxOutput
+                                | EndpointKind::IoxEvent
+                                | EndpointKind::IoxNotifier
+                        ))
+                    ),
                 ));
             }
         }
@@ -128,9 +142,19 @@ pub fn callback_endpoints(
         {
             return Err(syn::Error::new_spanned(
                 &endpoint.name,
-                "repeated C++ endpoints support RepeatedInput, RepeatedRequiredInput, \
-                 Iox2RepeatedInput, Iox2RepeatedOutput, RepeatedOutput, and \
-                 RepeatedOutputDefault only",
+                format!(
+                    "repeated C++ endpoints support {} only",
+                    endpoint_type_names(|spec| spec.repeated
+                        && matches!(
+                            spec.kind,
+                            EndpointKind::Required
+                                | EndpointKind::Input
+                                | EndpointKind::Output
+                                | EndpointKind::OutputDefault
+                                | EndpointKind::IoxInput
+                                | EndpointKind::IoxOutput
+                        ))
+                ),
             ));
         }
         if endpoint.forwardable || !endpoint.forwards.is_empty() || endpoint.forwarded.is_some() {

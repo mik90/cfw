@@ -8,7 +8,8 @@ use syn::{
 
 use crate::endpoint::{
     CallbackSpec, Endpoint, EndpointKind, EndpointSpec, ForwardedFamily, default_keep,
-    span_endpoint, validate_endpoint_policies, validate_endpoints,
+    endpoint_type, expected_endpoint_message, span_endpoint, validate_endpoint_policies,
+    validate_endpoints,
 };
 use crate::generate;
 
@@ -197,33 +198,13 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         return Err(syn::Error::new_spanned(ty, "expected a typed endpoint"));
     };
     let segment = path.path.segments.last().unwrap();
-    let (kind, repeated) = match (input, segment.ident.to_string().as_str()) {
-        (true, "Input" | "OptionalInput" | "InputSpan") => (EndpointKind::Input, false),
-        (true, "RepeatedInput") => (EndpointKind::Input, true),
-        (true, "RequiredInput") => (EndpointKind::Required, false),
-        (true, "RequiredSpan") => (EndpointKind::RequiredSpan, false),
-        (true, "RepeatedRequiredInput") => (EndpointKind::Required, true),
-        (true, "Iox2OptionalInput") => (EndpointKind::IoxInput, false),
-        (true, "Iox2RequiredInput") => (EndpointKind::IoxRequired, false),
-        (true, "Iox2RepeatedInput") => (EndpointKind::IoxInput, true),
-        (true, "Iox2SpanInput") => (EndpointKind::IoxSpan, false),
-        (true, "Iox2Event") => (EndpointKind::IoxEvent, false),
-        (false, "Output") => (EndpointKind::Output, false),
-        (false, "RepeatedOutput") => (EndpointKind::Output, true),
-        (false, "OutputDefault") => (EndpointKind::OutputDefault, false),
-        (false, "RepeatedOutputDefault") => (EndpointKind::OutputDefault, true),
-        (false, "OutputUninit") => (EndpointKind::Uninit, false),
-        (false, "OutputSpan") => (EndpointKind::OutputSpan, false),
-        (false, "Iox2Output") => (EndpointKind::IoxOutput, false),
-        (false, "Iox2RepeatedOutput") => (EndpointKind::IoxOutput, true),
-        (false, "Iox2NotifyOutput") => (EndpointKind::IoxNotifier, false),
-        _ => {
-            return Err(syn::Error::new_spanned(
-                &ty,
-                "expected Input, OptionalInput, InputSpan, RequiredSpan, RepeatedInput, RequiredInput, RepeatedRequiredInput, Output, RepeatedOutput, OutputDefault, RepeatedOutputDefault, OutputUninit, OutputSpan, Iox2OptionalInput, Iox2RequiredInput, Iox2RepeatedInput, Iox2SpanInput, Iox2Output, Iox2RepeatedOutput, Iox2Event, or Iox2NotifyOutput",
-            ));
-        }
+    let Some(spec) = endpoint_type(&segment.ident.to_string(), Some(input)) else {
+        return Err(syn::Error::new_spanned(
+            &ty,
+            expected_endpoint_message(false),
+        ));
     };
+    let (kind, repeated) = (spec.kind, spec.repeated);
     if !input && (trigger.is_some() || keep_across_runs.is_some()) {
         return Err(syn::Error::new_spanned(
             &ty,

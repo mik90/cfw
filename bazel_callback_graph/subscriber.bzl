@@ -13,6 +13,32 @@ load(
 )
 load("//bazel_callback_graph:labels.bzl", "field_name", "info_label")
 
+_SUBSCRIBER_KINDS = [
+    "required",
+    "optional",
+    "span",
+    "required_span",
+    "repeated_required",
+    "repeated_optional",
+    "iox2_input",
+    "iox2_required_input",
+    "iox2_repeated_input",
+    "iox2_span",
+    "iox2_event",
+]
+
+_REPEATED_SUBSCRIBER_KINDS = [
+    "repeated_required",
+    "repeated_optional",
+    "iox2_repeated_input",
+]
+
+_FORWARDABLE_SUBSCRIBER_KINDS = [
+    "required",
+    "optional",
+    "required_span",
+]
+
 CfwSubscriberInfo = provider(
     doc = "A configured cfw subscriber endpoint.",
     fields = {
@@ -53,11 +79,7 @@ def _repeated_endpoint_info(label, channels, kind):
     return infos
 
 def _subscriber_info_impl(ctx):
-    repeated = ctx.attr.kind in [
-        "repeated_required",
-        "repeated_optional",
-        "iox2_repeated_input",
-    ]
+    repeated = ctx.attr.kind in _REPEATED_SUBSCRIBER_KINDS
     if repeated:
         channels = _repeated_endpoint_info(ctx.label.name, ctx.attr.channels, ctx.attr.kind)
         first = channels[0]
@@ -72,7 +94,7 @@ def _subscriber_info_impl(ctx):
         channel_name = channel.channel_name
         payload_type = channel.payload_type
         forwarded = channel.kind == "forwarded"
-    if ctx.attr.forwardable and ctx.attr.kind not in ["required", "optional", "required_span"]:
+    if ctx.attr.forwardable and ctx.attr.kind not in _FORWARDABLE_SUBSCRIBER_KINDS:
         fail(
             "%s: forwardable applies to required, optional, or required_span inputs only" % ctx.label.name,
         )
@@ -129,32 +151,16 @@ def _subscriber_impl(
         min_count = 0,
         forwardable = False,
         **kwargs):
-    if kind not in [
-        "required",
-        "optional",
-        "span",
-        "required_span",
-        "repeated_required",
-        "repeated_optional",
-        "iox2_input",
-        "iox2_required_input",
-        "iox2_repeated_input",
-        "iox2_span",
-        "iox2_event",
-    ]:
+    if kind not in _SUBSCRIBER_KINDS:
         fail(
-            "subscriber '%s': kind must be required, optional, span, required_span, repeated_required, repeated_optional, iox2_input, iox2_required_input, iox2_repeated_input, iox2_span, or iox2_event" % name,
+            "subscriber '%s': kind must be one of: %s" % (name, ", ".join(_SUBSCRIBER_KINDS)),
         )
     if kind == "required_span":
         if min_count <= 0:
             fail("subscriber '%s': required_span requires a positive min_count" % name)
     elif min_count != 0:
         fail("subscriber '%s': min_count applies to required_span only" % name)
-    repeated = kind in [
-        "repeated_required",
-        "repeated_optional",
-        "iox2_repeated_input",
-    ]
+    repeated = kind in _REPEATED_SUBSCRIBER_KINDS
     if repeated:
         if channel != None:
             fail("subscriber '%s': repeated kinds must use channels instead of channel" % name)
@@ -167,7 +173,7 @@ def _subscriber_impl(
         if channels:
             fail("subscriber '%s': channels applies to repeated kinds only" % name)
         payload_channel = channel
-    if forwardable and kind not in ["required", "optional", "required_span"]:
+    if forwardable and kind not in _FORWARDABLE_SUBSCRIBER_KINDS:
         fail(
             "subscriber '%s': forwardable applies to required, optional, or required_span inputs only" % name,
         )
@@ -224,19 +230,7 @@ cfw_subscriber = macro(
         ),
         "kind": attr.string(
             default = "required",
-            values = [
-                "required",
-                "optional",
-                "span",
-                "required_span",
-                "repeated_required",
-                "repeated_optional",
-                "iox2_input",
-                "iox2_required_input",
-                "iox2_repeated_input",
-                "iox2_span",
-                "iox2_event",
-            ],
+            values = _SUBSCRIBER_KINDS,
             configurable = False,
             doc = "Subscriber endpoint kind.",
         ),

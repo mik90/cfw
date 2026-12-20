@@ -20,6 +20,167 @@ pub enum EndpointKind {
     IoxNotifier,
 }
 
+#[derive(Clone, Copy)]
+pub struct EndpointTypeSpec {
+    pub name: &'static str,
+    pub kind: EndpointKind,
+    pub repeated: bool,
+    pub input: bool,
+}
+
+pub const ENDPOINT_TYPES: &[EndpointTypeSpec] = &[
+    EndpointTypeSpec {
+        name: "Input",
+        kind: EndpointKind::Input,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "RequiredInput",
+        kind: EndpointKind::Required,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "OptionalInput",
+        kind: EndpointKind::Input,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "InputSpan",
+        kind: EndpointKind::Input,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "RequiredSpan",
+        kind: EndpointKind::RequiredSpan,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "RepeatedInput",
+        kind: EndpointKind::Input,
+        repeated: true,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "RepeatedRequiredInput",
+        kind: EndpointKind::Required,
+        repeated: true,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "Output",
+        kind: EndpointKind::Output,
+        repeated: false,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "OutputDefault",
+        kind: EndpointKind::OutputDefault,
+        repeated: false,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "OutputUninit",
+        kind: EndpointKind::Uninit,
+        repeated: false,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "OutputSpan",
+        kind: EndpointKind::OutputSpan,
+        repeated: false,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "RepeatedOutput",
+        kind: EndpointKind::Output,
+        repeated: true,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "RepeatedOutputDefault",
+        kind: EndpointKind::OutputDefault,
+        repeated: true,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "Iox2OptionalInput",
+        kind: EndpointKind::IoxInput,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "Iox2RequiredInput",
+        kind: EndpointKind::IoxRequired,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "Iox2RepeatedInput",
+        kind: EndpointKind::IoxInput,
+        repeated: true,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "Iox2SpanInput",
+        kind: EndpointKind::IoxSpan,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "Iox2Output",
+        kind: EndpointKind::IoxOutput,
+        repeated: false,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "Iox2RepeatedOutput",
+        kind: EndpointKind::IoxOutput,
+        repeated: true,
+        input: false,
+    },
+    EndpointTypeSpec {
+        name: "Iox2Event",
+        kind: EndpointKind::IoxEvent,
+        repeated: false,
+        input: true,
+    },
+    EndpointTypeSpec {
+        name: "Iox2NotifyOutput",
+        kind: EndpointKind::IoxNotifier,
+        repeated: false,
+        input: false,
+    },
+];
+
+pub fn endpoint_type(name: &str, input: Option<bool>) -> Option<&'static EndpointTypeSpec> {
+    ENDPOINT_TYPES
+        .iter()
+        .find(|spec| spec.name == name && input.is_none_or(|expected| spec.input == expected))
+}
+
+pub fn endpoint_type_names(filter: impl Fn(&EndpointTypeSpec) -> bool) -> String {
+    ENDPOINT_TYPES
+        .iter()
+        .filter(|spec| filter(spec))
+        .map(|spec| spec.name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub fn expected_endpoint_message(include_context: bool) -> String {
+    let names = endpoint_type_names(|_| true);
+    if include_context {
+        format!("expected {names}, or &Context")
+    } else {
+        format!("expected {names}")
+    }
+}
+
 #[derive(Clone)]
 pub struct ForwardedFamily {
     pub message: Type,
@@ -151,7 +312,10 @@ pub fn validate_endpoints(endpoints: &[Endpoint]) -> syn::Result<()> {
             ) {
                 return Err(syn::Error::new_spanned(
                     &endpoint.name,
-                    "repeated endpoints support Input, RequiredInput, Output, OutputDefault, Iox2RepeatedInput, and Iox2RepeatedOutput only",
+                    format!(
+                        "repeated endpoints support {} only",
+                        endpoint_type_names(|spec| spec.repeated)
+                    ),
                 ));
             }
         }
