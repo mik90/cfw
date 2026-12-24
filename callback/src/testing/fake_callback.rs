@@ -59,6 +59,12 @@ impl Callback for FakeCallback {
     fn reset_inputs(&mut self) -> Result<(), CallbackError> {
         Err(CallbackError::ResetUnsupported)
     }
+    fn has_triggering_inputs(&self) -> bool {
+        false
+    }
+    fn required_input_slots(&self) -> usize {
+        0
+    }
     fn recording_endpoints(&self) -> Option<Vec<EndpointDescriptor>> {
         None
     }
@@ -85,6 +91,9 @@ impl Callback for FakeCallback {
     }
     fn required_inputs_ready(&self) -> bool {
         self.required_inputs_ready
+    }
+    fn required_input_count(&self) -> Option<usize> {
+        None
     }
     fn run(&mut self, context: &Context) -> Result<(), LoanError> {
         (self.run_hook)(context)
@@ -123,6 +132,14 @@ impl<T: Send + Sync> Callback for FakePublisherCallback<'_, T> {
         Ok(())
     }
 
+    fn has_triggering_inputs(&self) -> bool {
+        false
+    }
+
+    fn required_input_slots(&self) -> usize {
+        0
+    }
+
     fn recording_endpoints(&self) -> Option<Vec<EndpointDescriptor>> {
         Some(vec![EndpointDescriptor {
             ordinal: self.ordinal,
@@ -135,9 +152,7 @@ impl<T: Send + Sync> Callback for FakePublisherCallback<'_, T> {
         }])
     }
 
-    fn run(&mut self, context: &Context) -> Result<(), LoanError> {
-        (self.body)(&mut self.publisher, context)
-    }
+    fn visit_prepared_messages(&self, _visit: &mut dyn FnMut(LoggedMessage)) {}
 
     fn visit_pending_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
         let ordinal = self.ordinal;
@@ -145,6 +160,34 @@ impl<T: Send + Sync> Callback for FakePublisherCallback<'_, T> {
             visit(LoggedMessage { ordinal, header });
         });
     }
+
+    fn set_waker(&mut self, _wake: WakeHandle) {}
+
+    fn has_pending_inputs(&self) -> bool {
+        false
+    }
+
+    fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
+
+    fn update_inputs(&mut self) {}
+
+    fn required_inputs_available(&self) -> bool {
+        self.required_inputs_ready()
+    }
+
+    fn required_inputs_ready(&self) -> bool {
+        true
+    }
+
+    fn required_input_count(&self) -> Option<usize> {
+        None
+    }
+
+    fn run(&mut self, context: &Context) -> Result<(), LoanError> {
+        (self.body)(&mut self.publisher, context)
+    }
+
+    fn finish_inputs(&mut self) {}
 
     fn flush_outputs(&mut self, timestamp: FrameworkTime) {
         assert!(!self.panic_on_flush, "flush failed");

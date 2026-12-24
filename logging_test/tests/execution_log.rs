@@ -231,6 +231,15 @@ impl Callback for CommitPanic<'_> {
     fn outputs_are_local(&self) -> bool {
         true
     }
+    fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
+        Err(callback::CallbackError::ResetUnsupported)
+    }
+    fn has_triggering_inputs(&self) -> bool {
+        false
+    }
+    fn required_input_slots(&self) -> usize {
+        0
+    }
     fn recording_endpoints(&self) -> Option<Vec<EndpointDescriptor>> {
         Some(vec![EndpointDescriptor {
             ordinal: 0,
@@ -242,14 +251,31 @@ impl Callback for CommitPanic<'_> {
             publisher_index: Some(self.output.publisher_index()),
         }])
     }
-    fn run(&mut self, _: &Context) -> Result<(), LoanError> {
-        self.output.publish(7)
-    }
+    fn visit_prepared_messages(&self, _visit: &mut dyn FnMut(LoggedMessage)) {}
     fn visit_pending_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
         self.output.visit_pending_headers(|header| {
             visit(LoggedMessage { ordinal: 0, header });
         });
     }
+    fn set_waker(&mut self, _wake: callback::wake::WakeHandle) {}
+    fn has_pending_inputs(&self) -> bool {
+        false
+    }
+    fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
+    fn update_inputs(&mut self) {}
+    fn required_inputs_available(&self) -> bool {
+        self.required_inputs_ready()
+    }
+    fn required_inputs_ready(&self) -> bool {
+        true
+    }
+    fn required_input_count(&self) -> Option<usize> {
+        None
+    }
+    fn run(&mut self, _: &Context) -> Result<(), LoanError> {
+        self.output.publish(7)
+    }
+    fn finish_inputs(&mut self) {}
     fn flush_outputs(&mut self, _: FrameworkTime) {
         panic!("commit failed");
     }

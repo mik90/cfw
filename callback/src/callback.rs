@@ -29,6 +29,47 @@ impl core::error::Error for CallbackError {}
 /// calling `run` directly.
 pub trait Callback: Send {
     /// Whether all outputs are known to avoid external transport delivery.
+    fn outputs_are_local(&self) -> bool;
+    /// Discard prepared and buffered inputs so an external snapshot can be injected.
+    fn reset_inputs(&mut self) -> Result<(), CallbackError>;
+    /// Whether any input can request execution without a timer.
+    fn has_triggering_inputs(&self) -> bool;
+    /// Number of native required inputs that gate scheduling.
+    fn required_input_slots(&self) -> usize;
+    fn recording_endpoints(&self) -> Option<Vec<crate::execution_log_schema::EndpointDescriptor>>;
+    fn visit_prepared_messages(
+        &self,
+        visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
+    );
+    fn visit_pending_messages(
+        &self,
+        visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
+    );
+    fn set_waker(&mut self, wake: crate::wake::WakeHandle);
+    fn has_pending_inputs(&self) -> bool;
+    fn visit_channel_names(&self, visit: &mut dyn FnMut(&str));
+    fn update_inputs(&mut self);
+    /// Preflight readiness may include incoming queues. It must not consume them.
+    fn required_inputs_available(&self) -> bool;
+    /// Readiness of the prepared read buffers, excluding later publications.
+    fn required_inputs_ready(&self) -> bool;
+    /// Buffered message count across required inputs, or `None` when the
+    /// callback has no required inputs.
+    fn required_input_count(&self) -> Option<usize>;
+    fn run(&mut self, context: &Context) -> Result<(), LoanError>;
+    fn finish_inputs(&mut self);
+    fn flush_outputs(&mut self, timestamp: FrameworkTime);
+    fn discard_outputs(&mut self);
+}
+
+impl<F> Callback for F
+where
+    F: FnMut(FrameworkTime) -> Result<(), LoanError> + Send,
+{
+    fn run(&mut self, context: &Context) -> Result<(), LoanError> {
+        self(context.now())
+    }
+    /// Whether all outputs are known to avoid external transport delivery.
     fn outputs_are_local(&self) -> bool {
         false
     }
@@ -75,54 +116,6 @@ pub trait Callback: Send {
     /// callback has no required inputs.
     fn required_input_count(&self) -> Option<usize> {
         None
-    }
-    fn run(&mut self, context: &Context) -> Result<(), LoanError>;
-    fn finish_inputs(&mut self) {}
-    fn flush_outputs(&mut self, _timestamp: FrameworkTime) {}
-    fn discard_outputs(&mut self) {}
-}
-
-impl<F> Callback for F
-where
-    F: FnMut(FrameworkTime) -> Result<(), LoanError> + Send,
-{
-    fn run(&mut self, context: &Context) -> Result<(), LoanError> {
-        self(context.now())
-    }
-    /// Whether all outputs are known to avoid external transport delivery.
-    fn outputs_are_local(&self) -> bool {
-        false
-    }
-    /// Discard prepared and buffered inputs so an external snapshot can be injected.
-    fn reset_inputs(&mut self) -> Result<(), CallbackError> {
-        Err(CallbackError::ResetUnsupported)
-    }
-    fn recording_endpoints(&self) -> Option<Vec<crate::execution_log_schema::EndpointDescriptor>> {
-        None
-    }
-    fn visit_prepared_messages(
-        &self,
-        _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
-    ) {
-    }
-    fn visit_pending_messages(
-        &self,
-        _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
-    ) {
-    }
-    fn set_waker(&mut self, _wake: crate::wake::WakeHandle) {}
-    fn has_pending_inputs(&self) -> bool {
-        false
-    }
-    fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
-    fn update_inputs(&mut self) {}
-    /// Preflight readiness may include incoming queues. It must not consume them.
-    fn required_inputs_available(&self) -> bool {
-        self.required_inputs_ready()
-    }
-    /// Readiness of the prepared read buffers, excluding later publications.
-    fn required_inputs_ready(&self) -> bool {
-        true
     }
     fn finish_inputs(&mut self) {}
     fn flush_outputs(&mut self, _timestamp: FrameworkTime) {}

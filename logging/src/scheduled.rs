@@ -359,8 +359,29 @@ impl Callback for LogCallback<'_, '_> {
     fn outputs_are_local(&self) -> bool {
         true
     }
+    fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
+        Err(callback::CallbackError::ResetUnsupported)
+    }
     fn has_triggering_inputs(&self) -> bool {
         self.trigger.is_some()
+    }
+    fn required_input_slots(&self) -> usize {
+        0
+    }
+    fn recording_endpoints(
+        &self,
+    ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
+        None
+    }
+    fn visit_prepared_messages(
+        &self,
+        _visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
+    ) {
+    }
+    fn visit_pending_messages(
+        &self,
+        _visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
+    ) {
     }
     fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
         if let Some(trigger) = &mut self.trigger {
@@ -386,6 +407,9 @@ impl Callback for LogCallback<'_, '_> {
     fn required_inputs_ready(&self) -> bool {
         self.trigger.as_ref().is_none_or(FlushTrigger::ready)
     }
+    fn required_input_count(&self) -> Option<usize> {
+        None
+    }
     fn run(&mut self, context: &Context) -> Result<(), LoanError> {
         if let Some(trigger) = &self.trigger {
             trigger.clear();
@@ -399,4 +423,7 @@ impl Callback for LogCallback<'_, '_> {
             .flush_at(context.now);
         Ok(())
     }
+    fn finish_inputs(&mut self) {}
+    fn flush_outputs(&mut self, _timestamp: callback::time::FrameworkTime) {}
+    fn discard_outputs(&mut self) {}
 }

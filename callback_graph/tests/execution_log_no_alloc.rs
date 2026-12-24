@@ -90,6 +90,22 @@ impl Recorded {
 }
 
 impl Callback for Recorded {
+    fn outputs_are_local(&self) -> bool {
+        false
+    }
+
+    fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
+        Err(callback::CallbackError::ResetUnsupported)
+    }
+
+    fn has_triggering_inputs(&self) -> bool {
+        false
+    }
+
+    fn required_input_slots(&self) -> usize {
+        0
+    }
+
     fn run(&mut self, _context: &Context) -> Result<(), LoanError> {
         if self.fail {
             Err(LoanError::PendingBatchNotEmpty)
@@ -129,9 +145,33 @@ impl Callback for Recorded {
         visit(self.output);
     }
 
+    fn set_waker(&mut self, _wake: callback::wake::WakeHandle) {}
+
+    fn has_pending_inputs(&self) -> bool {
+        false
+    }
+
+    fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
+
+    fn update_inputs(&mut self) {}
+
+    fn required_inputs_available(&self) -> bool {
+        self.required_inputs_ready()
+    }
+
     fn required_inputs_ready(&self) -> bool {
         true
     }
+
+    fn required_input_count(&self) -> Option<usize> {
+        None
+    }
+
+    fn finish_inputs(&mut self) {}
+
+    fn flush_outputs(&mut self, _timestamp: FrameworkTime) {}
+
+    fn discard_outputs(&mut self) {}
 }
 
 #[test]

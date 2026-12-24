@@ -101,8 +101,40 @@ fn arrival_after_input_snapshot_does_not_make_an_empty_required_view_ready() {
         fn outputs_are_local(&self) -> bool {
             self.inner.outputs_are_local()
         }
+        fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
+            self.inner.reset_inputs()
+        }
         fn has_triggering_inputs(&self) -> bool {
             self.inner.has_triggering_inputs()
+        }
+        fn required_input_slots(&self) -> usize {
+            self.inner.required_input_slots()
+        }
+        fn recording_endpoints(
+            &self,
+        ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
+            self.inner.recording_endpoints()
+        }
+        fn visit_prepared_messages(
+            &self,
+            visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
+        ) {
+            self.inner.visit_prepared_messages(visit);
+        }
+        fn visit_pending_messages(
+            &self,
+            visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
+        ) {
+            self.inner.visit_pending_messages(visit);
+        }
+        fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
+            self.inner.set_waker(wake);
+        }
+        fn has_pending_inputs(&self) -> bool {
+            self.inner.has_pending_inputs()
+        }
+        fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {
+            self.inner.visit_channel_names(visit);
         }
         fn update_inputs(&mut self) {
             self.inner.update_inputs();
@@ -113,6 +145,9 @@ fn arrival_after_input_snapshot_does_not_make_an_empty_required_view_ready() {
         }
         fn required_inputs_ready(&self) -> bool {
             self.inner.required_inputs_ready()
+        }
+        fn required_input_count(&self) -> Option<usize> {
+            self.inner.required_input_count()
         }
         fn run(&mut self, ctx: &Context) -> Result<(), LoanError> {
             self.inner.run(ctx)
