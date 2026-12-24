@@ -1,8 +1,9 @@
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 use exact_replay_executor::{DivergencePolicy, ExactReplayConfig};
 use fizz_buzz_application::{BuildError, with_exact_replay, with_recording, with_replay_graph};
 use live_replay_executor::{LiveReplayConfig, LiveReplayExecutor};
 use std::{
+    num::{NonZeroU64, NonZeroUsize},
     path::PathBuf,
     sync::{
         Arc,
@@ -32,6 +33,16 @@ enum Command {
     RecordSimulation(RecordSimulationArgs),
 }
 
+#[derive(Args, Debug, Clone, Copy, Default)]
+struct SnapshotArgs {
+    /// Do not include optional callback inputs in snapshots
+    #[arg(long)]
+    no_snapshot_optional_inputs: bool,
+    /// Do not show callback input queue usage in snapshots
+    #[arg(long)]
+    no_snapshot_queue_usage: bool,
+}
+
 #[derive(Parser, Debug)]
 struct LiveArgs {
     /// Path to write logs
@@ -43,6 +54,11 @@ struct LiveArgs {
     /// Stop after this many collected strings; otherwise run until interrupted.
     #[arg(long)]
     count: Option<usize>,
+    /// Print combined live executor and callback snapshots every N milliseconds
+    #[arg(long)]
+    snapshot_period_ms: Option<NonZeroU64>,
+    #[command(flatten)]
+    snapshot: SnapshotArgs,
 }
 
 #[derive(Parser, Debug)]
@@ -56,6 +72,11 @@ struct LiveReplayArgs {
     /// Replay recorded strings directly (also supports logs with unlogged integers).
     #[arg(long)]
     strings_only: bool,
+    /// Print combined live executor and callback snapshots every N milliseconds
+    #[arg(long)]
+    snapshot_period_ms: Option<NonZeroU64>,
+    #[command(flatten)]
+    snapshot: SnapshotArgs,
 }
 
 #[derive(Parser, Debug)]
@@ -79,6 +100,11 @@ struct RecordSimulationArgs {
     /// Reproduce integers during exact replay instead of recording their payloads.
     #[arg(long)]
     no_log_integer: bool,
+    /// Print simulation snapshots after every N steps
+    #[arg(long)]
+    snapshot_every_steps: Option<NonZeroUsize>,
+    #[command(flatten)]
+    snapshot: SnapshotArgs,
 }
 
 fn main() -> Result<(), BuildError> {
@@ -110,16 +136,31 @@ fn main() -> Result<(), BuildError> {
     }
 }
 
+fn live_snapshot_config(
+    period_ms: Option<NonZeroU64>,
+    args: SnapshotArgs,
+) -> Option<live_executor::LiveSnapshotConfig> {
+    period_ms.map(|period| {
+        live_executor::LiveSnapshotConfig::stdout(Duration::from_millis(period.get()))
+            .include_optional_inputs(!args.no_snapshot_optional_inputs)
+            .include_queue_usage(!args.no_snapshot_queue_usage)
+    })
+}
+
 fn run_live(args: LiveArgs, term: &AtomicBool) -> Result<(), BuildError> {
     with_recording(
         &args.log_path,
         !args.no_log_integer,
         |graph, mut session, collected| {
-            live_executor::LiveExecutor::new(
+            let executor = live_executor::LiveExecutor::new(
                 callback_graph::ThreadPoolConfig::try_from(2).unwrap(),
                 graph,
-            )?
-            .run_with(|stop| -> Result<(), BuildError> {
+            )?;
+            let executor = match live_snapshot_config(args.snapshot_period_ms, args.snapshot) {
+                Some(snapshot) => executor.with_snapshot(snapshot)?,
+                None => executor,
+            };
+            executor.run_with(|stop| -> Result<(), BuildError> {
                 while !term.load(Ordering::Relaxed)
                     && !stop.is_stopped()
                     && !args.count.is_some_and(|count| collected.len() >= count)
@@ -163,6 +204,7 @@ fn run_live_replay(args: LiveReplayArgs, term: &AtomicBool) -> Result<(), BuildE
             LiveReplayConfig {
                 speed: args.speed,
                 denylist: fizz_buzz_application::replay_denylist(args.strings_only),
+                snapshot: live_snapshot_config(args.snapshot_period_ms, args.snapshot),
                 ..Default::default()
             },
         )?;
@@ -200,8 +242,95 @@ fn run_exact_replay(args: ExactReplayArgs, term: &AtomicBool) -> Result<(), Buil
 }
 
 fn run_record_simulation(args: RecordSimulationArgs) -> Result<(), BuildError> {
-    let values =
-        fizz_buzz_application::record_simulation(&args.log_path, !args.no_log_integer, args.count)?;
+    let snapshot_every = args.snapshot_every_steps.map(NonZeroUsize::get);
+    let include_optional_inputs = !args.snapshot.no_snapshot_optional_inputs;
+    let include_queue_usage = !args.snapshot.no_snapshot_queue_usage;
+    let mut step = 0;
+    let values = fizz_buzz_application::record_simulation(
+        &args.log_path,
+        !args.no_log_integer,
+        args.count,
+        |simulation| {
+            step += 1;
+            if snapshot_every.is_some_and(|every| step % every == 0) {
+                println!(
+                    "{}",
+                    simulation
+                        .snapshot()
+                        .include_optional_inputs(include_optional_inputs)
+                        .include_queue_usage(include_queue_usage)
+                );
+            }
+        },
+    )?;
     println!("Recorded {} strings", values.len());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_live_snapshot_configuration() {
+        let cli = Cli::try_parse_from([
+            "fizz-buzz",
+            "live",
+            "--log-path",
+            "fizz.ndjson",
+            "--snapshot-period-ms",
+            "250",
+            "--no-snapshot-optional-inputs",
+            "--no-snapshot-queue-usage",
+        ])
+        .unwrap();
+        let Command::Live(args) = cli.command else {
+            panic!("expected live command");
+        };
+        assert_eq!(args.snapshot_period_ms.unwrap().get(), 250);
+        assert!(args.snapshot.no_snapshot_optional_inputs);
+        assert!(args.snapshot.no_snapshot_queue_usage);
+    }
+
+    #[test]
+    fn parses_simulation_snapshot_configuration_and_rejects_zero() {
+        let cli = Cli::try_parse_from([
+            "fizz-buzz",
+            "record-simulation",
+            "--log-path",
+            "fizz.ndjson",
+            "--snapshot-every-steps",
+            "3",
+        ])
+        .unwrap();
+        let Command::RecordSimulation(args) = cli.command else {
+            panic!("expected record-simulation command");
+        };
+        assert_eq!(args.snapshot_every_steps.unwrap().get(), 3);
+        assert!(!args.snapshot.no_snapshot_optional_inputs);
+        assert!(!args.snapshot.no_snapshot_queue_usage);
+
+        assert!(
+            Cli::try_parse_from([
+                "fizz-buzz",
+                "record-simulation",
+                "--log-path",
+                "fizz.ndjson",
+                "--snapshot-every-steps",
+                "0",
+            ])
+            .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "fizz-buzz",
+                "live",
+                "--log-path",
+                "fizz.ndjson",
+                "--snapshot-period-ms",
+                "0",
+            ])
+            .is_err()
+        );
+    }
 }

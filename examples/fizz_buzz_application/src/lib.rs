@@ -76,12 +76,14 @@ pub fn record_simulation(
     path: &Path,
     log_integer: bool,
     count: usize,
+    mut on_step: impl FnMut(&simulation_executor::SimulationState<'_>),
 ) -> Result<Vec<String>, BuildError> {
     with_recording(path, log_integer, |graph, mut session, collected| {
         let mut simulation = simulation_executor::SimulationState::new(graph)?;
         while collected.len() < count {
             simulation.step()?;
             session.flush()?;
+            on_step(&simulation);
         }
         session.finish()?;
         Ok(collected.stored_strings())

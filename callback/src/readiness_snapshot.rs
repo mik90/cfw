@@ -36,11 +36,15 @@ pub struct CallbackReadinessSnapshot<'a> {
 }
 
 /// Snapshot a callback's input state for diagnostics and tests.
+///
+/// Optional inputs and queue usage are included by default. Use
+/// [`CallbackReadinessSnapshot::include_optional_inputs`] and
+/// [`CallbackReadinessSnapshot::include_queue_usage`] to produce a concise report.
 pub fn readiness_snapshot(callback: &dyn Callback) -> CallbackReadinessSnapshot<'_> {
     CallbackReadinessSnapshot {
         callback,
-        include_optional_inputs: false,
-        include_queue_usage: false,
+        include_optional_inputs: true,
+        include_queue_usage: true,
         indent: 0,
     }
 }
@@ -240,27 +244,22 @@ mod tests {
 
         assert_eq!(
             format!("{}", readiness_snapshot(&node)),
-            "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=no available=no\n  [2] channel=\"span\" required=yes trigger=no prepared=no available=no"
+            "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=0/1 available=no pending=0\n  [1] channel=\"notes\" required=no trigger=no prepared=0 available=no pending=0\n  [2] channel=\"span\" required=yes trigger=no prepared=0/2 available=no pending=0"
         );
         assert_eq!(
             format!(
                 "{}",
                 readiness_snapshot(&node)
-                    .include_optional_inputs(true)
-                    .include_queue_usage(true)
+                    .include_optional_inputs(false)
+                    .include_queue_usage(false)
             ),
-            "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=0/1 available=no pending=0\n  [1] channel=\"notes\" required=no trigger=no prepared=0 available=no pending=0\n  [2] channel=\"span\" required=yes trigger=no prepared=0/2 available=no pending=0"
+            "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=no available=no\n  [2] channel=\"span\" required=yes trigger=no prepared=no available=no"
         );
 
         numbers_publisher.publish(7).unwrap();
         flush_at(&mut numbers_publisher, 1);
         assert_eq!(
-            format!(
-                "{}",
-                readiness_snapshot(&node)
-                    .include_optional_inputs(true)
-                    .include_queue_usage(true)
-            ),
+            format!("{}", readiness_snapshot(&node)),
             "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=0/1 available=yes pending=1\n  [1] channel=\"notes\" required=no trigger=no prepared=0 available=no pending=0\n  [2] channel=\"span\" required=yes trigger=no prepared=0/2 available=no pending=0"
         );
 
@@ -275,12 +274,7 @@ mod tests {
         node.update_inputs();
         assert!(node.required_inputs_ready());
         assert_eq!(
-            format!(
-                "{}",
-                readiness_snapshot(&node)
-                    .include_optional_inputs(true)
-                    .include_queue_usage(true)
-            ),
+            format!("{}", readiness_snapshot(&node)),
             "ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=1/1 available=yes pending=1\n  [1] channel=\"notes\" required=no trigger=no prepared=1 available=yes pending=1\n  [2] channel=\"span\" required=yes trigger=no prepared=2/2 available=yes pending=2"
         );
     }
@@ -294,23 +288,18 @@ mod tests {
         );
         assert_eq!(
             format!("{}", readiness_snapshot(&node)),
+            "ready (no inputs)"
+        );
+        assert_eq!(
+            format!(
+                "{}",
+                readiness_snapshot(&node).include_optional_inputs(false)
+            ),
             "ready (no required inputs)"
         );
         assert_eq!(
-            format!(
-                "{}",
-                readiness_snapshot(&node)
-                    .include_optional_inputs(true)
-                    .indent(4)
-            ),
+            format!("{}", readiness_snapshot(&node).indent(4)),
             "    ready (no inputs)"
-        );
-        assert_eq!(
-            format!(
-                "{}",
-                readiness_snapshot(&node).include_optional_inputs(true)
-            ),
-            "ready (no inputs)"
         );
     }
 }

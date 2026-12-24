@@ -13,9 +13,10 @@ use crate::pool_state::{NodeSchedulingState, Scheduler};
 
 /// Periodic live snapshot output.
 ///
-/// Enabling this spawns a dedicated thread that periodically locks each callback
-/// to read its input queues. Snapshotting can delay callback execution and is
-/// intended for verbose diagnostics, not regular execution.
+/// Optional inputs and queue usage are included by default. Enabling this spawns
+/// a dedicated thread that periodically locks each callback to read its input
+/// queues. Snapshotting can delay callback execution and is intended for verbose
+/// diagnostics, not regular execution.
 pub struct LiveSnapshotConfig {
     pub(crate) period: Duration,
     include_optional_inputs: bool,
@@ -28,8 +29,8 @@ impl LiveSnapshotConfig {
     pub fn new(period: Duration, output: impl FnMut(&str) + Send + 'static) -> Self {
         Self {
             period,
-            include_optional_inputs: false,
-            include_queue_usage: false,
+            include_optional_inputs: true,
+            include_queue_usage: true,
             output: Box::new(output),
         }
     }
@@ -223,7 +224,7 @@ mod tests {
         );
         assert_eq!(
             buffer,
-            "live snapshot time=3.0 active=1 completed=0 stopped=false\n  [0] \"alpha\" pool=0 state=queued next_requested=none\n    ready (no required inputs)\n"
+            "live snapshot time=3.0 active=1 completed=0 stopped=false\n  [0] \"alpha\" pool=0 state=queued next_requested=none\n    ready (no inputs)\n"
         );
     }
 
@@ -274,7 +275,7 @@ mod tests {
             });
             let snapshot = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
             assert!(snapshot.contains("[0] \"alpha\" pool=0 state=idle"));
-            assert!(snapshot.contains("ready (no required inputs)"));
+            assert!(snapshot.contains("ready (no inputs)"));
             stop.request_stop();
             handle.join().unwrap();
         });

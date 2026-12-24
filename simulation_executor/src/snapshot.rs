@@ -95,6 +95,8 @@ impl<'a, 'graph_storage> Iterator for SimulationCallbackSnapshots<'a, 'graph_sto
 }
 
 /// Snapshot of simulation scheduling and callback input state.
+///
+/// Optional inputs and queue usage are included by default.
 pub struct SimulationSnapshot<'a, 'graph_storage> {
     state: &'a SimulationState<'graph_storage>,
     include_optional_inputs: bool,
@@ -105,8 +107,8 @@ impl<'a, 'graph_storage> SimulationSnapshot<'a, 'graph_storage> {
     pub(crate) fn new(state: &'a SimulationState<'graph_storage>) -> Self {
         Self {
             state,
-            include_optional_inputs: false,
-            include_queue_usage: false,
+            include_optional_inputs: true,
+            include_queue_usage: true,
         }
     }
 
@@ -207,17 +209,17 @@ mod tests {
         let mut state = SimulationState::new(builder.build().unwrap()).unwrap();
         assert_eq!(
             format!("{}", state.snapshot()),
-            "simulation time=0.0 steps=0 failed=no\n  [0] \"tick\" pool=0 state=requested requested=yes input_requested=no next_requested=0.0\n    ready (no required inputs)"
+            "simulation time=0.0 steps=0 failed=no\n  [0] \"tick\" pool=0 state=requested requested=yes input_requested=no next_requested=0.0\n    ready (no inputs)"
         );
         state.step().unwrap();
         assert_eq!(
             format!("{}", state.snapshot()),
-            "simulation time=5.0 steps=1 failed=no\n  [0] \"tick\" pool=0 state=idle requested=no input_requested=no next_requested=15.0\n    ready (no required inputs)"
+            "simulation time=5.0 steps=1 failed=no\n  [0] \"tick\" pool=0 state=idle requested=no input_requested=no next_requested=15.0\n    ready (no inputs)"
         );
         state.step().unwrap();
         assert_eq!(
             format!("{}", state.snapshot()),
-            "simulation time=15.0 steps=2 failed=no\n  [0] \"tick\" pool=0 state=ready requested=yes input_requested=no ready_since=15.0 next_requested=15.0\n    ready (no required inputs)"
+            "simulation time=15.0 steps=2 failed=no\n  [0] \"tick\" pool=0 state=ready requested=yes input_requested=no ready_since=15.0 next_requested=15.0\n    ready (no inputs)"
         );
     }
 }

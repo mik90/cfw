@@ -3,7 +3,7 @@ mod clock;
 use callback::{executor::TimeSource, time::FrameworkTime};
 use callback_graph::{BuiltGraph, ThreadPoolConfig, ThreadPoolConfigList};
 pub use clock::{MonotonicClock, ReplayTimeSource};
-use live_executor::{LiveExecutor, StopSignal};
+use live_executor::{LiveExecutor, LiveSnapshotConfig, StopSignal};
 use logging::{ReplayFeed, ReplaySource, SortedLogStreamReader};
 use std::{
     collections::HashSet,
@@ -24,6 +24,7 @@ pub struct LiveReplayConfig {
     /// delayed periodic consumers to run before timer generation is stopped.
     pub tail_duration: Duration,
     pub denylist: HashSet<callback::ChannelName>,
+    pub snapshot: Option<LiveSnapshotConfig>,
 }
 impl Default for LiveReplayConfig {
     fn default() -> Self {
@@ -37,6 +38,7 @@ impl Default for LiveReplayConfig {
             drain_timeout: Duration::from_secs(10),
             tail_duration: Duration::ZERO,
             denylist: HashSet::new(),
+            snapshot: None,
         }
     }
 }
@@ -150,12 +152,17 @@ impl<'graph_storage, C: TimeSource + 'static> LiveReplayExecutor<'graph_storage,
             .map_err(LiveReplayError::Setup)?;
         let feed = ReplayFeed::new(reader, sources, std::mem::take(&mut config.denylist))
             .map_err(|e| LiveReplayError::Setup(e.to_string()))?;
-        let inner = LiveExecutor::new_multi_pool_with_time(
+        let mut inner = LiveExecutor::new_multi_pool_with_time(
             config.pool_threads.clone(),
             graph,
             clock.clone(),
         )
         .map_err(|e| LiveReplayError::Setup(e.to_string()))?;
+        if let Some(snapshot) = config.snapshot.take() {
+            inner = inner
+                .with_snapshot(snapshot)
+                .map_err(|e| LiveReplayError::Setup(e.to_string()))?;
+        }
         let control = ReplayControl {
             clock,
             stop: inner.stop_signal(),
