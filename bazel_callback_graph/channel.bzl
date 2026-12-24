@@ -94,6 +94,7 @@ pub type Payload<'a> =
     endpoint_reexport_src(
         name = name + "_src",
         content = content,
+        visibility = visibility,
     )
     rust_library(
         name = name,

@@ -250,14 +250,17 @@ def cfw_schedule_bridge(name, schedule, visibility, **kwargs):
       visibility: Visibility forwarded to the generated crate.
       **kwargs: Additional arguments forwarded to the generated crate.
     """
+    tags = kwargs.pop("tags", []) or []
     _callback_schedule_src(
         name = name + "_schedule_src",
         schedule = info_label(schedule) if schedule else None,
+        tags = tags,
     )
     rust_library(
         name = name + "_schedule_bridge",
         srcs = [":" + name + "_schedule_src"],
         deps = ([schedule] if schedule else []) + ["//callback_graph:callback_graph"],
+        tags = tags,
         visibility = visibility,
         **kwargs
     )

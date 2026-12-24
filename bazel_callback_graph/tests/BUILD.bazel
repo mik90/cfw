@@ -1,0 +1,103 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load(
+    "//bazel_callback_graph:defs.bzl",
+    "cfw_callback",
+    "cfw_channel",
+    "cfw_cxx_callback",
+    "cfw_subscriber",
+)
+load(
+    "//bazel_callback_graph/tests:analysis_tests.bzl",
+    "callback_info_test",
+    "channel_info_test",
+    "channel_src_actions_test",
+    "cxx_callback_requires_iox2_test",
+    "subscriber_info_test",
+)
+
+package(default_visibility = ["//visibility:public"])
+
+filegroup(
+    name = "implementation",
+    srcs = [],
+)
+
+cc_library(name = "cxx_implementation")
+
+cfw_channel(
+    name = "value_channel",
+    channel_name = "payload",
+    payload = "u64",
+)
+
+cfw_channel(
+    name = "iox2_channel",
+    payload = "u64",
+    transport = "iceoryx2",
+)
+
+cfw_subscriber(
+    name = "input",
+    channel = ":value_channel",
+    field = "value",
+    keep_across_runs = False,
+    kind = "optional",
+    queue_capacity = 4,
+    trigger = True,
+)
+
+cfw_subscriber(
+    name = "iox2_input",
+    channel = ":iox2_channel",
+    field = "input",
+    kind = "iox2_input",
+)
+
+cfw_callback(
+    name = "callback",
+    callback_name = "renamed",
+    input_channel_lists = {"value": [
+        "a",
+        "b",
+    ]},
+    input_channels = {"value": "overridden"},
+    rust_type = "::test_callbacks::Example",
+    subscribers = [":input"],
+    implementation = ":implementation",
+)
+
+cfw_cxx_callback(
+    name = "bad_cxx",
+    cxx_type = "BadCallback",
+    factory = "make_bad_callback",
+    headers = ["bad_callback.hpp"],
+    namespace = "cfw::test",
+    subscribers = [":iox2_input"],
+    tags = ["manual"],
+    implementation = ":cxx_implementation",
+)
+
+channel_info_test(
+    name = "channel_info_test",
+    target_under_test = ":value_channel_info",
+)
+
+channel_src_actions_test(
+    name = "channel_src_actions_test",
+    target_under_test = ":value_channel_src",
+)
+
+subscriber_info_test(
+    name = "subscriber_info_test",
+    target_under_test = ":input_info",
+)
+
+callback_info_test(
+    name = "callback_info_test",
+    target_under_test = ":callback",
+)
+
+cxx_callback_requires_iox2_test(
+    name = "cxx_callback_requires_iox2_test",
+    target_under_test = ":bad_cxx_cxx_decl",
+)

@@ -47,14 +47,26 @@ _CXX_PUBLISHER_KINDS = {
     "iox2_notifier": "Iox2NotifyOutput",
 }
 
-def _cxx_bridge_library(name, source, header, shim_header, include_prefix, deps, visibility = None, **kwargs):
+def _cxx_bridge_library(
+        name,
+        source,
+        header,
+        shim_header,
+        include_prefix,
+        deps,
+        tags = [],
+        visibility = None,
+        **kwargs):
     cc_library(
         name = "%s/include" % name,
         hdrs = [header, shim_header],
         deps = ["@cxx.rs//:core"],
+        tags = tags,
         visibility = visibility,
         **include_kwargs(include_prefix)
     )
+    library_kwargs = dict(kwargs)
+    library_kwargs["tags"] = tags
     cc_library(
         name = name,
         srcs = [source],
@@ -63,10 +75,18 @@ def _cxx_bridge_library(name, source, header, shim_header, include_prefix, deps,
             "//bazel:cxx_runtime",
         ],
         visibility = visibility,
-        **no_lint_library(kwargs)
+        **no_lint_library(library_kwargs)
     )
 
-def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "gen/", visibility = None, **kwargs):
+def _cfw_cxx_bridge(
+        name,
+        src,
+        deps = [],
+        include_prefix = "",
+        output_prefix = "gen/",
+        tags = [],
+        visibility = None,
+        **kwargs):
     """Generates a callback bridge from `define_cxx_callback!` declarations and compiles it.
 
     Internal helper for `cfw_cxx_callback`; not part of the public callback-graph API.
@@ -77,6 +97,7 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
       deps: Additional C++ dependencies for the generated bridge.
       include_prefix: Optional crate-name prefix for the generated header.
       output_prefix: Directory prefix for the generated Rust and C++ files.
+      tags: Tags forwarded to the generated targets.
       visibility: Visibility of the generated targets.
       **kwargs: Forwarded to the generated `cc_library`.
     """
@@ -95,6 +116,7 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
             combined,
             shim_header,
         ],
+        tags = tags,
         args = [
             "--callbacks",
             "$(location %s)" % src,
@@ -117,6 +139,7 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
             header,
             source,
         ],
+        tags = tags,
         args = [
             "$(location :%s)" % bridge,
             "-o",
@@ -130,11 +153,13 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
     native.alias(
         name = "%s/rust" % name,
         actual = ":%s" % combined,
+        tags = tags,
         visibility = visibility,
     )
     native.alias(
         name = "%s/header" % name,
         actual = ":%s" % header,
+        tags = tags,
         visibility = visibility,
     )
 
@@ -148,6 +173,7 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
             "//callback_cxx:bridge/include",
             "//callback_cxx:output_headers",
         ],
+        tags = tags,
         visibility = visibility,
         **kwargs
     )
@@ -397,6 +423,7 @@ def _cxx_callback_impl(
     rust_crate = name + "_rust"
     rust_name = rust_upper_camel_case(name)
     crate_name = field_name(name)
+    tags = kwargs.pop("tags", []) or []
     subscriber_info = [info_label(subscriber) for subscriber in subscribers]
     publisher_info = [info_label(publisher) for publisher in publishers]
 
@@ -411,6 +438,7 @@ def _cxx_callback_impl(
         publishers = publisher_info,
         subscribers = subscriber_info,
         rust_name = rust_name,
+        tags = tags,
         visibility = visibility,
     )
     _cfw_cxx_bridge(
@@ -419,11 +447,13 @@ def _cxx_callback_impl(
         deps = [implementation] + deps,
         include_prefix = include_prefix or native.package_name(),
         output_prefix = name + "_gen/",
+        tags = tags,
         visibility = visibility,
     )
     native.alias(
         name = name + "_include",
         actual = ":" + bridge + "/include",
+        tags = tags,
         visibility = visibility,
     )
     rust_library(
@@ -442,12 +472,14 @@ def _cxx_callback_impl(
             "@crates//:cxx-1.0.205",
         ] + (["//callback_iox2"] if iox2 else []) + rust_deps,
         proc_macro_deps = ["//callback_cxx_macros:callback_cxx_macros"],
+        tags = tags,
         visibility = visibility,
         **kwargs
     )
     cfw_schedule_bridge(
         name = name,
         schedule = schedule,
+        tags = tags,
         visibility = visibility,
         **kwargs
     )
@@ -463,6 +495,7 @@ def _cxx_callback_impl(
         rust_type = "::%s::%s" % (crate_name, rust_name),
         schedule = "::%s::__cfw_schedule()" % field_name(name + "_schedule_bridge"),
         subscribers = subscriber_info,
+        tags = tags,
         visibility = visibility,
     )
 
