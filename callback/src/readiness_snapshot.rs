@@ -32,6 +32,7 @@ pub struct CallbackReadinessSnapshot<'a> {
     callback: &'a dyn Callback,
     include_optional_inputs: bool,
     include_queue_usage: bool,
+    indent: usize,
 }
 
 /// Snapshot a callback's input state for diagnostics and tests.
@@ -40,6 +41,7 @@ pub fn readiness_snapshot(callback: &dyn Callback) -> CallbackReadinessSnapshot<
         callback,
         include_optional_inputs: false,
         include_queue_usage: false,
+        indent: 0,
     }
 }
 
@@ -55,14 +57,28 @@ impl CallbackReadinessSnapshot<'_> {
         self.include_queue_usage = include;
         self
     }
+
+    /// Indent every line by this many spaces when embedded in another report.
+    pub fn indent(mut self, spaces: usize) -> Self {
+        self.indent = spaces;
+        self
+    }
 }
 
 fn yes_no(value: bool) -> &'static str {
     if value { "yes" } else { "no" }
 }
 
+fn write_spaces(f: &mut fmt::Formatter<'_>, count: usize) -> fmt::Result {
+    for _ in 0..count {
+        f.write_str(" ")?;
+    }
+    Ok(())
+}
+
 impl fmt::Display for CallbackReadinessSnapshot<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write_spaces(f, self.indent)?;
         write!(
             f,
             "{}",
@@ -79,14 +95,20 @@ impl fmt::Display for CallbackReadinessSnapshot<'_> {
                 return;
             }
             wrote_input = true;
-            let result = write!(
-                f,
-                "\n  [{}] channel=\"{}\" required={} trigger={} ",
-                snapshot.input_index,
-                snapshot.channel,
-                yes_no(snapshot.required),
-                yes_no(snapshot.trigger),
-            );
+            let mut result = f.write_str("\n");
+            if result.is_ok() {
+                result = write_spaces(f, self.indent + 2);
+            }
+            if result.is_ok() {
+                result = write!(
+                    f,
+                    "[{}] channel=\"{}\" required={} trigger={} ",
+                    snapshot.input_index,
+                    snapshot.channel,
+                    yes_no(snapshot.required),
+                    yes_no(snapshot.trigger),
+                );
+            }
             if let Err(write_error) = result {
                 error = Err(write_error);
                 return;
@@ -273,6 +295,15 @@ mod tests {
         assert_eq!(
             format!("{}", readiness_snapshot(&node)),
             "ready (no required inputs)"
+        );
+        assert_eq!(
+            format!(
+                "{}",
+                readiness_snapshot(&node)
+                    .include_optional_inputs(true)
+                    .indent(4)
+            ),
+            "    ready (no inputs)"
         );
         assert_eq!(
             format!(

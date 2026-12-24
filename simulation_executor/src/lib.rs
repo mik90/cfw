@@ -12,6 +12,7 @@
 pub mod callback_execution;
 #[cfg(feature = "log_simulation")]
 pub mod log_simulation;
+pub mod snapshot;
 pub mod state;
 pub use callback::time::FrameworkTime;
 use callback_graph::{ThreadPoolConfig, ThreadPoolConfigList};
@@ -19,6 +20,7 @@ use callback_graph::{ThreadPoolConfig, ThreadPoolConfigList};
 pub use log_simulation::{
     CompletionReason, EofPolicy, LogSimulation, LogSimulationCompletion, LogSimulationOptions,
 };
+pub use snapshot::{SimulationCallbackSnapshot, SimulationCallbackState, SimulationSnapshot};
 pub use state::{SimulationState, StepError, StepResult};
 
 /// Simulated pool sizes are independent of the real workers executing a batch.

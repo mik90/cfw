@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 use crate::pool_state::Scheduler;
+use crate::snapshot::LiveSnapshotConfig;
 use crate::{
     LiveExecutorError, LiveExecutorStartError, StopSignal, ThreadFailure, pool_worker::work,
 };
@@ -23,6 +24,7 @@ pub struct LiveExecutor<'graph_storage, T: TimeSource = WallClock> {
     runtimes: Vec<Box<dyn RuntimeResource + 'graph_storage>>,
     foreign_sources: Vec<Box<dyn callback::ForeignInputSource + 'graph_storage>>,
     clock: T,
+    snapshot: Option<LiveSnapshotConfig>,
 }
 
 impl<'graph_storage> LiveExecutor<'graph_storage, WallClock> {
@@ -72,8 +74,9 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
                 ),
             });
         }
+        let names: Vec<_> = nodes.iter().map(|node| node.name.clone()).collect();
         let schedules: Vec<_> = nodes.iter().map(|node| node.schedule.clone()).collect();
-        let scheduler = Scheduler::new(&schedules, &pools);
+        let scheduler = Scheduler::new(&names, &schedules, &pools);
         Ok(Self {
             nodes,
             metadata,
@@ -81,11 +84,30 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
             runtimes: parts.runtimes,
             foreign_sources,
             clock,
+            snapshot: None,
         })
     }
 
     pub fn stop_signal(&self) -> StopSignal {
         StopSignal::new(self.scheduler.clone())
+    }
+
+    /// Emit periodic combined executor and callback snapshots during the run.
+    ///
+    /// Snapshots briefly lock each callback's mutex to inspect its inputs, so
+    /// enabling this can delay callback execution. It is intended for verbose
+    /// diagnostics.
+    pub fn with_snapshot(
+        mut self,
+        config: LiveSnapshotConfig,
+    ) -> Result<Self, LiveExecutorStartError> {
+        if config.period.is_zero() {
+            return Err(LiveExecutorStartError {
+                reason: "snapshot period must be nonzero".into(),
+            });
+        }
+        self.snapshot = Some(config);
+        Ok(self)
     }
 
     /// Wait for an external stop request or a worker failure.
@@ -116,6 +138,7 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
             runtimes,
             foreign_sources,
             clock,
+            snapshot,
         } = self;
         let clock = Arc::new(clock);
         let stop = StopSignal::new(scheduler.clone());
@@ -253,6 +276,31 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
                         }
                     }
                     spawn_index += 1;
+                }
+            }
+            if startup_error.is_none()
+                && let Some(snapshot) = snapshot
+            {
+                let handle_name = "cfw_snapshot".to_owned();
+                let thread_name = handle_name.clone();
+                let stop = stop.clone();
+                let scheduler = &scheduler;
+                let nodes = &nodes;
+                let clock = clock.as_ref();
+                let spawn = before_spawn(spawn_index).and_then(|()| {
+                    thread::Builder::new()
+                        .name(thread_name.clone())
+                        .spawn_scoped(scope, move || {
+                            let _stop_on_exit = StopOnExit(stop.clone());
+                            crate::snapshot::run_snapshot_thread(
+                                snapshot, scheduler, nodes, clock, &stop,
+                            );
+                            Ok(())
+                        })
+                });
+                match spawn {
+                    Ok(handle) => handles.push((handle_name, handle)),
+                    Err(error) => startup_error = Some(error),
                 }
             }
             let result = if startup_error.is_none() {

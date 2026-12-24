@@ -1,4 +1,5 @@
 use callback::wake::{Wake, WakeHandle};
+use callback::{CallbackName, time::FrameworkTime};
 use callback_graph::{CallbackSchedule, PoolIndex, ThreadPoolConfig, ThreadPoolConfigList};
 use crossbeam::channel::{self, Receiver, Sender};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicUsize, Ordering};
@@ -18,9 +19,39 @@ pub(crate) struct PoolState {
 }
 
 struct NodeState {
+    name: Arc<CallbackName>,
     state: AtomicU8,
     pool: PoolIndex,
     deadline: AtomicI64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NodeSchedulingState {
+    Idle,
+    Queued,
+    Running,
+    RunningRetriggered,
+    RunningReadinessChanged,
+    WaitingForInputs,
+}
+
+pub(crate) struct NodeSnapshot<'a> {
+    pub name: &'a str,
+    pub pool: PoolIndex,
+    pub state: NodeSchedulingState,
+    pub next_requested: Option<FrameworkTime>,
+}
+
+fn node_scheduling_state(state: u8) -> NodeSchedulingState {
+    match state {
+        IDLE => NodeSchedulingState::Idle,
+        QUEUED => NodeSchedulingState::Queued,
+        RUNNING => NodeSchedulingState::Running,
+        RETRIGGERED => NodeSchedulingState::RunningRetriggered,
+        WAITING => NodeSchedulingState::WaitingForInputs,
+        READINESS_CHANGED => NodeSchedulingState::RunningReadinessChanged,
+        _ => unreachable!("invalid scheduler node state"),
+    }
 }
 
 /// Scheduling metadata only: this may outlive a run, but owns no borrowed nodes.
@@ -44,7 +75,12 @@ pub(crate) struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(schedules: &[CallbackSchedule], configs: &ThreadPoolConfigList) -> Arc<Self> {
+    pub fn new(
+        names: &[Arc<CallbackName>],
+        schedules: &[CallbackSchedule],
+        configs: &ThreadPoolConfigList,
+    ) -> Arc<Self> {
+        debug_assert_eq!(names.len(), schedules.len());
         let pools = configs
             .iter_indexed()
             .map(|(pool, config)| {
@@ -70,14 +106,14 @@ impl Scheduler {
             poll_completed: AtomicUsize::new(0),
             stop_wakers: Mutex::new(Vec::new()),
             pools,
-            nodes: schedules
+            nodes: names
                 .iter()
-                .map(|s| NodeState {
+                .zip(schedules)
+                .map(|(name, schedule)| NodeState {
+                    name: name.clone(),
                     state: AtomicU8::new(IDLE),
-                    pool: s.pool,
-                    deadline: AtomicI64::new(
-                        callback::time::FrameworkTime::INVALID.to_nanoseconds(),
-                    ),
+                    pool: schedule.pool,
+                    deadline: AtomicI64::new(FrameworkTime::INVALID.to_nanoseconds()),
                 })
                 .collect(),
             stopped: AtomicBool::new(false),
@@ -90,6 +126,20 @@ impl Scheduler {
 
     pub fn is_stopped(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn active_count(&self) -> usize {
+        self.active.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn node_snapshot(&self, index: usize) -> NodeSnapshot<'_> {
+        let node = &self.nodes[index];
+        NodeSnapshot {
+            name: node.name.as_str(),
+            pool: node.pool,
+            state: node_scheduling_state(node.state.load(Ordering::Acquire)),
+            next_requested: self.deadline(index),
+        }
     }
     pub fn request_poll(&self) -> usize {
         let ticket = self.poll_requested.fetch_add(1, Ordering::AcqRel) + 1;
@@ -355,7 +405,8 @@ mod tests {
     #[test]
     fn readiness_changes_resume_only_an_outstanding_trigger() {
         let pools = ThreadPoolConfigList::try_from([1]).unwrap();
-        let scheduler = Scheduler::new(&[CallbackSchedule::input_triggered()], &pools);
+        let names = [Arc::new(CallbackName::from("node"))];
+        let scheduler = Scheduler::new(&names, &[CallbackSchedule::input_triggered()], &pools);
         let wake = scheduler.waker(0);
         wake.readiness_changed();
         assert!(scheduler.pools[0].work_rx.is_empty());
@@ -381,7 +432,8 @@ mod tests {
     #[test]
     fn repeated_triggers_coalesce_without_hot_path_allocation() {
         let pools = ThreadPoolConfigList::try_from([2]).unwrap();
-        let scheduler = Scheduler::new(&[CallbackSchedule::input_triggered()], &pools);
+        let names = [Arc::new(CallbackName::from("node"))];
+        let scheduler = Scheduler::new(&names, &[CallbackSchedule::input_triggered()], &pools);
         let wake = scheduler.waker(0);
         assert_no_alloc::assert_no_alloc(|| {
             for _ in 0..100 {

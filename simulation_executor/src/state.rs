@@ -1,6 +1,7 @@
 use crate::{
     FrameworkTime, SimulationConfig,
     callback_execution::{BatchExecutionError, BatchFailure, execute_callback_batch},
+    snapshot::SimulationSnapshot,
 };
 use callback::wake::Wake;
 use callback::{Callback, CallbackName};
@@ -52,12 +53,12 @@ pub struct StepResult {
     pub idle: bool,
 }
 
-struct NodeState {
-    input_requested: bool,
-    requested: bool,
-    ready_since: Option<FrameworkTime>,
-    busy_until: FrameworkTime,
-    next: Option<FrameworkTime>,
+pub(crate) struct NodeState {
+    pub(crate) input_requested: bool,
+    pub(crate) requested: bool,
+    pub(crate) ready_since: Option<FrameworkTime>,
+    pub(crate) busy_until: FrameworkTime,
+    pub(crate) next: Option<FrameworkTime>,
 }
 
 enum Action<'graph_storage> {
@@ -78,8 +79,8 @@ pub struct SimulationState<'graph_storage> {
     timers: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
     pub(crate) names: Vec<Arc<CallbackName>>,
-    schedules: Vec<CallbackSchedule>,
-    nodes: Vec<NodeState>,
+    pub(crate) schedules: Vec<CallbackSchedule>,
+    pub(crate) nodes: Vec<NodeState>,
     metadata: GraphMetadata,
     config: SimulationConfig,
     pub(crate) time: FrameworkTime,
@@ -201,6 +202,9 @@ impl<'graph_storage> SimulationState<'graph_storage> {
 
     pub fn current_time(&self) -> FrameworkTime {
         self.time
+    }
+    pub fn snapshot(&self) -> SimulationSnapshot<'_, 'graph_storage> {
+        SimulationSnapshot::new(self)
     }
     pub fn metadata(&self) -> &GraphMetadata {
         &self.metadata

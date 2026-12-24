@@ -171,6 +171,9 @@ impl<'graph_storage> LogSimulation<'graph_storage> {
             input_exhausted: self.input_exhausted(),
         })
     }
+    pub fn snapshot(&self) -> crate::SimulationSnapshot<'_, 'graph_storage> {
+        self.simulation.snapshot()
+    }
     pub fn current_time(&self) -> FrameworkTime {
         self.simulation.current_time()
     }
