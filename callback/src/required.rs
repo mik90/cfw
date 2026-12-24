@@ -15,9 +15,9 @@ pub struct RequiredStatus {
 
 impl RequiredStatus {
     pub(crate) fn new(required: usize, trigger_mask: usize) -> Arc<Self> {
-        debug_assert!(
+        assert!(
             required <= MAX_REQUIRED_INPUTS,
-            "Graph build should prevent going beyond max required inputs"
+            "Graph build should prevent us from going beyond max required inputs"
         );
         let required_mask = if required == 0 {
             0
