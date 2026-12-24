@@ -8,6 +8,7 @@ rust_library(
     name = "callback",
     srcs = glob(["src/**/*.rs"]),
     crate_features = [
+        "color",
         "macros",
         "serde",
         "std",
@@ -20,6 +21,7 @@ rust_test(
     name = "callback_unit_tests",
     crate = ":callback",
     crate_features = [
+        "color",
         "macros",
         "serde",
         "std",
@@ -52,6 +54,8 @@ miri_test(
         'feature="std"',
         "--cfg",
         'feature="testing"',
+        "--cfg",
+        'feature="color"',
     ],
     slow = True,
     deps = [

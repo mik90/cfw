@@ -51,25 +51,25 @@ fn reports_fizz_buzz_calculator_input_state() {
     );
 
     assert_eq!(
-        format!("{}", readiness_snapshot(callback)),
+        format!("{}", readiness_snapshot(callback).color(false)),
         "not ready\n  [0] channel=\"integer\" required=yes trigger=yes prepared=0/1 available=no pending=0"
     );
 
     input.publish(15).unwrap();
     input.flush(FrameworkTime::from_nanos(10));
     assert_eq!(
-        format!("{}", readiness_snapshot(callback)),
+        format!("{}", readiness_snapshot(callback).color(false)),
         "not ready\n  [0] channel=\"integer\" required=yes trigger=yes prepared=0/1 available=yes pending=1"
     );
 
     callback.update_inputs();
     assert_eq!(
-        format!("{}", readiness_snapshot(callback)),
+        format!("{}", readiness_snapshot(callback).color(false)),
         "ready\n  [0] channel=\"integer\" required=yes trigger=yes prepared=1/1 available=yes pending=1"
     );
     assert!(execute_callback(callback, &context).unwrap());
     assert_eq!(
-        format!("{}", readiness_snapshot(callback)),
+        format!("{}", readiness_snapshot(callback).color(false)),
         "not ready\n  [0] channel=\"integer\" required=yes trigger=yes prepared=0/1 available=no pending=0"
     );
 

@@ -3,6 +3,7 @@ use exact_replay_executor::{DivergencePolicy, ExactReplayConfig};
 use fizz_buzz_application::{BuildError, with_exact_replay, with_recording, with_replay_graph};
 use live_replay_executor::{LiveReplayConfig, LiveReplayExecutor};
 use std::{
+    io::IsTerminal,
     num::{NonZeroU64, NonZeroUsize},
     path::PathBuf,
     sync::{
@@ -17,6 +18,9 @@ struct Cli {
     /// Print graph and exit
     #[arg(long, global = true)]
     print: bool,
+    /// Disable ANSI colors in snapshot output
+    #[arg(long, global = true)]
+    no_color: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -128,26 +132,37 @@ fn main() -> Result<(), BuildError> {
         signal_hook::flag::register(signal_hook::consts::SIGTERM, term.clone())?;
         signal_hook::flag::register(signal_hook::consts::SIGINT, term.clone())?;
     }
+    let color = snapshot_color(
+        cli.no_color,
+        std::io::stdout().is_terminal(),
+        std::env::var_os("NO_COLOR").is_some(),
+    );
     match cli.command {
-        Command::Live(args) => run_live(args, &term),
-        Command::LiveReplay(args) => run_live_replay(args, &term),
+        Command::Live(args) => run_live(args, &term, color),
+        Command::LiveReplay(args) => run_live_replay(args, &term, color),
         Command::ExactReplay(args) => run_exact_replay(args, &term),
-        Command::RecordSimulation(args) => run_record_simulation(args),
+        Command::RecordSimulation(args) => run_record_simulation(args, color),
     }
+}
+
+fn snapshot_color(no_color_flag: bool, stdout_is_terminal: bool, no_color_env: bool) -> bool {
+    stdout_is_terminal && !no_color_flag && !no_color_env
 }
 
 fn live_snapshot_config(
     period_ms: Option<NonZeroU64>,
     args: SnapshotArgs,
+    color: bool,
 ) -> Option<live_executor::LiveSnapshotConfig> {
     period_ms.map(|period| {
         live_executor::LiveSnapshotConfig::stdout(Duration::from_millis(period.get()))
             .include_optional_inputs(!args.no_snapshot_optional_inputs)
             .include_queue_usage(!args.no_snapshot_queue_usage)
+            .color(color)
     })
 }
 
-fn run_live(args: LiveArgs, term: &AtomicBool) -> Result<(), BuildError> {
+fn run_live(args: LiveArgs, term: &AtomicBool, color: bool) -> Result<(), BuildError> {
     with_recording(
         &args.log_path,
         !args.no_log_integer,
@@ -156,7 +171,8 @@ fn run_live(args: LiveArgs, term: &AtomicBool) -> Result<(), BuildError> {
                 callback_graph::ThreadPoolConfig::try_from(2).unwrap(),
                 graph,
             )?;
-            let executor = match live_snapshot_config(args.snapshot_period_ms, args.snapshot) {
+            let executor = match live_snapshot_config(args.snapshot_period_ms, args.snapshot, color)
+            {
                 Some(snapshot) => executor.with_snapshot(snapshot)?,
                 None => executor,
             };
@@ -179,7 +195,7 @@ fn run_live(args: LiveArgs, term: &AtomicBool) -> Result<(), BuildError> {
     )
 }
 
-fn run_live_replay(args: LiveReplayArgs, term: &AtomicBool) -> Result<(), BuildError> {
+fn run_live_replay(args: LiveReplayArgs, term: &AtomicBool, color: bool) -> Result<(), BuildError> {
     with_replay_graph(args.strings_only, |graph, sources, collected| {
         let reader = logging::SortedLogStreamReader::from_path(&args.log_path, 1024)?;
         let selected = if args.strings_only {
@@ -204,7 +220,7 @@ fn run_live_replay(args: LiveReplayArgs, term: &AtomicBool) -> Result<(), BuildE
             LiveReplayConfig {
                 speed: args.speed,
                 denylist: fizz_buzz_application::replay_denylist(args.strings_only),
-                snapshot: live_snapshot_config(args.snapshot_period_ms, args.snapshot),
+                snapshot: live_snapshot_config(args.snapshot_period_ms, args.snapshot, color),
                 ..Default::default()
             },
         )?;
@@ -241,7 +257,7 @@ fn run_exact_replay(args: ExactReplayArgs, term: &AtomicBool) -> Result<(), Buil
     )
 }
 
-fn run_record_simulation(args: RecordSimulationArgs) -> Result<(), BuildError> {
+fn run_record_simulation(args: RecordSimulationArgs, color: bool) -> Result<(), BuildError> {
     let snapshot_every = args.snapshot_every_steps.map(NonZeroUsize::get);
     let include_optional_inputs = !args.snapshot.no_snapshot_optional_inputs;
     let include_queue_usage = !args.snapshot.no_snapshot_queue_usage;
@@ -259,6 +275,7 @@ fn run_record_simulation(args: RecordSimulationArgs) -> Result<(), BuildError> {
                         .snapshot()
                         .include_optional_inputs(include_optional_inputs)
                         .include_queue_usage(include_queue_usage)
+                        .color(color)
                 );
             }
         },
@@ -272,6 +289,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn colors_only_interactive_output_without_override() {
+        assert!(snapshot_color(false, true, false));
+        assert!(!snapshot_color(false, false, false));
+        assert!(!snapshot_color(true, true, false));
+        assert!(!snapshot_color(false, true, true));
+    }
+
+    #[test]
     fn parses_live_snapshot_configuration() {
         let cli = Cli::try_parse_from([
             "fizz-buzz",
@@ -282,6 +307,7 @@ mod tests {
             "250",
             "--no-snapshot-optional-inputs",
             "--no-snapshot-queue-usage",
+            "--no-color",
         ])
         .unwrap();
         let Command::Live(args) = cli.command else {
@@ -290,6 +316,7 @@ mod tests {
         assert_eq!(args.snapshot_period_ms.unwrap().get(), 250);
         assert!(args.snapshot.no_snapshot_optional_inputs);
         assert!(args.snapshot.no_snapshot_queue_usage);
+        assert!(cli.no_color);
     }
 
     #[test]

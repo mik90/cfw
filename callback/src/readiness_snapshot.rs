@@ -32,6 +32,7 @@ pub struct CallbackReadinessSnapshot<'a> {
     callback: &'a dyn Callback,
     include_optional_inputs: bool,
     include_queue_usage: bool,
+    color: bool,
     indent: usize,
 }
 
@@ -45,6 +46,7 @@ pub fn readiness_snapshot(callback: &dyn Callback) -> CallbackReadinessSnapshot<
         callback,
         include_optional_inputs: true,
         include_queue_usage: true,
+        color: true,
         indent: 0,
     }
 }
@@ -59,6 +61,12 @@ impl CallbackReadinessSnapshot<'_> {
     /// Show prepared and pending message counts instead of only yes/no state.
     pub fn include_queue_usage(mut self, include: bool) -> Self {
         self.include_queue_usage = include;
+        self
+    }
+
+    /// Enable or disable ANSI colors in the snapshot.
+    pub fn color(mut self, color: bool) -> Self {
+        self.color = color;
         self
     }
 
@@ -82,15 +90,15 @@ fn write_spaces(f: &mut fmt::Formatter<'_>, count: usize) -> fmt::Result {
 
 impl fmt::Display for CallbackReadinessSnapshot<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let style = crate::SnapshotStyle::new(self.color);
         write_spaces(f, self.indent)?;
-        write!(
+        style.write_value(
             f,
-            "{}",
             if self.callback.required_inputs_ready() {
                 "ready"
             } else {
                 "not ready"
-            }
+            },
         )?;
         let mut wrote_input = false;
         let mut error = Ok(());
@@ -99,50 +107,41 @@ impl fmt::Display for CallbackReadinessSnapshot<'_> {
                 return;
             }
             wrote_input = true;
-            let mut result = f.write_str("\n");
-            if result.is_ok() {
-                result = write_spaces(f, self.indent + 2);
-            }
-            if result.is_ok() {
-                result = write!(
-                    f,
-                    "[{}] channel=\"{}\" required={} trigger={} ",
-                    snapshot.input_index,
-                    snapshot.channel,
-                    yes_no(snapshot.required),
-                    yes_no(snapshot.trigger),
-                );
-            }
-            if let Err(write_error) = result {
-                error = Err(write_error);
-                return;
-            }
-            let result = if self.include_queue_usage {
-                match snapshot.min_count {
-                    Some(min_count) => write!(
-                        f,
-                        "prepared={}/{} available={} pending={}",
-                        snapshot.prepared_len,
-                        min_count,
-                        yes_no(snapshot.available),
-                        snapshot.pending_len,
-                    ),
-                    None => write!(
-                        f,
-                        "prepared={} available={} pending={}",
-                        snapshot.prepared_len,
-                        yes_no(snapshot.available),
-                        snapshot.pending_len,
-                    ),
+            let result = (|| -> fmt::Result {
+                f.write_str("\n")?;
+                write_spaces(f, self.indent + 2)?;
+                write!(f, "[{}] channel=", snapshot.input_index)?;
+                style.write_channel_name(f, snapshot.channel)?;
+                f.write_str(" required=")?;
+                style.write_value(f, yes_no(snapshot.required))?;
+                f.write_str(" trigger=")?;
+                style.write_value(f, yes_no(snapshot.trigger))?;
+                if self.include_queue_usage {
+                    match snapshot.min_count {
+                        Some(min_count) => {
+                            f.write_str(" prepared=")?;
+                            style.write_value(
+                                f,
+                                format_args!("{}/{}", snapshot.prepared_len, min_count),
+                            )?;
+                        }
+                        None => {
+                            f.write_str(" prepared=")?;
+                            style.write_value(f, snapshot.prepared_len)?;
+                        }
+                    }
+                    f.write_str(" available=")?;
+                    style.write_value(f, yes_no(snapshot.available))?;
+                    f.write_str(" pending=")?;
+                    style.write_value(f, snapshot.pending_len)?;
+                } else {
+                    f.write_str(" prepared=")?;
+                    style.write_value(f, yes_no(snapshot.ready))?;
+                    f.write_str(" available=")?;
+                    style.write_value(f, yes_no(snapshot.available))?;
                 }
-            } else {
-                write!(
-                    f,
-                    "prepared={} available={}",
-                    yes_no(snapshot.ready),
-                    yes_no(snapshot.available),
-                )
-            };
+                Ok(())
+            })();
             if let Err(write_error) = result {
                 error = Err(write_error);
             }
@@ -243,13 +242,14 @@ mod tests {
         );
 
         assert_eq!(
-            format!("{}", readiness_snapshot(&node)),
+            format!("{}", readiness_snapshot(&node).color(false)),
             "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=0/1 available=no pending=0\n  [1] channel=\"notes\" required=no trigger=no prepared=0 available=no pending=0\n  [2] channel=\"span\" required=yes trigger=no prepared=0/2 available=no pending=0"
         );
         assert_eq!(
             format!(
                 "{}",
                 readiness_snapshot(&node)
+                    .color(false)
                     .include_optional_inputs(false)
                     .include_queue_usage(false)
             ),
@@ -259,7 +259,7 @@ mod tests {
         numbers_publisher.publish(7).unwrap();
         flush_at(&mut numbers_publisher, 1);
         assert_eq!(
-            format!("{}", readiness_snapshot(&node)),
+            format!("{}", readiness_snapshot(&node).color(false)),
             "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=0/1 available=yes pending=1\n  [1] channel=\"notes\" required=no trigger=no prepared=0 available=no pending=0\n  [2] channel=\"span\" required=yes trigger=no prepared=0/2 available=no pending=0"
         );
 
@@ -274,7 +274,7 @@ mod tests {
         node.update_inputs();
         assert!(node.required_inputs_ready());
         assert_eq!(
-            format!("{}", readiness_snapshot(&node)),
+            format!("{}", readiness_snapshot(&node).color(false)),
             "ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=1/1 available=yes pending=1\n  [1] channel=\"notes\" required=no trigger=no prepared=1 available=yes pending=1\n  [2] channel=\"span\" required=yes trigger=no prepared=2/2 available=yes pending=2"
         );
     }
@@ -287,18 +287,20 @@ mod tests {
             |_: &(), _: &mut (), _: &Context| -> Result<(), LoanError> { Ok(()) },
         );
         assert_eq!(
-            format!("{}", readiness_snapshot(&node)),
+            format!("{}", readiness_snapshot(&node).color(false)),
             "ready (no inputs)"
         );
         assert_eq!(
             format!(
                 "{}",
-                readiness_snapshot(&node).include_optional_inputs(false)
+                readiness_snapshot(&node)
+                    .color(false)
+                    .include_optional_inputs(false)
             ),
             "ready (no required inputs)"
         );
         assert_eq!(
-            format!("{}", readiness_snapshot(&node).indent(4)),
+            format!("{}", readiness_snapshot(&node).color(false).indent(4)),
             "    ready (no inputs)"
         );
     }

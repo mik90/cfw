@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-callback = { path = "../callback", default-features = false }
+callback = { path = "../callback", default-features = false, features = ["color"] }
 callback_graph = { path = "../callback_graph", default-features = false }
 logging = { path = "../logging", default-features = false, features = ["serde"], optional = true }
 serde_json = { workspace = true, optional = true }

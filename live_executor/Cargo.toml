@@ -7,7 +7,7 @@ rust-version = "1.100"
 [lib]
 
 [dependencies]
-callback = { path = "../callback", default-features = false }
+callback = { path = "../callback", default-features = false, features = ["color"] }
 callback_graph = { path = "../callback_graph", default-features = false }
 crossbeam = "0.8"
 

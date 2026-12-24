@@ -56,7 +56,7 @@ pub struct StepResult {
 pub(crate) struct NodeState {
     pub(crate) input_requested: bool,
     pub(crate) requested: bool,
-    pub(crate) ready_since: Option<FrameworkTime>,
+    pub(crate) runnable_since: Option<FrameworkTime>,
     pub(crate) busy_until: FrameworkTime,
     pub(crate) next: Option<FrameworkTime>,
 }
@@ -189,7 +189,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             state.nodes.push(NodeState {
                 input_requested,
                 requested,
-                ready_since: None,
+                runnable_since: None,
                 busy_until: state.time,
                 next,
             });
@@ -347,9 +347,9 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 && node.busy_until <= self.time
                 && self.callbacks[index].required_inputs_available()
             {
-                node.ready_since.get_or_insert(self.time);
+                node.runnable_since.get_or_insert(self.time);
             } else {
-                node.ready_since = None;
+                node.runnable_since = None;
             }
         }
     }
@@ -397,7 +397,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             .nodes
             .iter()
             .enumerate()
-            .filter_map(|(index, node)| node.ready_since.map(|since| (since, index)))
+            .filter_map(|(index, node)| node.runnable_since.map(|since| (since, index)))
             .collect();
         candidates.sort_unstable();
         let mut free = self.free_threads();
@@ -412,7 +412,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         let mut rank = vec![None; self.callbacks.len()];
         for (position, &index) in selected.iter().enumerate() {
             rank[index] = Some(position);
-            self.nodes[index].ready_since = None;
+            self.nodes[index].runnable_since = None;
         }
         let mut batch = Vec::new();
         for (index, callback) in self.callbacks.iter_mut().enumerate() {
@@ -479,7 +479,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         self.refresh();
         let free = self.free_threads();
         let runnable = self.nodes.iter().enumerate().any(|(index, node)| {
-            node.ready_since.is_some() && free[self.schedules[index].pool.as_usize()] != 0
+            node.runnable_since.is_some() && free[self.schedules[index].pool.as_usize()] != 0
         });
         let next = self
             .nodes
@@ -495,7 +495,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         self.refresh();
         let free = self.free_threads();
         let runnable = self.nodes.iter().enumerate().any(|(index, node)| {
-            node.ready_since.is_some() && free[self.schedules[index].pool.as_usize()] != 0
+            node.runnable_since.is_some() && free[self.schedules[index].pool.as_usize()] != 0
         });
         let future = !self.actions.is_empty()
             || self.nodes.iter().any(|node| {

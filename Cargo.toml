@@ -51,6 +51,8 @@ large_stack_frames = "deny"
 dead_code = "allow" # Not ideal, but im iterating a lot and this is getting chatty
 
 [workspace.dependencies]
+# Optional snapshot coloring
+anstyle = "1.0.14"
 # Optional serde integration, just a default serialization setup
 serde = { version = "1.0.228", features = ["derive"] }
 # Optional in-place initialization support, core traits only

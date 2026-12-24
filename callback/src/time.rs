@@ -37,11 +37,17 @@ impl FrameworkTime {
         FrameworkTime::from_nanos(seconds * 1_000_000_000)
     }
 
-    /// Formats as $SECONDS.$NANOSECONDS, kidna like journalctl's `-o short-monotonic` but more sig figs
+    /// Formats as $SECONDS[.FRACTION], trimming trailing fractional zeros.
     pub fn fmt_as_fractional_sec(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let seconds = self.nanoseconds / 1_000_000_000;
-        let nanos = (self.nanoseconds % 1_000_000_000).abs();
-        write!(f, "{}.{}", seconds, nanos)
+        let mut nanos = (self.nanoseconds % 1_000_000_000).abs();
+        if nanos == 0 {
+            return write!(f, "{seconds}");
+        }
+        while nanos % 10 == 0 {
+            nanos /= 10;
+        }
+        write!(f, "{seconds}.{nanos}")
     }
 
     // Get current time via monotonic libc clock
@@ -213,6 +219,11 @@ mod tests {
     #[gtest]
     fn format_output() {
         expect_eq!(format!("{}", FrameworkTime::from_nanos(1)), "0.1");
+        expect_eq!(
+            format!("{}", FrameworkTime::from_nanos(501_000_000)),
+            "0.501"
+        );
+        expect_eq!(format!("{}", FrameworkTime::from_secs(3)), "3");
 
         expect_eq!(
             format!("{}", FrameworkTime::from_nanos(1) + Duration::from_secs(1)),

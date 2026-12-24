@@ -12,7 +12,7 @@ use crate::state::NodeState;
 pub enum SimulationCallbackState {
     Idle,
     Requested,
-    Ready,
+    Runnable,
     Busy,
 }
 
@@ -21,7 +21,7 @@ impl SimulationCallbackState {
         match self {
             Self::Idle => "idle",
             Self::Requested => "requested",
-            Self::Ready => "ready",
+            Self::Runnable => "runnable",
             Self::Busy => "busy",
         }
     }
@@ -30,8 +30,8 @@ impl SimulationCallbackState {
 fn callback_state(node: &NodeState, now: FrameworkTime) -> SimulationCallbackState {
     if node.busy_until > now {
         SimulationCallbackState::Busy
-    } else if node.ready_since.is_some() {
-        SimulationCallbackState::Ready
+    } else if node.runnable_since.is_some() {
+        SimulationCallbackState::Runnable
     } else if node.requested {
         SimulationCallbackState::Requested
     } else {
@@ -51,9 +51,10 @@ pub struct SimulationCallbackSnapshot<'a> {
     pub state: SimulationCallbackState,
     pub input_requested: bool,
     pub requested: bool,
-    pub ready_since: Option<FrameworkTime>,
+    pub runnable_since: Option<FrameworkTime>,
     pub busy_until: Option<FrameworkTime>,
-    pub next_requested: Option<FrameworkTime>,
+    /// Time until the next requested timed execution, relative to snapshot time.
+    pub next_requested_in: Option<FrameworkTime>,
     callback: &'a dyn Callback,
 }
 
@@ -86,9 +87,15 @@ impl<'a, 'graph_storage> Iterator for SimulationCallbackSnapshots<'a, 'graph_sto
             state: callback_state(node, self.state.time),
             input_requested: node.input_requested,
             requested: node.requested,
-            ready_since: node.ready_since,
+            runnable_since: node.runnable_since,
             busy_until,
-            next_requested: node.next,
+            next_requested_in: node.next.map(|next| {
+                FrameworkTime::from_nanos(
+                    next.to_nanoseconds()
+                        .saturating_sub(self.state.time.to_nanoseconds())
+                        .max(0),
+                )
+            }),
             callback: self.state.callbacks[index].as_ref(),
         })
     }
@@ -101,6 +108,7 @@ pub struct SimulationSnapshot<'a, 'graph_storage> {
     state: &'a SimulationState<'graph_storage>,
     include_optional_inputs: bool,
     include_queue_usage: bool,
+    color: bool,
 }
 
 impl<'a, 'graph_storage> SimulationSnapshot<'a, 'graph_storage> {
@@ -109,6 +117,7 @@ impl<'a, 'graph_storage> SimulationSnapshot<'a, 'graph_storage> {
             state,
             include_optional_inputs: true,
             include_queue_usage: true,
+            color: true,
         }
     }
 
@@ -134,6 +143,12 @@ impl<'a, 'graph_storage> SimulationSnapshot<'a, 'graph_storage> {
         self
     }
 
+    /// Enable or disable ANSI colors in callback names.
+    pub fn color(mut self, color: bool) -> Self {
+        self.color = color;
+        self
+    }
+
     pub fn callbacks(&self) -> SimulationCallbackSnapshots<'a, 'graph_storage> {
         SimulationCallbackSnapshots {
             state: self.state,
@@ -144,33 +159,36 @@ impl<'a, 'graph_storage> SimulationSnapshot<'a, 'graph_storage> {
 
 impl fmt::Display for SimulationSnapshot<'_, '_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "simulation time={} steps={} failed={}",
-            self.current_time(),
-            self.step_count(),
-            yes_no(self.failed()),
-        )?;
+        let style = callback::SnapshotStyle::new(self.color);
+        write!(f, "simulation time=")?;
+        style.write_value(f, self.current_time())?;
+        write!(f, " steps=")?;
+        style.write_value(f, self.step_count())?;
+        write!(f, " failed=")?;
+        style.write_value(f, yes_no(self.failed()))?;
         for callback in self.callbacks() {
-            write!(
-                f,
-                "\n  [{}] \"{}\" pool={} state={} requested={} input_requested={}",
-                callback.index,
-                callback.name,
-                callback.pool.as_usize(),
-                callback.state.as_str(),
-                yes_no(callback.requested),
-                yes_no(callback.input_requested),
-            )?;
-            if let Some(ready_since) = callback.ready_since {
-                write!(f, " ready_since={ready_since}")?;
+            write!(f, "\n  [{}] ", callback.index)?;
+            style.write_callback_name(f, callback.name)?;
+            write!(f, " pool=")?;
+            style.write_value(f, callback.pool.as_usize())?;
+            write!(f, " state=")?;
+            style.write_value(f, callback.state.as_str())?;
+            write!(f, " requested=")?;
+            style.write_value(f, yes_no(callback.requested))?;
+            write!(f, " input_requested=")?;
+            style.write_value(f, yes_no(callback.input_requested))?;
+            if let Some(runnable_since) = callback.runnable_since {
+                write!(f, " runnable_since=")?;
+                style.write_timestamp(f, runnable_since)?;
             }
             if let Some(busy_until) = callback.busy_until {
-                write!(f, " busy_until={busy_until}")?;
+                write!(f, " busy_until=")?;
+                style.write_timestamp(f, busy_until)?;
             }
-            match callback.next_requested {
-                Some(time) => write!(f, " next_requested={time}")?,
-                None => write!(f, " next_requested=none")?,
+            write!(f, " next_requested_in=")?;
+            match callback.next_requested_in {
+                Some(time) => style.write_timestamp(f, time)?,
+                None => style.write_value(f, "none")?,
             }
             write!(
                 f,
@@ -178,6 +196,7 @@ impl fmt::Display for SimulationSnapshot<'_, '_> {
                 callback::readiness_snapshot(callback.callback())
                     .include_optional_inputs(self.include_optional_inputs)
                     .include_queue_usage(self.include_queue_usage)
+                    .color(self.color)
                     .indent(4),
             )?;
         }
@@ -208,18 +227,31 @@ mod tests {
         );
         let mut state = SimulationState::new(builder.build().unwrap()).unwrap();
         assert_eq!(
-            format!("{}", state.snapshot()),
-            "simulation time=0.0 steps=0 failed=no\n  [0] \"tick\" pool=0 state=requested requested=yes input_requested=no next_requested=0.0\n    ready (no inputs)"
+            format!("{}", state.snapshot().color(false)),
+            "simulation time=0 steps=0 failed=no\n  [0] \"tick\" pool=0 state=requested requested=yes input_requested=no next_requested_in=0\n    ready (no inputs)"
         );
         state.step().unwrap();
         assert_eq!(
-            format!("{}", state.snapshot()),
-            "simulation time=5.0 steps=1 failed=no\n  [0] \"tick\" pool=0 state=idle requested=no input_requested=no next_requested=15.0\n    ready (no inputs)"
+            format!("{}", state.snapshot().color(false)),
+            "simulation time=5 steps=1 failed=no\n  [0] \"tick\" pool=0 state=idle requested=no input_requested=no next_requested_in=10\n    ready (no inputs)"
         );
         state.step().unwrap();
         assert_eq!(
-            format!("{}", state.snapshot()),
-            "simulation time=15.0 steps=2 failed=no\n  [0] \"tick\" pool=0 state=ready requested=yes input_requested=no ready_since=15.0 next_requested=15.0\n    ready (no inputs)"
+            format!("{}", state.snapshot().color(false)),
+            "simulation time=15 steps=2 failed=no\n  [0] \"tick\" pool=0 state=runnable requested=yes input_requested=no runnable_since=15 next_requested_in=0\n    ready (no inputs)"
         );
+    }
+
+    #[test]
+    fn colors_callback_names_when_enabled() {
+        let mut builder = GraphBuilder::new();
+        builder.add_scheduled_callback(
+            "tick",
+            CallbackSchedule::on_start().with_execution_duration(Duration::ZERO),
+            || Ok(|_: FrameworkTime| Ok(())),
+        );
+        let state = SimulationState::new(builder.build().unwrap()).unwrap();
+        let snapshot = format!("{}", state.snapshot().color(true));
+        assert!(snapshot.contains("  [0] \"\x1b[1m\x1b[33mtick\x1b[0m\" pool=\x1b[1m0\x1b[0m state=\x1b[1mrequested\x1b[0m"));
     }
 }
