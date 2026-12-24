@@ -132,7 +132,7 @@ cxx-format-check:
 cxx-tidy:
     #!/usr/bin/env bash
     set -euo pipefail
-    mapfile -t targets < <(bazel query 'kind("cc_.*", //...)')
+    mapfile -t targets < <(bazel query 'kind("cc_.*", //...) except attr(tags, "manual", //...)')
     bazel build --config=cxx-lint "${targets[@]}"
 
 cxx-check: cxx-format-check cxx-tidy
