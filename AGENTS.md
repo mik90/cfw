@@ -3,3 +3,4 @@
 - Do not focus on backwards compatability or any legacy constraints, we have no users 
 - Focus on human readability for code and comments, pretend that a junior engineer also works on this codebase
 - Avoid dynamic memory allocation after startup in live_executor
+- Only add default trait implementations if they notably simplify the code
