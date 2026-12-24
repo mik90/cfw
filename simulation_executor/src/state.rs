@@ -148,6 +148,17 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                     source: TimingError::MissingDuration,
                 });
             }
+            let required = node.callback.required_input_slots();
+            if required > callback::MAX_REQUIRED_INPUTS {
+                return Err(StepError::InvalidConfig(
+                    callback_graph::GraphBuildError::TooManyRequiredInputs {
+                        callback: node.name.as_ref().clone(),
+                        count: required,
+                        max: callback::MAX_REQUIRED_INPUTS,
+                    }
+                    .to_string(),
+                ));
+            }
             if !node
                 .schedule
                 .is_ever_runnable(node.callback.has_triggering_inputs())

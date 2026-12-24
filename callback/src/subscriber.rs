@@ -3,7 +3,7 @@ use base::double_buffer::{DoubleBuffer, ReadBufferGuard, WriteBufferHandle};
 
 use crate::message::{Message, MessageHeader};
 use crate::once::OnceLock;
-use crate::wake::{WakeHandle, WakeRegistration};
+use crate::wake::{InputWake, WakeHandle, WakeRegistration};
 use alloc::string::String;
 use alloc::sync::Arc;
 use core::cell::Cell;
@@ -17,6 +17,14 @@ pub struct Subscriber<'graph_storage, MessageType> {
     /// Read-buffer length after the last prepare. Required inputs use it to
     /// consume one exposed message only when the callback did not consume it.
     prepared_len: Cell<usize>,
+    /// Scheduler readiness slot for a required input.
+    required: Option<RequiredBinding>,
+}
+
+#[derive(Clone)]
+struct RequiredBinding {
+    wake: WakeHandle,
+    slot: usize,
 }
 
 impl<'graph_storage, MessageType> core::fmt::Debug for Subscriber<'graph_storage, MessageType> {
@@ -57,6 +65,7 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
             wake: Arc::new(OnceLock::new()),
             policy,
             prepared_len: Cell::new(0),
+            required: None,
         }
     }
 
@@ -88,9 +97,51 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
     /// this call observes `None` and also relies on the initial/readiness path.
     pub fn set_waker(&mut self, wake: WakeHandle) {
         assert!(
-            self.wake.set(wake).is_ok(),
+            self.wake.set(InputWake::Plain(wake)).is_ok(),
             "subscriber already attached to an executor"
         );
+    }
+
+    pub(crate) fn set_required_waker(&mut self, wake: WakeHandle, slot: usize) {
+        assert!(
+            self.required.is_none(),
+            "required input bound more than once"
+        );
+        assert!(
+            self.wake
+                .set(InputWake::Required {
+                    wake: wake.clone(),
+                    slot,
+                })
+                .is_ok(),
+            "subscriber already attached to an executor"
+        );
+        self.required = Some(RequiredBinding {
+            wake: wake.clone(),
+            slot,
+        });
+        if self.has_pending() {
+            wake.required_input_arrived(slot, false);
+        }
+    }
+
+    fn clear_required_bit(&self) {
+        if let Some(required) = &self.required {
+            required.wake.required_input_cleared(required.slot);
+        }
+    }
+
+    fn sync_retained_required_bit(&self) {
+        let Some(required) = &self.required else {
+            return;
+        };
+        if self.policy.trigger || self.has_pending() {
+            return;
+        }
+        required.wake.required_input_cleared(required.slot);
+        if self.has_pending() {
+            required.wake.required_input_arrived(required.slot, false);
+        }
     }
 
     /// Whether the read buffer or write buffer has elements
@@ -124,6 +175,7 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
                 guard.pop_front();
             }
         }
+        self.sync_retained_required_bit();
     }
 
     /// Consume the single message exposed by a required input, unless the
@@ -135,15 +187,18 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
                 read.pop_front();
             }
         }
+        self.sync_retained_required_bit();
     }
 
     /// Move pending publications into the bounded read buffer.
     pub fn update(&self) {
         self.buffer.drain_writer_to_reader();
         self.prepared_len.set(self.buffer.read_buffer().len());
+        self.sync_retained_required_bit();
     }
 
     pub fn clear(&self) {
+        self.clear_required_bit();
         self.buffer.clear();
     }
 
@@ -221,10 +276,17 @@ impl<'graph_storage, T> SubscriberWriter<'graph_storage, T> {
         // is already complete; in that mode only the wake is intentionally
         // omitted.
         if let Some(wake) = self.wake.get() {
-            if self.trigger {
-                wake.wake();
-            } else {
-                wake.readiness_changed();
+            match wake {
+                InputWake::Plain(wake) => {
+                    if self.trigger {
+                        wake.wake();
+                    } else {
+                        wake.readiness_changed();
+                    }
+                }
+                InputWake::Required { wake, slot } => {
+                    wake.required_input_arrived(*slot, self.trigger);
+                }
             }
         }
     }

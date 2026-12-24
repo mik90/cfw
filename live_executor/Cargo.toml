@@ -13,6 +13,7 @@ crossbeam = "0.8"
 
 [dev-dependencies]
 callback = { path = "../callback", features = ["testing"] }
+criterion = "0.5"
 
 [dev-dependencies.assert_no_alloc]
 # Only the git release has backtrace support
@@ -21,6 +22,10 @@ rev = "95120d996240a2c279a6067502e11b62d30563a6"
 # Disable default features so that we panic on allocations
 default-features = false
 features = ["backtrace"]
+
+[[bench]]
+name = "readiness"
+harness = false
 
 [lints]
 workspace = true

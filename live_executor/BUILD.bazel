@@ -1,5 +1,5 @@
 load("@crates//:defs.bzl", "all_crate_deps")
-load("//bazel:rust.bzl", "miri_test", "rust_library", "rust_test")
+load("//bazel:rust.bzl", "miri_test", "rust_benchmark", "rust_library", "rust_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -13,6 +13,15 @@ rust_test(
     name = "live_executor_unit_tests",
     crate = ":live_executor",
     deps = all_crate_deps(normal_dev = True),
+)
+
+rust_benchmark(
+    name = "readiness",
+    srcs = ["benches/readiness.rs"],
+    deps = [":live_executor"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
 )
 
 miri_test(

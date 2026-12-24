@@ -189,6 +189,10 @@ impl Callback for ExecutionLogRecorded<'_> {
         self.callback.has_triggering_inputs()
     }
 
+    fn required_input_slots(&self) -> usize {
+        self.callback.required_input_slots()
+    }
+
     fn visit_prepared_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
         self.callback.visit_prepared_messages(visit);
     }

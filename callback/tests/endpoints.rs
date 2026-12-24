@@ -1,10 +1,11 @@
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use base::arena::Arena;
 use callback::message::Message;
 use callback::time::FrameworkTime;
-use callback::{Forwarded, LoanError, Publisher, Subscriber, TakeEntry};
+use callback::wake::{Wake, WakeHandle};
+use callback::{Callback, Forwarded, LoanError, Publisher, Subscriber, TakeEntry};
 
 struct Counted(Arc<AtomicUsize>);
 
@@ -16,6 +17,71 @@ impl Drop for Counted {
 
 fn timestamp() -> FrameworkTime {
     FrameworkTime::from_nanos(123)
+}
+
+#[derive(Default)]
+struct RecordingWake {
+    arrived: Mutex<Vec<(usize, bool)>>,
+    prepared: Mutex<Vec<usize>>,
+}
+
+impl Wake for RecordingWake {
+    fn wake(&self) {}
+
+    fn readiness_changed(&self) {}
+
+    fn required_input_arrived(&self, slot: usize, trigger: bool) {
+        self.arrived.lock().unwrap().push((slot, trigger));
+    }
+
+    fn required_inputs_prepared(&self, slot_mask: usize) {
+        self.prepared.lock().unwrap().push(slot_mask);
+    }
+}
+
+#[test]
+fn required_inputs_bind_distinct_wake_slots_and_clear_together_on_prepare() {
+    use callback::{CallbackNode, Required, SubscriberPolicy};
+
+    let policy = SubscriberPolicy {
+        trigger: true,
+        keep_across_runs: false,
+    };
+    let first_arena = Arena::new(2);
+    let second_arena = Arena::new(2);
+    let first = Subscriber::with_policy(2, policy);
+    let second = Subscriber::with_policy(2, policy);
+    let mut first_publisher = Publisher::new(first_arena.allocator(), 2);
+    let mut second_publisher = Publisher::new(second_arena.allocator(), 2);
+    first_publisher.connect(&first);
+    second_publisher.connect(&second);
+
+    let mut node = CallbackNode::new(
+        (Required(first), Required(second)),
+        (),
+        |_: &(Required<Subscriber<'_, u32>>, Required<Subscriber<'_, u32>>),
+         _: &mut (),
+         _: &callback::Context|
+         -> Result<(), LoanError> { Ok(()) },
+    );
+    assert_eq!(node.required_input_slots(), 2);
+    let wake = Arc::new(RecordingWake::default());
+    let wake_handle: WakeHandle = wake.clone();
+    node.set_waker(wake_handle);
+
+    first_publisher.publish(1).unwrap();
+    first_publisher.flush(timestamp());
+    second_publisher.publish(2).unwrap();
+    second_publisher.flush(timestamp());
+    assert_eq!(
+        *wake.arrived.lock().unwrap(),
+        [(0, true), (1, true)],
+        "each required input should report its own slot"
+    );
+
+    node.update_inputs();
+    assert_eq!(*wake.prepared.lock().unwrap(), [0b11]);
+    assert!(node.required_inputs_ready());
 }
 
 #[test]

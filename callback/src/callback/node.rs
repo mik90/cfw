@@ -3,7 +3,7 @@ use crate::{
     CallbackError, Context, LoanError,
     execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage},
     time::FrameworkTime,
-    wake::WakeHandle,
+    wake::{WakeHandle, gated_wake},
 };
 use alloc::vec::Vec;
 
@@ -16,13 +16,21 @@ pub struct CallbackNode<I, O, F> {
     inputs: I,
     outputs: O,
     body: F,
+    required_group: Option<RequiredGroup>,
 }
+
+struct RequiredGroup {
+    wake: WakeHandle,
+    trigger_mask: usize,
+}
+
 impl<I, O, F> CallbackNode<I, O, F> {
     pub fn new(inputs: I, outputs: O, body: F) -> Self {
         Self {
             inputs,
             outputs,
             body,
+            required_group: None,
         }
     }
 }
@@ -37,6 +45,11 @@ where
         (self.body)(&self.inputs, &mut self.outputs, context)
     }
     fn update_inputs(&mut self) {
+        if let Some(group) = &self.required_group
+            && group.trigger_mask != 0
+        {
+            group.wake.required_inputs_prepared(group.trigger_mask);
+        }
         self.inputs.visit_mut(&mut Update);
     }
     fn finish_inputs(&mut self) {
@@ -47,7 +60,21 @@ where
         Ok(())
     }
     fn set_waker(&mut self, wake: WakeHandle) {
-        self.inputs.visit_mut(&mut Wake(wake));
+        let mut visitor = Wake {
+            wake: wake.clone(),
+            next_slot: 0,
+            trigger_mask: 0,
+        };
+        self.inputs.visit_mut(&mut visitor);
+        self.required_group = (visitor.next_slot > 0).then_some(RequiredGroup {
+            wake,
+            trigger_mask: visitor.trigger_mask,
+        });
+    }
+    fn required_input_slots(&self) -> usize {
+        let mut slots = RequiredSlots(0);
+        self.inputs.visit(&mut slots);
+        slots.0
     }
     fn has_pending_inputs(&self) -> bool {
         let mut pending = Pending(false);
@@ -135,10 +162,33 @@ impl InputVisitorMut for Clear {
         endpoint.clear();
     }
 }
-struct Wake(WakeHandle);
+struct Wake {
+    wake: WakeHandle,
+    next_slot: usize,
+    trigger_mask: usize,
+}
 impl InputVisitorMut for Wake {
     fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
-        endpoint.set_waker(self.0.clone());
+        if endpoint.is_required() {
+            let slot = self.next_slot;
+            self.next_slot += 1;
+            if endpoint.triggers_execution() {
+                self.trigger_mask |= 1usize << slot;
+            }
+            endpoint.set_required_waker(self.wake.clone(), slot);
+        } else if endpoint.triggers_execution() {
+            endpoint.set_waker(gated_wake(self.wake.clone()));
+        } else {
+            endpoint.set_waker(self.wake.clone());
+        }
+    }
+}
+struct RequiredSlots(usize);
+impl InputVisitor for RequiredSlots {
+    fn visit(&mut self, endpoint: &impl InputEndpoint) {
+        if endpoint.is_required() {
+            self.0 += 1;
+        }
     }
 }
 struct Pending(bool);

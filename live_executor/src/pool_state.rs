@@ -1,15 +1,17 @@
 use callback::wake::{Wake, WakeHandle};
 use callback_graph::{CallbackSchedule, PoolIndex, ThreadPoolConfig, ThreadPoolConfigList};
 use crossbeam::channel::{self, Receiver, Sender};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
-const IDLE: u8 = 0;
-const QUEUED: u8 = 1;
-const RUNNING: u8 = 2;
-const RETRIGGERED: u8 = 3;
-const WAITING: u8 = 4;
-const READINESS_CHANGED: u8 = 5;
+const IDLE: usize = 0;
+const QUEUED: usize = 1;
+const RUNNING: usize = 2;
+const RETRIGGERED: usize = 3;
+const WAITING: usize = 4;
+const READINESS_CHANGED: usize = 5;
+const STATE_MASK: usize = (1 << callback::wake::SCHEDULER_STATE_BITS) - 1;
+const READY_SHIFT: u32 = callback::wake::SCHEDULER_STATE_BITS;
 
 pub(crate) struct PoolState {
     pub config: ThreadPoolConfig,
@@ -18,9 +20,26 @@ pub(crate) struct PoolState {
 }
 
 struct NodeState {
-    state: AtomicU8,
+    /// Low bits hold scheduler state; high bits hold required-input readiness.
+    state: AtomicUsize,
+    required_mask: usize,
     pool: PoolIndex,
     deadline: AtomicI64,
+}
+
+impl NodeState {
+    fn ready(&self, state: usize) -> bool {
+        state & self.required_mask == self.required_mask
+    }
+}
+
+fn readiness_mask(count: usize) -> usize {
+    assert!(count <= callback::MAX_REQUIRED_INPUTS);
+    if count == 0 {
+        0
+    } else {
+        ((1usize << count) - 1) << READY_SHIFT
+    }
 }
 
 /// Scheduling metadata only: this may outlive a run, but owns no borrowed nodes.
@@ -44,7 +63,12 @@ pub(crate) struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(schedules: &[CallbackSchedule], configs: &ThreadPoolConfigList) -> Arc<Self> {
+    pub fn new(
+        schedules: &[CallbackSchedule],
+        configs: &ThreadPoolConfigList,
+        required_inputs: &[usize],
+    ) -> Arc<Self> {
+        assert_eq!(schedules.len(), required_inputs.len());
         let pools = configs
             .iter_indexed()
             .map(|(pool, config)| {
@@ -72,8 +96,10 @@ impl Scheduler {
             pools,
             nodes: schedules
                 .iter()
-                .map(|s| NodeState {
-                    state: AtomicU8::new(IDLE),
+                .zip(required_inputs)
+                .map(|(s, &required)| NodeState {
+                    state: AtomicUsize::new(IDLE),
+                    required_mask: readiness_mask(required),
                     pool: s.pool,
                     deadline: AtomicI64::new(
                         callback::time::FrameworkTime::INVALID.to_nanoseconds(),
@@ -232,13 +258,16 @@ impl Scheduler {
         if self.is_stopped() {
             return;
         }
-        let state = &self.nodes[node].state;
+        let node_state = &self.nodes[node];
+        let state = &node_state.state;
         let mut current = state.load(Ordering::Acquire);
         loop {
             // Even a coalesced notification performs a release RMW. This both
             // verifies the node has not changed state and publishes the queue
             // write to the worker's acquire claim of this node.
-            let next = match current {
+            let current_state = current & STATE_MASK;
+            let ready = node_state.ready(current);
+            let next_state = match current_state {
                 IDLE => {
                     if trigger {
                         QUEUED
@@ -246,24 +275,33 @@ impl Scheduler {
                         IDLE
                     }
                 }
-                WAITING => QUEUED,
+                WAITING => {
+                    if trigger || ready {
+                        QUEUED
+                    } else {
+                        WAITING
+                    }
+                }
                 RUNNING | READINESS_CHANGED => {
                     if trigger {
                         RETRIGGERED
-                    } else {
+                    } else if ready {
                         READINESS_CHANGED
+                    } else {
+                        current_state
                     }
                 }
-                QUEUED | RETRIGGERED => current,
+                QUEUED | RETRIGGERED => current_state,
                 _ => unreachable!(),
             };
-            let new_work = next == QUEUED && current != QUEUED;
+            let next = (current & !STATE_MASK) | next_state;
+            let new_work = next_state == QUEUED && current_state != QUEUED;
             if new_work {
                 self.active.fetch_add(1, Ordering::AcqRel);
             }
             match state.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => {
-                    if next == QUEUED && current != QUEUED {
+                    if next_state == QUEUED && current_state != QUEUED {
                         self.enqueue(node);
                     }
                     return;
@@ -278,6 +316,89 @@ impl Scheduler {
         }
     }
 
+    fn required_input_arrived(&self, node: usize, slot: usize, trigger: bool) {
+        if self.is_stopped() {
+            return;
+        }
+        let node_state = &self.nodes[node];
+        let state = &node_state.state;
+        let bit = 1usize << (READY_SHIFT as usize + slot);
+        let mut current = state.load(Ordering::Acquire);
+        loop {
+            let current_state = current & STATE_MASK;
+            let with_bit = current | bit;
+            let ready = node_state.ready(with_bit);
+            let next_state = if !ready {
+                current_state
+            } else if trigger {
+                match current_state {
+                    IDLE | WAITING => QUEUED,
+                    RUNNING | READINESS_CHANGED => RETRIGGERED,
+                    QUEUED | RETRIGGERED => current_state,
+                    _ => unreachable!(),
+                }
+            } else {
+                match current_state {
+                    IDLE => IDLE,
+                    WAITING => QUEUED,
+                    RUNNING | READINESS_CHANGED => READINESS_CHANGED,
+                    QUEUED | RETRIGGERED => current_state,
+                    _ => unreachable!(),
+                }
+            };
+            let next = (with_bit & !STATE_MASK) | next_state;
+            let new_work = next_state == QUEUED && current_state != QUEUED;
+            if new_work {
+                self.active.fetch_add(1, Ordering::AcqRel);
+            }
+            match state.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => {
+                    if next_state == QUEUED && current_state != QUEUED {
+                        self.enqueue(node);
+                    }
+                    return;
+                }
+                Err(actual) => {
+                    if new_work {
+                        self.active.fetch_sub(1, Ordering::AcqRel);
+                    }
+                    current = actual;
+                }
+            }
+        }
+    }
+
+    fn trigger_if_ready(&self, node: usize) {
+        if self.is_stopped() {
+            return;
+        }
+        let state = &self.nodes[node];
+        let current = state.state.load(Ordering::Acquire);
+        if state.ready(current) {
+            self.notify(node, true);
+        } else {
+            // Preserve release semantics for the queued message without scheduling.
+            self.notify(node, false);
+        }
+    }
+
+    fn required_input_cleared(&self, node: usize, slot: usize) {
+        self.required_inputs_prepared(node, 1usize << slot);
+    }
+
+    fn required_inputs_prepared(&self, node: usize, slot_mask: usize) {
+        if slot_mask == 0 {
+            return;
+        }
+        let state = &self.nodes[node].state;
+        let mask = slot_mask << READY_SHIFT;
+        let current = state.load(Ordering::Acquire);
+        if current & mask == 0 {
+            return;
+        }
+        state.fetch_and(!mask, Ordering::AcqRel);
+    }
+
     fn enqueue(&self, node: usize) {
         // At most one queue entry per node. Running nodes do not occupy the
         // queue, so a queue sized for its pool's node count cannot overflow.
@@ -288,17 +409,26 @@ impl Scheduler {
     }
 
     pub fn claim(&self, node: usize) {
-        assert_eq!(
-            self.nodes[node].state.swap(RUNNING, Ordering::AcqRel),
-            QUEUED
-        );
-    }
-
-    pub fn finish(&self, node: usize, executed: bool) {
         let state = &self.nodes[node].state;
         let mut current = state.load(Ordering::Acquire);
         loop {
-            let next = match current {
+            assert_eq!(current & STATE_MASK, QUEUED);
+            let next = (current & !STATE_MASK) | RUNNING;
+            match state.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
+                Ok(_) => return,
+                Err(actual) => current = actual,
+            }
+        }
+    }
+
+    pub fn finish(&self, node: usize, executed: bool) {
+        let node_state = &self.nodes[node];
+        let state = &node_state.state;
+        let mut current = state.load(Ordering::Acquire);
+        loop {
+            let current_state = current & STATE_MASK;
+            let ready = node_state.ready(current);
+            let next_state = match current_state {
                 RUNNING => {
                     if executed {
                         IDLE
@@ -309,16 +439,25 @@ impl Scheduler {
                 READINESS_CHANGED => {
                     if executed {
                         IDLE
-                    } else {
+                    } else if ready {
                         QUEUED
+                    } else {
+                        WAITING
                     }
                 }
-                RETRIGGERED => QUEUED,
+                RETRIGGERED => {
+                    if ready {
+                        QUEUED
+                    } else {
+                        WAITING
+                    }
+                }
                 _ => unreachable!("node must be running when released"),
             };
+            let next = (current & !STATE_MASK) | next_state;
             match state.compare_exchange_weak(current, next, Ordering::AcqRel, Ordering::Acquire) {
                 Ok(_) => {
-                    if next == QUEUED {
+                    if next_state == QUEUED {
                         self.enqueue(node);
                     } else {
                         self.completed.fetch_add(1, Ordering::AcqRel);
@@ -347,6 +486,26 @@ impl Wake for NodeWake {
             scheduler.trigger(self.node);
         }
     }
+    fn trigger_if_ready(&self) {
+        if let Some(scheduler) = self.scheduler.upgrade() {
+            scheduler.trigger_if_ready(self.node);
+        }
+    }
+    fn required_input_arrived(&self, slot: usize, trigger: bool) {
+        if let Some(scheduler) = self.scheduler.upgrade() {
+            scheduler.required_input_arrived(self.node, slot, trigger);
+        }
+    }
+    fn required_input_cleared(&self, slot: usize) {
+        if let Some(scheduler) = self.scheduler.upgrade() {
+            scheduler.required_input_cleared(self.node, slot);
+        }
+    }
+    fn required_inputs_prepared(&self, slot_mask: usize) {
+        if let Some(scheduler) = self.scheduler.upgrade() {
+            scheduler.required_inputs_prepared(self.node, slot_mask);
+        }
+    }
 }
 
 #[cfg(test)]
@@ -355,7 +514,7 @@ mod tests {
     #[test]
     fn readiness_changes_resume_only_an_outstanding_trigger() {
         let pools = ThreadPoolConfigList::try_from([1]).unwrap();
-        let scheduler = Scheduler::new(&[CallbackSchedule::input_triggered()], &pools);
+        let scheduler = Scheduler::new(&[CallbackSchedule::input_triggered()], &pools, &[0]);
         let wake = scheduler.waker(0);
         wake.readiness_changed();
         assert!(scheduler.pools[0].work_rx.is_empty());
@@ -379,9 +538,32 @@ mod tests {
         scheduler.finish(node, true);
     }
     #[test]
+    fn required_inputs_gate_scheduling_until_all_slots_are_ready() {
+        let pools = ThreadPoolConfigList::try_from([1]).unwrap();
+        let scheduler = Scheduler::new(&[CallbackSchedule::input_triggered()], &pools, &[2]);
+        let wake = scheduler.waker(0);
+        wake.required_input_arrived(0, true);
+        assert!(scheduler.pools[0].work_rx.is_empty());
+        wake.trigger_if_ready();
+        assert!(scheduler.pools[0].work_rx.is_empty());
+        wake.required_input_arrived(1, true);
+        let node = scheduler.pools[0].work_rx.try_recv().unwrap();
+        scheduler.claim(node);
+        wake.required_inputs_prepared(0b11);
+        wake.required_input_arrived(0, true);
+        scheduler.finish(node, true);
+        assert!(scheduler.pools[0].work_rx.is_empty());
+        wake.required_input_arrived(1, true);
+        let node = scheduler.pools[0].work_rx.try_recv().unwrap();
+        scheduler.claim(node);
+        scheduler.finish(node, true);
+        assert!(scheduler.pools[0].work_rx.is_empty());
+    }
+
+    #[test]
     fn repeated_triggers_coalesce_without_hot_path_allocation() {
         let pools = ThreadPoolConfigList::try_from([2]).unwrap();
-        let scheduler = Scheduler::new(&[CallbackSchedule::input_triggered()], &pools);
+        let scheduler = Scheduler::new(&[CallbackSchedule::input_triggered()], &pools, &[0]);
         let wake = scheduler.waker(0);
         assert_no_alloc::assert_no_alloc(|| {
             for _ in 0..100 {

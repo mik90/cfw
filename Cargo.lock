@@ -1400,6 +1400,7 @@ dependencies = [
  "assert_no_alloc",
  "callback",
  "callback_graph",
+ "criterion",
  "crossbeam",
 ]
 

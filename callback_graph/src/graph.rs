@@ -18,6 +18,11 @@ pub enum GraphBuildError {
     DuplicateCallback(CallbackName),
     ZeroPeriod(CallbackName),
     NeverRuns(CallbackName),
+    TooManyRequiredInputs {
+        callback: CallbackName,
+        count: usize,
+        max: usize,
+    },
     Factory {
         callback: CallbackName,
         source: FactoryError,
@@ -34,6 +39,14 @@ impl std::fmt::Display for GraphBuildError {
             Self::NeverRuns(name) => write!(
                 f,
                 "callback '{name}' has no triggering inputs and no time-based execution"
+            ),
+            Self::TooManyRequiredInputs {
+                callback,
+                count,
+                max,
+            } => write!(
+                f,
+                "callback '{callback}' has {count} required inputs; the maximum is {max}"
             ),
             Self::Factory { callback, source } => {
                 write!(f, "callback '{callback}' failed to construct: {source}")
@@ -211,6 +224,14 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     /// Reject callbacks with no triggering input, timer, or startup invocation.
     pub fn validate_runnable(&self) -> Result<(), GraphBuildError> {
         for node in &self.callbacks {
+            let required = node.callback.required_input_slots();
+            if required > callback::MAX_REQUIRED_INPUTS {
+                return Err(GraphBuildError::TooManyRequiredInputs {
+                    callback: node.name.as_ref().clone(),
+                    count: required,
+                    max: callback::MAX_REQUIRED_INPUTS,
+                });
+            }
             if !node
                 .schedule
                 .is_ever_runnable(node.callback.has_triggering_inputs())

@@ -22,6 +22,14 @@ pub trait InputEndpoint: Endpoint {
     fn clear(&mut self);
     fn finish(&mut self) {}
     fn set_waker(&mut self, _wake: WakeHandle) {}
+    /// Whether this input gates its callback's scheduling readiness.
+    fn is_required(&self) -> bool {
+        false
+    }
+    /// Attach a readiness slot to a gating input.
+    fn set_required_waker(&mut self, wake: WakeHandle, _slot: usize) {
+        self.set_waker(wake);
+    }
     fn requests_execution(&self) -> bool {
         false
     }
@@ -184,6 +192,12 @@ impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
     fn set_waker(&mut self, wake: WakeHandle) {
         self.0.set_waker(wake);
     }
+    fn is_required(&self) -> bool {
+        true
+    }
+    fn set_required_waker(&mut self, wake: WakeHandle, slot: usize) {
+        self.0.set_required_waker(wake, slot);
+    }
     fn requests_execution(&self) -> bool {
         self.0.requests_execution()
     }
@@ -256,6 +270,12 @@ impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
     }
     fn set_waker(&mut self, wake: WakeHandle) {
         self.subscriber.set_waker(wake);
+    }
+    fn is_required(&self) -> bool {
+        true
+    }
+    fn set_required_waker(&mut self, wake: WakeHandle, slot: usize) {
+        self.subscriber.set_required_waker(wake, slot);
     }
     fn requests_execution(&self) -> bool {
         self.subscriber.requests_execution()

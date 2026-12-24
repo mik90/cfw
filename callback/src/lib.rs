@@ -56,3 +56,4 @@ pub use publisher::{LoanError, Publisher};
 pub use storage::StorageError;
 pub use string_interner::{CallbackNameInterner, ChannelNameInterner};
 pub use subscriber::{Subscriber, SubscriberPolicy};
+pub use wake::MAX_REQUIRED_INPUTS;

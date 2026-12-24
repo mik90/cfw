@@ -40,6 +40,10 @@ pub trait Callback: Send {
     fn has_triggering_inputs(&self) -> bool {
         false
     }
+    /// Number of native required inputs that gate scheduling.
+    fn required_input_slots(&self) -> usize {
+        0
+    }
     fn recording_endpoints(&self) -> Option<Vec<crate::execution_log_schema::EndpointDescriptor>> {
         None
     }
