@@ -209,6 +209,7 @@ pub struct Endpoint {
     pub name: syn::Ident,
     pub payload: Type,
     pub kind: EndpointKind,
+    pub single_message: bool,
     pub channel: Option<syn::Expr>,
     pub capacity: syn::Expr,
     pub trigger: syn::Expr,

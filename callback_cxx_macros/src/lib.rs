@@ -1339,8 +1339,13 @@ fn invocation(
                     input_args.push(quote!(&mut #endpoint_name));
                 }
                 EndpointKind::IoxInput => {
+                    let subscriber = if endpoint.single_message {
+                        quote!(&__cfw_inputs.#endpoint_name.0)
+                    } else {
+                        quote!(&__cfw_inputs.#endpoint_name)
+                    };
                     prelude.push(quote!(
-                        let mut #endpoint_name = ::callback_iox2::Iox2OptionalInput::new(&__cfw_inputs.#endpoint_name);
+                        let mut #endpoint_name = ::callback_iox2::Iox2OptionalInput::new(#subscriber);
                     ));
                     input_args.push(quote!(&mut #endpoint_name));
                 }
@@ -1363,8 +1368,13 @@ fn invocation(
                     input_args.push(quote!(&__cfw_inputs.#endpoint_name));
                 }
                 _ => {
+                    let input = if endpoint.single_message {
+                        quote!(__cfw_inputs.#endpoint_name.0.input_readonly())
+                    } else {
+                        quote!(__cfw_inputs.#endpoint_name.input_readonly())
+                    };
                     prelude.push(quote!(
-                        let mut #endpoint_name = __cfw_inputs.#endpoint_name.input_readonly();
+                        let mut #endpoint_name = #input;
                     ));
                     input_args.push(quote!(&mut #endpoint_name));
                 }

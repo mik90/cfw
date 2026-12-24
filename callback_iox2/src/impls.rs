@@ -1,7 +1,9 @@
 //! Integrations between core callback/message types and iceoryx2 endpoints.
 use super::types::OutputDelivery;
 use super::{IOX2_DATA, IOX2_EVENT};
-use super::{Iox2Notifier, Iox2Publisher, Iox2Required, Iox2RequiredSpan, Iox2Subscriber};
+use super::{
+    Iox2Notifier, Iox2Optional, Iox2Publisher, Iox2Required, Iox2RequiredSpan, Iox2Subscriber,
+};
 use callback::{
     Endpoint, InputEndpoint, OutputEndpoint,
     execution_log_schema::{TransportId, TransportKind},
@@ -73,6 +75,70 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Subs
         self.visit_headers(visit);
     }
 }
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Optional<T> {
+    type Payload = T;
+
+    fn channel_name(&self) -> &str {
+        self.0.channel_name()
+    }
+
+    fn transport(&self) -> TransportId {
+        IOX2_DATA
+    }
+
+    fn publisher_index(&self) -> Option<u32> {
+        None
+    }
+}
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Optional<T> {
+    fn update(&mut self) {
+        Iox2Subscriber::update(&self.0);
+    }
+    fn clear(&mut self) {
+        Iox2Subscriber::clear(&self.0);
+    }
+    fn finish(&mut self) {
+        self.0.finish_required_iteration();
+    }
+    fn set_waker(&mut self, _wake: WakeHandle) {}
+    fn is_required(&self) -> bool {
+        false
+    }
+    fn requests_execution(&self) -> bool {
+        false
+    }
+    fn triggers_execution(&self) -> bool {
+        false
+    }
+    fn required_ready(&self) -> bool {
+        true
+    }
+    fn required_available(&self) -> bool {
+        true
+    }
+    fn required_pending_len(&self) -> Option<usize> {
+        None
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.0.reader_len();
+        let pending_len = self.0.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.0.channel_name(),
+            required: false,
+            trigger: self.triggers_execution(),
+            ready: prepared_len > 0,
+            available: pending_len > 0,
+            prepared_len,
+            pending_len,
+            min_count: None,
+        }
+    }
+    fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
+        self.0.visit_headers(visit);
+    }
+}
+
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Required<T> {
     type Payload = T;
 

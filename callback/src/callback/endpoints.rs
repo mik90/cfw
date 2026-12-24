@@ -191,6 +191,71 @@ impl<T> InputEndpoint for Subscriber<'_, T> {
     }
 }
 
+/// A native optional single-message input. It consumes one prepared message per run.
+pub struct Optional<P>(pub P);
+impl<T> Endpoint for Optional<Subscriber<'_, T>> {
+    type Payload = T;
+    fn channel_name(&self) -> &str {
+        self.0.channel_name()
+    }
+    fn transport(&self) -> TransportId {
+        TransportId::NATIVE
+    }
+    fn publisher_index(&self) -> Option<u32> {
+        None
+    }
+}
+impl<T> InputEndpoint for Optional<Subscriber<'_, T>> {
+    fn update(&mut self) {
+        self.0.update();
+    }
+    fn clear(&mut self) {
+        self.0.clear();
+    }
+    fn finish(&mut self) {
+        self.0.finish_required_iteration();
+    }
+    fn set_waker(&mut self, wake: WakeHandle) {
+        self.0.set_waker(wake);
+    }
+    fn is_required(&self) -> bool {
+        false
+    }
+    fn requests_execution(&self) -> bool {
+        self.0.requests_execution()
+    }
+    fn triggers_execution(&self) -> bool {
+        self.0.triggers_execution()
+    }
+    fn required_ready(&self) -> bool {
+        true
+    }
+    fn required_available(&self) -> bool {
+        true
+    }
+    fn required_pending_len(&self) -> Option<usize> {
+        None
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.0.reader_len();
+        let pending_len = self.0.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.0.channel_name(),
+            required: false,
+            trigger: self.triggers_execution(),
+            ready: prepared_len > 0,
+            available: pending_len > 0,
+            prepared_len,
+            pending_len,
+            min_count: None,
+        }
+    }
+    fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
+        self.0.visit_headers(visit);
+    }
+}
+
 /// A native input whose prepared snapshot must contain a message before invocation.
 pub struct Required<P>(pub P);
 impl<T> Endpoint for Required<Subscriber<'_, T>> {

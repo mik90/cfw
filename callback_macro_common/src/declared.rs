@@ -353,6 +353,10 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
     let keep = keep_across_runs
         .map(|literal| parse_quote!(#literal))
         .unwrap_or_else(|| default_keep(&trigger));
+    let single_message = matches!(
+        segment.ident.to_string().as_str(),
+        "OptionalInput" | "Iox2OptionalInput"
+    );
     Ok(Endpoint {
         forwardable,
         forwards,
@@ -361,6 +365,7 @@ pub fn declared_endpoint(spec: EndpointSpec, input: bool) -> syn::Result<Endpoin
         name,
         payload,
         kind,
+        single_message,
         channel: channel.map(|literal| parse_quote!(#literal)),
         capacity,
         trigger,

@@ -78,6 +78,58 @@ fn generated_callback_declares_then_binds_and_runs_with_executor_owned_io() {
     assert_eq!(retained.header.published_at, time);
 }
 
+struct OptionalBatch {
+    seen: Arc<std::sync::Mutex<Vec<u32>>>,
+}
+#[callback]
+impl OptionalBatch {
+    fn run(
+        &mut self,
+        #[cfw(channel = "in", capacity = 4, trigger = true)] input: callback::OptionalInput<u32>,
+    ) {
+        self.seen
+            .lock()
+            .unwrap()
+            .push(*input.value().expect("optional input"));
+    }
+}
+
+#[test]
+fn optional_input_consumes_one_message_per_run() {
+    use callback::Callback;
+    use callback::execute_callback;
+
+    let mut input = ChannelPlan::new("in");
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let declaration = OptionalBatch::declare(&mut input).unwrap();
+    let source_key = input.publisher(4);
+    let storage = input.allocate().unwrap();
+    let bindings = storage.bind();
+    let mut source = bindings.take_publisher(&source_key).unwrap();
+    let mut callback = OptionalBatch { seen: seen.clone() }
+        .bind(declaration, &bindings)
+        .unwrap();
+
+    for value in 1..=3 {
+        source.publish(value).unwrap();
+    }
+    source.flush(FrameworkTime::from_nanos(1));
+    let callback_name = Arc::new(callback::CallbackName::from("optional"));
+    let channel_names = Default::default();
+    let callback_names = Default::default();
+    let context = Context::new(
+        FrameworkTime::from_nanos(2),
+        &callback_name,
+        &channel_names,
+        &callback_names,
+        &callback::executor::NoopStopSignal,
+    );
+    while callback.has_pending_triggering_inputs() {
+        assert!(execute_callback(&mut callback, &context).unwrap());
+    }
+    assert_eq!(*seen.lock().unwrap(), [1, 2, 3]);
+}
+
 #[test]
 fn annotation_mismatch_is_reported_before_registering_any_ports() {
     let mut input = ChannelPlan::new("in");

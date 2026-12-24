@@ -235,6 +235,81 @@ fn required_inputs_consume_one_message_per_run_unless_cleared() {
 }
 
 #[test]
+fn optional_input_consumes_one_message_per_run_unless_span() {
+    use callback::{
+        CallbackNameInterner, CallbackNode, ChannelNameInterner, Context, Optional,
+        SubscriberPolicy, execute_callback,
+    };
+
+    fn values(optional_input: bool) -> Vec<(u32, bool)> {
+        let arena = Arena::new(8);
+        let subscriber = Subscriber::with_policy(
+            8,
+            SubscriberPolicy {
+                trigger: true,
+                keep_across_runs: false,
+            },
+        );
+        let mut publisher = Publisher::new(arena.allocator(), 8);
+        publisher.connect(&subscriber);
+        for value in 1..=3 {
+            publisher.publish(value).unwrap();
+        }
+        publisher.flush(timestamp());
+
+        let mut observed = Vec::new();
+        {
+            let callback_name = Arc::new("optional".into());
+            let channel_names = ChannelNameInterner::new();
+            let callback_names = CallbackNameInterner::new();
+            let context = Context::new(
+                timestamp(),
+                &callback_name,
+                &channel_names,
+                &callback_names,
+                &callback::executor::NoopStopSignal,
+            );
+            let mut node: Box<dyn Callback + '_> = if optional_input {
+                Box::new(CallbackNode::new(
+                    Optional(subscriber),
+                    (),
+                    |input: &Optional<Subscriber<'_, u32>>,
+                     _: &mut (),
+                     _: &Context|
+                     -> Result<(), LoanError> {
+                        let value = *input.0.input_readonly().value().unwrap();
+                        observed.push((value, input.0.pending_len() > 1));
+                        Ok(())
+                    },
+                ))
+            } else {
+                Box::new(CallbackNode::new(
+                    subscriber,
+                    (),
+                    |input: &Subscriber<'_, u32>,
+                     _: &mut (),
+                     _: &Context|
+                     -> Result<(), LoanError> {
+                        let value = *input.input_readonly().value().unwrap();
+                        observed.push((value, input.pending_len() > 1));
+                        Ok(())
+                    },
+                ))
+            };
+            while execute_callback(node.as_mut(), &context).unwrap() {
+                if !node.has_pending_triggering_inputs() {
+                    break;
+                }
+            }
+        }
+        observed
+    }
+
+    assert_eq!(values(true), [(1, true), (2, true), (3, false)]);
+    assert_eq!(values(false), [(1, true)]);
+}
+
+#[test]
 fn required_span_waits_for_min_count_and_clears_the_batch() {
     use callback::{
         Callback, CallbackNameInterner, CallbackNode, ChannelNameInterner, Context, InputEndpoint,

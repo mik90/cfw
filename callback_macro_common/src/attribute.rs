@@ -414,6 +414,10 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
         arguments.push(Some(endpoints.len()));
         let trigger: syn::Expr = trigger.unwrap_or_else(|| parse_quote!(false));
         let keep = keep.unwrap_or_else(|| default_keep(&trigger));
+        let single_message = matches!(
+            segment.ident.to_string().as_str(),
+            "OptionalInput" | "Iox2OptionalInput"
+        );
         endpoints.push(Endpoint {
             forwardable,
             forwards,
@@ -422,6 +426,7 @@ fn parse_callback(mut item: ItemImpl) -> syn::Result<CallbackSpec> {
             name,
             payload,
             kind,
+            single_message,
             channel,
             capacity,
             trigger,

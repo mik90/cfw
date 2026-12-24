@@ -475,12 +475,18 @@ impl Endpoint {
     pub fn endpoint_type(&self) -> TokenStream {
         let payload = &self.payload;
         let endpoint = match self.kind {
+            EndpointKind::Input if self.single_message => {
+                quote!(::callback::Optional<::callback::Subscriber<'graph_storage, #payload>>)
+            }
             EndpointKind::Input => quote!(::callback::Subscriber<'graph_storage, #payload>),
             EndpointKind::Required => {
                 quote!(::callback::Required<::callback::Subscriber<'graph_storage, #payload>>)
             }
             EndpointKind::RequiredSpan => {
                 quote!(::callback::RequiredSpanEndpoint<::callback::Subscriber<'graph_storage, #payload>>)
+            }
+            EndpointKind::IoxInput if self.single_message => {
+                quote!(::callback_iox2::Iox2Optional<#payload>)
             }
             EndpointKind::IoxInput | EndpointKind::IoxSpan => {
                 quote!(::callback_iox2::Iox2Subscriber<#payload>)
@@ -676,8 +682,12 @@ impl Endpoint {
         let endpoint = quote!(#name.#take(&__cfw_declaration.#name)?);
         if matches!(self.kind, EndpointKind::Required) {
             quote!(#name: ::callback::Required(#endpoint))
+        } else if matches!(self.kind, EndpointKind::Input) && self.single_message {
+            quote!(#name: ::callback::Optional(#endpoint))
         } else if matches!(self.kind, EndpointKind::IoxRequired) {
             quote!(#name: ::callback_iox2::Iox2Required(#endpoint))
+        } else if matches!(self.kind, EndpointKind::IoxInput) && self.single_message {
+            quote!(#name: ::callback_iox2::Iox2Optional(#endpoint))
         } else if matches!(self.kind, EndpointKind::RequiredSpan) {
             let min_count = self
                 .min_count
@@ -718,6 +728,12 @@ impl Endpoint {
             };
         }
         match self.kind {
+            EndpointKind::Input if self.single_message && self.forwardable => {
+                quote!(__cfw_inputs.#name.0.input_forwardable())
+            }
+            EndpointKind::Input if self.single_message => {
+                quote!(__cfw_inputs.#name.0.input_readonly())
+            }
             EndpointKind::Input if self.forwardable => {
                 quote!(__cfw_inputs.#name.input_forwardable())
             }
@@ -746,6 +762,9 @@ impl Endpoint {
             }
             EndpointKind::OutputSpan | EndpointKind::IoxOutputSpan => {
                 quote!(__cfw_outputs.#name.span())
+            }
+            EndpointKind::IoxInput if self.single_message => {
+                quote!(::callback_iox2::Iox2OptionalInput::new(&__cfw_inputs.#name.0))
             }
             EndpointKind::IoxInput => {
                 quote!(::callback_iox2::Iox2OptionalInput::new(&__cfw_inputs.#name))

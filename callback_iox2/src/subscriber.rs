@@ -219,6 +219,9 @@ impl<'a, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2OptionalInput<'a, 
         self.read.pop_front();
     }
 }
+/// An optional iceoryx2 single-message input endpoint that consumes one message per run.
+pub struct Iox2Optional<T: Debug + ZeroCopySend + Send + Sync + 'static>(pub Iox2Subscriber<T>);
+
 /// A required iceoryx2 input endpoint whose prepared queue must be non-empty.
 pub struct Iox2Required<T: Debug + ZeroCopySend + Send + Sync + 'static>(pub Iox2Subscriber<T>);
 
