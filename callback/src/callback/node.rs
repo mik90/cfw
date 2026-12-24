@@ -2,6 +2,7 @@ use super::{Callback, endpoints::*};
 use crate::{
     CallbackError, Context, LoanError,
     execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage},
+    readiness_snapshot::ReadinessSnapshot,
     required::RequiredStatus,
     time::FrameworkTime,
     wake::{WakeHandle, gated_wake},
@@ -102,6 +103,13 @@ where
         };
         self.inputs.visit(&mut count);
         count.found.then_some(count.total)
+    }
+    fn visit_readiness_snapshots(&self, visit: &mut dyn FnMut(ReadinessSnapshot<'_>)) {
+        let mut snapshots = ReadinessSnapshots {
+            visit,
+            next_input_index: 0,
+        };
+        self.inputs.visit(&mut snapshots);
     }
     fn flush_outputs(&mut self, timestamp: FrameworkTime) {
         self.outputs.visit_mut(&mut Flush(timestamp));
@@ -209,6 +217,17 @@ struct Pending(bool);
 impl InputVisitor for Pending {
     fn visit(&mut self, endpoint: &impl InputEndpoint) {
         self.0 |= endpoint.requests_execution();
+    }
+}
+struct ReadinessSnapshots<'visit> {
+    visit: &'visit mut dyn FnMut(ReadinessSnapshot<'_>),
+    next_input_index: usize,
+}
+impl InputVisitor for ReadinessSnapshots<'_> {
+    fn visit(&mut self, endpoint: &impl InputEndpoint) {
+        let input_index = self.next_input_index;
+        self.next_input_index += 1;
+        (self.visit)(endpoint.input_snapshot(input_index));
     }
 }
 struct RequiredCount {

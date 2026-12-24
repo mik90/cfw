@@ -7,7 +7,7 @@
 //! simulation only need to know about native channels.
 use super::runtime::{Iox2Runtime, transport};
 use callback::{
-    ChannelName, Endpoint, InputEndpoint, Publisher, StorageError, Subscriber,
+    ChannelName, Endpoint, InputEndpoint, Publisher, ReadinessSnapshot, StorageError, Subscriber,
     execution_log_schema::TransportId,
     loggable::{DeserializeError, Loggable, SerializeError, Write},
     wake::{Wake, WakeHandle},
@@ -135,12 +135,44 @@ impl InputEndpoint for Iox2EventSubscriber<'_> {
         self.subscriber.set_waker(wake);
     }
 
+    fn is_required(&self) -> bool {
+        false
+    }
+
     fn requests_execution(&self) -> bool {
         self.subscriber.has_pending()
     }
 
     fn triggers_execution(&self) -> bool {
         true
+    }
+
+    fn required_ready(&self) -> bool {
+        true
+    }
+
+    fn required_available(&self) -> bool {
+        true
+    }
+
+    fn required_pending_len(&self) -> Option<usize> {
+        None
+    }
+
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.subscriber.reader_len();
+        let pending_len = self.subscriber.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.subscriber.channel_name(),
+            required: self.is_required(),
+            trigger: self.triggers_execution(),
+            ready: prepared_len > 0,
+            available: pending_len > 0,
+            prepared_len,
+            pending_len,
+            min_count: None,
+        }
     }
 
     fn visit_headers(&self, visit: impl FnMut(callback::message::MessageHeader)) {

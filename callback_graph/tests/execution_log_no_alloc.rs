@@ -167,6 +167,8 @@ impl Callback for Recorded {
         None
     }
 
+    fn visit_readiness_snapshots(&self, _visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {}
+
     fn finish_inputs(&mut self) {}
 
     fn flush_outputs(&mut self, _timestamp: FrameworkTime) {}

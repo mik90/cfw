@@ -5,6 +5,7 @@ use crate::{
     Publisher, Subscriber,
     execution_log_schema::{TransportId, TransportKind},
     message::MessageHeader,
+    readiness_snapshot::ReadinessSnapshot,
     required::RequiredStatus,
     time::FrameworkTime,
     wake::WakeHandle,
@@ -23,12 +24,10 @@ pub trait Endpoint {
 pub trait InputEndpoint: Endpoint {
     fn update(&mut self);
     fn clear(&mut self);
-    fn finish(&mut self) {}
-    fn set_waker(&mut self, _wake: WakeHandle) {}
+    fn finish(&mut self);
+    fn set_waker(&mut self, wake: WakeHandle);
     /// Whether this input gates its callback's scheduling readiness.
-    fn is_required(&self) -> bool {
-        false
-    }
+    fn is_required(&self) -> bool;
     /// Attach a readiness slot to a gating input.
     fn set_required_waker(
         &mut self,
@@ -38,26 +37,18 @@ pub trait InputEndpoint: Endpoint {
     ) {
         self.set_waker(wake);
     }
-    fn requests_execution(&self) -> bool {
-        false
-    }
+    fn requests_execution(&self) -> bool;
     /// Whether this input can request execution independent of its buffered contents.
-    fn triggers_execution(&self) -> bool {
-        false
-    }
+    fn triggers_execution(&self) -> bool;
     /// Readiness of the prepared snapshot, excluding subsequent arrivals.
-    fn required_ready(&self) -> bool {
-        true
-    }
+    fn required_ready(&self) -> bool;
     /// Non-consuming preflight check that may include queued arrivals.
-    fn required_available(&self) -> bool {
-        true
-    }
+    fn required_available(&self) -> bool;
     /// Buffered message count for a required input.
-    fn required_pending_len(&self) -> Option<usize> {
-        None
-    }
-    fn visit_headers(&self, _visit: impl FnMut(MessageHeader)) {}
+    fn required_pending_len(&self) -> Option<usize>;
+    /// Snapshot this input's current state for diagnostics.
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_>;
+    fn visit_headers(&self, visit: impl FnMut(MessageHeader));
 }
 
 pub trait OutputEndpoint: Endpoint {
@@ -162,11 +153,38 @@ impl<T> InputEndpoint for Subscriber<'_, T> {
     fn set_waker(&mut self, wake: WakeHandle) {
         Subscriber::set_waker(self, wake);
     }
+    fn is_required(&self) -> bool {
+        false
+    }
     fn requests_execution(&self) -> bool {
         self.requests_execution()
     }
     fn triggers_execution(&self) -> bool {
         Subscriber::triggers_execution(self)
+    }
+    fn required_ready(&self) -> bool {
+        true
+    }
+    fn required_available(&self) -> bool {
+        true
+    }
+    fn required_pending_len(&self) -> Option<usize> {
+        None
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.reader_len();
+        let pending_len = self.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.channel_name(),
+            required: self.is_required(),
+            trigger: self.triggers_execution(),
+            ready: prepared_len > 0,
+            available: pending_len > 0,
+            prepared_len,
+            pending_len,
+            min_count: None,
+        }
     }
     fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
         self.visit_headers(visit);
@@ -220,6 +238,21 @@ impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
     }
     fn required_pending_len(&self) -> Option<usize> {
         Some(self.0.pending_len())
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.0.reader_len();
+        let pending_len = self.0.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.0.channel_name(),
+            required: self.is_required(),
+            trigger: self.triggers_execution(),
+            ready: self.required_ready(),
+            available: self.required_available(),
+            prepared_len,
+            pending_len,
+            min_count: Some(1),
+        }
     }
     fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
         self.0.visit_front_header(visit);
@@ -299,6 +332,21 @@ impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
     }
     fn required_pending_len(&self) -> Option<usize> {
         Some(self.subscriber.pending_len())
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.subscriber.reader_len();
+        let pending_len = self.subscriber.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.subscriber.channel_name(),
+            required: self.is_required(),
+            trigger: self.triggers_execution(),
+            ready: self.required_ready(),
+            available: self.required_available(),
+            prepared_len,
+            pending_len,
+            min_count: Some(self.min_count),
+        }
     }
     fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
         self.subscriber.visit_headers(visit);

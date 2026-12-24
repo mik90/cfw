@@ -6,7 +6,9 @@ use callback::{
     Endpoint, InputEndpoint, OutputEndpoint,
     execution_log_schema::{TransportId, TransportKind},
     message::MessageHeader,
+    readiness_snapshot::ReadinessSnapshot,
     time::FrameworkTime,
+    wake::WakeHandle,
 };
 use core::fmt::Debug;
 use iceoryx2::prelude::ZeroCopySend;
@@ -32,6 +34,40 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Subs
     }
     fn finish(&mut self) {
         self.finish_iteration();
+    }
+    fn set_waker(&mut self, _wake: WakeHandle) {}
+    fn is_required(&self) -> bool {
+        false
+    }
+    fn requests_execution(&self) -> bool {
+        false
+    }
+    fn triggers_execution(&self) -> bool {
+        false
+    }
+    fn required_ready(&self) -> bool {
+        true
+    }
+    fn required_available(&self) -> bool {
+        true
+    }
+    fn required_pending_len(&self) -> Option<usize> {
+        None
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.reader_len();
+        let pending_len = self.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.channel_name(),
+            required: self.is_required(),
+            trigger: self.triggers_execution(),
+            ready: prepared_len > 0,
+            available: pending_len > 0,
+            prepared_len,
+            pending_len,
+            min_count: None,
+        }
     }
     fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
         self.visit_headers(visit);
@@ -62,6 +98,16 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
     fn finish(&mut self) {
         self.0.finish_required_iteration();
     }
+    fn set_waker(&mut self, _wake: WakeHandle) {}
+    fn is_required(&self) -> bool {
+        false
+    }
+    fn requests_execution(&self) -> bool {
+        false
+    }
+    fn triggers_execution(&self) -> bool {
+        false
+    }
     fn required_ready(&self) -> bool {
         self.0.is_ready()
     }
@@ -70,6 +116,22 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
     }
     fn required_pending_len(&self) -> Option<usize> {
         Some(self.0.pending_len())
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let required = self.is_required();
+        let prepared_len = self.0.reader_len();
+        let pending_len = self.0.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.0.channel_name(),
+            required,
+            trigger: self.triggers_execution(),
+            ready: self.required_ready(),
+            available: self.required_available(),
+            prepared_len,
+            pending_len,
+            min_count: required.then_some(1),
+        }
     }
     fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
         self.0.visit_front_header(visit);
@@ -101,6 +163,16 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
     fn finish(&mut self) {
         self.subscriber().finish_iteration();
     }
+    fn set_waker(&mut self, _wake: WakeHandle) {}
+    fn is_required(&self) -> bool {
+        false
+    }
+    fn requests_execution(&self) -> bool {
+        false
+    }
+    fn triggers_execution(&self) -> bool {
+        false
+    }
     fn required_ready(&self) -> bool {
         self.subscriber().reader_len() >= self.min_count()
     }
@@ -111,6 +183,22 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
     fn required_pending_len(&self) -> Option<usize> {
         self.subscriber().update();
         Some(self.subscriber().reader_len())
+    }
+    fn input_snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let required = self.is_required();
+        let prepared_len = self.subscriber().reader_len();
+        let pending_len = self.subscriber().pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.subscriber().channel_name(),
+            required,
+            trigger: self.triggers_execution(),
+            ready: self.required_ready(),
+            available: pending_len >= self.min_count(),
+            prepared_len,
+            pending_len,
+            min_count: required.then_some(self.min_count()),
+        }
     }
     fn visit_headers(&self, visit: impl FnMut(MessageHeader)) {
         self.subscriber().visit_headers(visit);

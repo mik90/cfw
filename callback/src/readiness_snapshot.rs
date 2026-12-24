@@ -1,0 +1,285 @@
+//! Human-readable snapshots of callback input state.
+use core::fmt;
+
+use crate::Callback;
+
+/// The observable state of one callback input.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadinessSnapshot<'a> {
+    /// Position of the input in the callback's declaration order.
+    pub input_index: usize,
+    pub channel: &'a str,
+    /// Whether this input gates the callback's scheduling readiness.
+    pub required: bool,
+    /// Whether this input's own trigger policy can request execution.
+    pub trigger: bool,
+    /// For required inputs, whether the prepared snapshot is ready. For optional
+    /// inputs, whether the prepared read buffer contains a message.
+    pub ready: bool,
+    /// For required inputs, whether queued arrivals would satisfy the required
+    /// minimum. For optional inputs, whether any messages are pending.
+    pub available: bool,
+    /// Messages currently in the prepared read buffer.
+    pub prepared_len: usize,
+    /// Messages buffered in the read and write buffers, or queued in transport.
+    pub pending_len: usize,
+    /// Required message count for gating inputs, or `None` for optional inputs.
+    pub min_count: Option<usize>,
+}
+
+/// Displayable snapshot of a callback's input state.
+pub struct CallbackReadinessSnapshot<'a> {
+    callback: &'a dyn Callback,
+    include_optional_inputs: bool,
+    include_queue_usage: bool,
+}
+
+/// Snapshot a callback's input state for diagnostics and tests.
+pub fn readiness_snapshot(callback: &dyn Callback) -> CallbackReadinessSnapshot<'_> {
+    CallbackReadinessSnapshot {
+        callback,
+        include_optional_inputs: false,
+        include_queue_usage: false,
+    }
+}
+
+impl CallbackReadinessSnapshot<'_> {
+    /// Include inputs that do not gate scheduling readiness.
+    pub fn include_optional_inputs(mut self, include: bool) -> Self {
+        self.include_optional_inputs = include;
+        self
+    }
+
+    /// Show prepared and pending message counts instead of only yes/no state.
+    pub fn include_queue_usage(mut self, include: bool) -> Self {
+        self.include_queue_usage = include;
+        self
+    }
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "yes" } else { "no" }
+}
+
+impl fmt::Display for CallbackReadinessSnapshot<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}",
+            if self.callback.required_inputs_ready() {
+                "ready"
+            } else {
+                "not ready"
+            }
+        )?;
+        let mut wrote_input = false;
+        let mut error = Ok(());
+        self.callback.visit_readiness_snapshots(&mut |snapshot| {
+            if error.is_err() || (!snapshot.required && !self.include_optional_inputs) {
+                return;
+            }
+            wrote_input = true;
+            let result = write!(
+                f,
+                "\n  [{}] channel=\"{}\" required={} trigger={} ",
+                snapshot.input_index,
+                snapshot.channel,
+                yes_no(snapshot.required),
+                yes_no(snapshot.trigger),
+            );
+            if let Err(write_error) = result {
+                error = Err(write_error);
+                return;
+            }
+            let result = if self.include_queue_usage {
+                match snapshot.min_count {
+                    Some(min_count) => write!(
+                        f,
+                        "prepared={}/{} available={} pending={}",
+                        snapshot.prepared_len,
+                        min_count,
+                        yes_no(snapshot.available),
+                        snapshot.pending_len,
+                    ),
+                    None => write!(
+                        f,
+                        "prepared={} available={} pending={}",
+                        snapshot.prepared_len,
+                        yes_no(snapshot.available),
+                        snapshot.pending_len,
+                    ),
+                }
+            } else {
+                write!(
+                    f,
+                    "prepared={} available={}",
+                    yes_no(snapshot.ready),
+                    yes_no(snapshot.available),
+                )
+            };
+            if let Err(write_error) = result {
+                error = Err(write_error);
+            }
+        });
+        error?;
+        if !wrote_input {
+            f.write_str(if self.include_optional_inputs {
+                " (no inputs)"
+            } else {
+                " (no required inputs)"
+            })?;
+        }
+        Ok(())
+    }
+}
+
+impl fmt::Debug for CallbackReadinessSnapshot<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        CallbackNode, ChannelPlan, Context, LoanError, Required, RequiredSpanEndpoint, Subscriber,
+        SubscriberPolicy, time::FrameworkTime,
+    };
+    use alloc::format;
+
+    type TestInputs<'a> = (
+        Required<Subscriber<'a, u32>>,
+        (
+            Subscriber<'a, u32>,
+            RequiredSpanEndpoint<Subscriber<'a, u32>>,
+        ),
+    );
+
+    fn flush_at(publisher: &mut crate::Publisher<'_, u32>, nanos: i64) {
+        publisher.flush(FrameworkTime::from_nanos(nanos));
+    }
+
+    #[test]
+    fn reports_required_and_optional_input_queue_state() {
+        let mut numbers_plan = ChannelPlan::<u32>::new("numbers");
+        let numbers_publisher_key = numbers_plan.publisher(1);
+        let numbers_subscriber_key = numbers_plan.subscriber_with_policy(
+            2,
+            SubscriberPolicy {
+                trigger: true,
+                keep_across_runs: false,
+            },
+        );
+        let mut notes_plan = ChannelPlan::<u32>::new("notes");
+        let notes_publisher_key = notes_plan.publisher(1);
+        let notes_subscriber_key =
+            notes_plan.subscriber_with_policy(2, SubscriberPolicy::default());
+        let mut span_plan = ChannelPlan::<u32>::new("span");
+        let span_publisher_key = span_plan.publisher(2);
+        let span_subscriber_key = span_plan.subscriber_with_policy(
+            2,
+            SubscriberPolicy {
+                trigger: false,
+                keep_across_runs: true,
+            },
+        );
+
+        let numbers_storage = numbers_plan.allocate().unwrap();
+        let notes_storage = notes_plan.allocate().unwrap();
+        let span_storage = span_plan.allocate().unwrap();
+        let numbers_bindings = numbers_storage.bind();
+        let notes_bindings = notes_storage.bind();
+        let span_bindings = span_storage.bind();
+        let mut numbers_publisher = numbers_bindings
+            .take_publisher(&numbers_publisher_key)
+            .unwrap();
+        let mut notes_publisher = notes_bindings.take_publisher(&notes_publisher_key).unwrap();
+        let mut span_publisher = span_bindings.take_publisher(&span_publisher_key).unwrap();
+        let numbers_subscriber = numbers_bindings
+            .take_subscriber(&numbers_subscriber_key)
+            .unwrap();
+        let notes_subscriber = notes_bindings
+            .take_subscriber(&notes_subscriber_key)
+            .unwrap();
+        let span_subscriber = span_bindings.take_subscriber(&span_subscriber_key).unwrap();
+
+        let mut node = CallbackNode::new(
+            (
+                Required(numbers_subscriber),
+                (
+                    notes_subscriber,
+                    RequiredSpanEndpoint::new(span_subscriber, 2),
+                ),
+            ),
+            (),
+            |_: &TestInputs<'_>, _: &mut (), _: &Context| -> Result<(), LoanError> { Ok(()) },
+        );
+
+        assert_eq!(
+            format!("{}", readiness_snapshot(&node)),
+            "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=no available=no\n  [2] channel=\"span\" required=yes trigger=no prepared=no available=no"
+        );
+        assert_eq!(
+            format!(
+                "{}",
+                readiness_snapshot(&node)
+                    .include_optional_inputs(true)
+                    .include_queue_usage(true)
+            ),
+            "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=0/1 available=no pending=0\n  [1] channel=\"notes\" required=no trigger=no prepared=0 available=no pending=0\n  [2] channel=\"span\" required=yes trigger=no prepared=0/2 available=no pending=0"
+        );
+
+        numbers_publisher.publish(7).unwrap();
+        flush_at(&mut numbers_publisher, 1);
+        assert_eq!(
+            format!(
+                "{}",
+                readiness_snapshot(&node)
+                    .include_optional_inputs(true)
+                    .include_queue_usage(true)
+            ),
+            "not ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=0/1 available=yes pending=1\n  [1] channel=\"notes\" required=no trigger=no prepared=0 available=no pending=0\n  [2] channel=\"span\" required=yes trigger=no prepared=0/2 available=no pending=0"
+        );
+
+        span_publisher.publish(1).unwrap();
+        span_publisher.publish(2).unwrap();
+        flush_at(&mut span_publisher, 2);
+        notes_publisher.publish(9).unwrap();
+        flush_at(&mut notes_publisher, 3);
+        assert!(!node.required_inputs_ready());
+        assert!(node.required_inputs_available());
+
+        node.update_inputs();
+        assert!(node.required_inputs_ready());
+        assert_eq!(
+            format!(
+                "{}",
+                readiness_snapshot(&node)
+                    .include_optional_inputs(true)
+                    .include_queue_usage(true)
+            ),
+            "ready\n  [0] channel=\"numbers\" required=yes trigger=yes prepared=1/1 available=yes pending=1\n  [1] channel=\"notes\" required=no trigger=no prepared=1 available=yes pending=1\n  [2] channel=\"span\" required=yes trigger=no prepared=2/2 available=yes pending=2"
+        );
+    }
+
+    #[test]
+    fn reports_callbacks_without_inputs() {
+        let node = CallbackNode::new(
+            (),
+            (),
+            |_: &(), _: &mut (), _: &Context| -> Result<(), LoanError> { Ok(()) },
+        );
+        assert_eq!(
+            format!("{}", readiness_snapshot(&node)),
+            "ready (no required inputs)"
+        );
+        assert_eq!(
+            format!(
+                "{}",
+                readiness_snapshot(&node).include_optional_inputs(true)
+            ),
+            "ready (no inputs)"
+        );
+    }
+}

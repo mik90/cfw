@@ -51,3 +51,12 @@ qemu_arm_test(
     # Wall-clock replay is sensitive to CPU contention under QEMU.
     tags = ["resources:cpu:4"],
 )
+
+rust_test(
+    name = "readiness_snapshot_test",
+    srcs = ["tests/readiness_snapshot.rs"],
+    deps = [":fizz_buzz_application"] + all_crate_deps(
+        normal = True,
+        normal_dev = True,
+    ),
+)

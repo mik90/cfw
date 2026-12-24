@@ -95,6 +95,11 @@ impl Callback for FakeCallback {
     fn required_input_count(&self) -> Option<usize> {
         None
     }
+    fn visit_readiness_snapshots(
+        &self,
+        _visit: &mut dyn FnMut(crate::readiness_snapshot::ReadinessSnapshot<'_>),
+    ) {
+    }
     fn run(&mut self, context: &Context) -> Result<(), LoanError> {
         (self.run_hook)(context)
     }
@@ -181,6 +186,12 @@ impl<T: Send + Sync> Callback for FakePublisherCallback<'_, T> {
 
     fn required_input_count(&self) -> Option<usize> {
         None
+    }
+
+    fn visit_readiness_snapshots(
+        &self,
+        _visit: &mut dyn FnMut(crate::readiness_snapshot::ReadinessSnapshot<'_>),
+    ) {
     }
 
     fn run(&mut self, context: &Context) -> Result<(), LoanError> {

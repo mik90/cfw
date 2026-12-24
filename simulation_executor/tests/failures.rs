@@ -125,6 +125,11 @@ fn panic_during_commit_preserves_already_published_messages_and_cancels_remainin
         fn required_input_count(&self) -> Option<usize> {
             None
         }
+        fn visit_readiness_snapshots(
+            &self,
+            _visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>),
+        ) {
+        }
         fn run(&mut self, _: &callback::Context) -> Result<(), LoanError> {
             self.0.publish(Counted(self.1.clone()))
         }

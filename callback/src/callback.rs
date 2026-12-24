@@ -56,6 +56,11 @@ pub trait Callback: Send {
     /// Buffered message count across required inputs, or `None` when the
     /// callback has no required inputs.
     fn required_input_count(&self) -> Option<usize>;
+    /// Visit each input in declaration order with its current state.
+    fn visit_readiness_snapshots(
+        &self,
+        visit: &mut dyn FnMut(crate::readiness_snapshot::ReadinessSnapshot<'_>),
+    );
     fn run(&mut self, context: &Context) -> Result<(), LoanError>;
     fn finish_inputs(&mut self);
     fn flush_outputs(&mut self, timestamp: FrameworkTime);
@@ -116,6 +121,11 @@ where
     /// callback has no required inputs.
     fn required_input_count(&self) -> Option<usize> {
         None
+    }
+    fn visit_readiness_snapshots(
+        &self,
+        _visit: &mut dyn FnMut(crate::readiness_snapshot::ReadinessSnapshot<'_>),
+    ) {
     }
     fn finish_inputs(&mut self) {}
     fn flush_outputs(&mut self, _timestamp: FrameworkTime) {}

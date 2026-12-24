@@ -272,6 +272,7 @@ impl Callback for CommitPanic<'_> {
     fn required_input_count(&self) -> Option<usize> {
         None
     }
+    fn visit_readiness_snapshots(&self, _visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {}
     fn run(&mut self, _: &Context) -> Result<(), LoanError> {
         self.output.publish(7)
     }

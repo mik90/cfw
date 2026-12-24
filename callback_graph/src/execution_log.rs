@@ -229,6 +229,10 @@ impl Callback for ExecutionLogRecorded<'_> {
         self.callback.required_input_count()
     }
 
+    fn visit_readiness_snapshots(&self, visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {
+        self.callback.visit_readiness_snapshots(visit);
+    }
+
     fn finish_inputs(&mut self) {
         self.callback.finish_inputs();
     }
