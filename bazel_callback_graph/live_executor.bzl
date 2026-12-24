@@ -1,18 +1,14 @@
 """Generate a live-executor binary from one or more cfw pools."""
 
+load("//bazel:rust.bzl", "rust_binary")
+load("//bazel_callback_graph:labels.bzl", "info_label")
+load("//bazel_callback_graph:pools.bzl", "CfwPoolInfo")
 load(
-    "//bazel:rust.bzl",
+    "//bazel_callback_graph:rust_codegen.bzl",
     "RUST_SOURCE_TOOLCHAINS",
     "render_rust_source",
-    "rust_binary",
     "rust_source_attrs",
 )
-load("//bazel_callback_graph:pools.bzl", "CfwPoolInfo")
-
-def _info_label(label):
-    label = str(label)
-    package, target = label.rsplit(":", 1)
-    return package + ":" + target + "_info"
 
 def _application_src_impl(ctx):
     pools = [pool[CfwPoolInfo] for pool in ctx.attr.pools]
@@ -61,7 +57,7 @@ def _live_application_impl(name, visibility, pools, **kwargs):
         fail("live application '%s' requires at least one pool" % name)
     _application_src(
         name = name + "_src",
-        pools = [_info_label(pool) for pool in pools],
+        pools = [info_label(pool) for pool in pools],
     )
     rust_binary(
         name = name,

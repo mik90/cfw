@@ -10,9 +10,17 @@ pools with per-instance channel overrides; use a newtype if the endpoint
 structure differs.
 """
 
-load("//bazel:rust.bzl", "RUST_SOURCE_TOOLCHAINS", "render_rust_source", "rust_library", "rust_source_attrs")
+load("//bazel:rust.bzl", "rust_library")
 load("//bazel_callback_graph:labels.bzl", "crate_name", "field_name", "info_label")
 load("//bazel_callback_graph:publisher.bzl", "CfwPublisherInfo")
+load(
+    "//bazel_callback_graph:rust_codegen.bzl",
+    "RUST_SOURCE_TOOLCHAINS",
+    "render_rust_source",
+    "rust_endpoint_lines",
+    "rust_source_attrs",
+    "rust_upper_camel_case",
+)
 load("//bazel_callback_graph:schedule.bzl", "CfwCallbackScheduleInfo")
 load("//bazel_callback_graph:subscriber.bzl", "CfwSubscriberInfo")
 
@@ -29,10 +37,6 @@ CfwCallbackInfo = provider(
         "schedule": "Rust expression producing a CallbackSchedule.",
     },
 )
-
-def _rust_ident(name):
-    parts = [part for part in name.replace("-", "_").split("_") if part]
-    return "".join([part[:1].upper() + part[1:] for part in parts])
 
 def _wrapper_type(kind, input):
     if input:
@@ -67,9 +71,6 @@ def _wrapper_type(kind, input):
         fail("unknown %s endpoint kind '%s'" % ("subscriber" if input else "publisher", kind))
     return wrappers[kind]
 
-def _bool_literal(value):
-    return "true" if value else "false"
-
 def _callback_api_src_impl(ctx):
     subscribers = [subscriber[CfwSubscriberInfo] for subscriber in ctx.attr.subscribers]
     publishers = [publisher[CfwPublisherInfo] for publisher in ctx.attr.publishers]
@@ -95,35 +96,12 @@ def _callback_api_src_impl(ctx):
             type_expr = "%s<%s>" % (wrapper, alias)
         else:
             type_expr = wrapper
-        lines = [
-            "        %s: %s {" % (endpoint.field, type_expr),
-        ]
-        if not endpoint.repeated:
-            lines.append('            channel: "%s",' % endpoint.channel_name)
-        lines.append("            capacity: %d," % endpoint.capacity)
-        if endpoint.kind in ["required_span", "iox2_required_span"]:
-            lines.append("            min_count: %d," % endpoint.min_count)
-        if not endpoint.kind.startswith("iox2_"):
-            lines.append("            trigger: %s," % _bool_literal(endpoint.trigger))
-        if endpoint.kind != "iox2_event":
-            lines.append(
-                "            keep_across_runs: %s," % _bool_literal(endpoint.keep_across_runs),
-            )
-        if endpoint.forwarded:
-            lines.extend([
-                "            forwarded_message: %s::%s::Message," % (
-                    ctx.attr.payloads_module,
-                    endpoint.field,
-                ),
-                "            forwarded_sources: %s::%s::Sources," % (
-                    ctx.attr.payloads_module,
-                    endpoint.field,
-                ),
-            ])
-        if endpoint.forwardable:
-            lines.append("            forwardable: true,")
-        lines.append("        },")
-        subscriber_lines.extend(lines)
+        subscriber_lines.extend(rust_endpoint_lines(
+            endpoint,
+            type_expr,
+            True,
+            ctx.attr.payloads_module,
+        ))
 
     publisher_lines = []
     for endpoint in publishers:
@@ -135,32 +113,12 @@ def _callback_api_src_impl(ctx):
             type_expr = "%s<%s>" % (wrapper, alias)
         else:
             type_expr = wrapper
-        lines = [
-            "        %s: %s {" % (endpoint.field, type_expr),
-        ]
-        if not endpoint.repeated:
-            lines.append('            channel: "%s",' % endpoint.channel_name)
-        if endpoint.kind != "iox2_notifier":
-            lines.append("            capacity: %d," % endpoint.capacity)
-        if endpoint.forwarded:
-            lines.extend([
-                "            forwarded_message: %s::%s::Message," % (
-                    ctx.attr.payloads_module,
-                    endpoint.field,
-                ),
-                "            forwarded_sources: %s::%s::Sources," % (
-                    ctx.attr.payloads_module,
-                    endpoint.field,
-                ),
-            ])
-        if endpoint.forwards:
-            mappings = ", ".join([
-                "%s: %s" % (source, input)
-                for source, input in sorted(endpoint.forwards.items())
-            ])
-            lines.append("            forwards: { %s }," % mappings)
-        lines.append("        },")
-        publisher_lines.extend(lines)
+        publisher_lines.extend(rust_endpoint_lines(
+            endpoint,
+            type_expr,
+            False,
+            ctx.attr.payloads_module,
+        ))
 
     payload_lines = [
         "        %s: %s::Payload," % (endpoint.field, endpoint.crate_name)
@@ -331,7 +289,7 @@ def _callback_impl(
         payloads_module = payloads_module,
         publishers = publisher_info,
         subscribers = subscriber_info,
-        rust_name = _rust_ident(name),
+        rust_name = rust_upper_camel_case(name),
     )
     endpoint_deps = subscribers + publishers + ["//callback:callback"]
     if iox2:

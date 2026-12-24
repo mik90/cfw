@@ -4,16 +4,20 @@ load("@bazel_skylib//rules:run_binary.bzl", "run_binary")
 load("@rules_cc//cc:defs.bzl", "cc_library")
 load("//bazel:common.bzl", "no_lint_library")
 load("//bazel:cxx.bzl", "include_kwargs")
-load(
-    "//bazel:rust.bzl",
-    "RUST_SOURCE_TOOLCHAINS",
-    "render_rust_source",
-    "rust_library",
-    "rust_source_attrs",
-)
+load("//bazel:rust.bzl", "rust_library")
 load("//bazel_callback_graph:callback.bzl", "cfw_callback_meta", "cfw_schedule_bridge")
 load("//bazel_callback_graph:labels.bzl", "field_name", "info_label")
 load("//bazel_callback_graph:publisher.bzl", "CfwPublisherInfo")
+load(
+    "//bazel_callback_graph:rust_codegen.bzl",
+    "RUST_SOURCE_TOOLCHAINS",
+    "render_rust_source",
+    "rust_endpoint_lines",
+    "rust_source_attrs",
+    "rust_string_list_literal",
+    "rust_string_literal",
+    "rust_upper_camel_case",
+)
 load("//bazel_callback_graph:schedule.bzl", "CfwCallbackScheduleInfo")
 load("//bazel_callback_graph:subscriber.bzl", "CfwSubscriberInfo")
 
@@ -148,19 +152,6 @@ def _cfw_cxx_bridge(name, src, deps = [], include_prefix = "", output_prefix = "
         **kwargs
     )
 
-def _rust_ident(name):
-    parts = [part for part in name.replace("-", "_").split("_") if part]
-    return "".join([part[:1].upper() + part[1:] for part in parts])
-
-def _bool_literal(value):
-    return "true" if value else "false"
-
-def _string_literal(value):
-    return '"%s"' % value.replace("\\", "\\\\").replace('"', '\\"')
-
-def _string_list_literal(values):
-    return ", ".join([_string_literal(value) for value in values])
-
 def _normalize_path(path):
     path = path.replace(" ", "")
     if path.startswith("::"):
@@ -199,27 +190,7 @@ cfw_cxx_payload = rule(
 
 def _endpoint_lines(endpoint, wrapper, type_name, input):
     type_expr = "%s<%s>" % (wrapper, type_name) if endpoint.has_payload else wrapper
-    lines = [
-        "        %s: %s {" % (
-            endpoint.field,
-            type_expr,
-        ),
-    ]
-    if not endpoint.repeated:
-        lines.append("            channel: %s," % _string_literal(endpoint.channel_name))
-    if endpoint.kind != "iox2_notifier":
-        lines.append("            capacity: %d," % endpoint.capacity)
-    if input:
-        if endpoint.kind in ["required_span", "iox2_required_span"]:
-            lines.append("            min_count: %d," % endpoint.min_count)
-        if not endpoint.kind.startswith("iox2_"):
-            lines.append("            trigger: %s," % _bool_literal(endpoint.trigger))
-        if endpoint.kind != "iox2_event":
-            lines.append(
-                "            keep_across_runs: %s," % _bool_literal(endpoint.keep_across_runs),
-            )
-    lines.append("        },")
-    return lines
+    return rust_endpoint_lines(endpoint, type_expr, input)
 
 def _cxx_callback_src_impl(ctx):
     subscribers = [subscriber[CfwSubscriberInfo] for subscriber in ctx.attr.subscribers]
@@ -328,8 +299,8 @@ def _cxx_callback_src_impl(ctx):
             use_lines.append("use %s as %s;" % (payload.rust_path, payload.cxx_type))
         payload_lines.extend([
             "        %s: {" % payload.cxx_type,
-            "            namespace: %s," % _string_literal(payload.namespace),
-            "            header: %s," % _string_literal(payload.header),
+            "            namespace: %s," % rust_string_literal(payload.namespace),
+            "            header: %s," % rust_string_literal(payload.header),
             "            rust_path: %s," % payload.rust_path,
             "        },",
         ])
@@ -355,8 +326,8 @@ callback_cxx_macros::define_cxx_callback! {
 }
 """ % (
         "\n".join(use_lines) + "\n" if use_lines else "",
-        _string_literal(ctx.attr.namespace),
-        _string_list_literal(ctx.attr.headers),
+        rust_string_literal(ctx.attr.namespace),
+        rust_string_list_literal(ctx.attr.headers),
         payload_block,
         ctx.attr.rust_name,
         ctx.attr.cxx_type,
@@ -425,7 +396,7 @@ def _cxx_callback_impl(
 
     bridge = name + "_cxx_bridge"
     rust_crate = name + "_rust"
-    rust_name = _rust_ident(name)
+    rust_name = rust_upper_camel_case(name)
     crate_name = field_name(name)
     subscriber_info = [info_label(subscriber) for subscriber in subscribers]
     publisher_info = [info_label(publisher) for publisher in publishers]

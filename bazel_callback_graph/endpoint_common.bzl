@@ -1,7 +1,7 @@
 """Shared helpers for cfw endpoint macros."""
 
 load(
-    "//bazel:rust.bzl",
+    "//bazel_callback_graph:rust_codegen.bzl",
     "RUST_SOURCE_TOOLCHAINS",
     "render_rust_source",
     "rust_source_attrs",

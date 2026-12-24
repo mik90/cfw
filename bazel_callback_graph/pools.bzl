@@ -2,14 +2,19 @@
 
 load(
     "//bazel:rust.bzl",
-    "RUST_SOURCE_TOOLCHAINS",
-    "render_rust_source",
     "rust_library",
-    "rust_source_attrs",
     "rust_test",
 )
 load("//bazel_callback_graph:callback.bzl", "CfwCallbackInfo")
 load("//bazel_callback_graph:labels.bzl", "related_label")
+load(
+    "//bazel_callback_graph:rust_codegen.bzl",
+    "RUST_SOURCE_TOOLCHAINS",
+    "render_rust_source",
+    "rust_source_attrs",
+    "rust_string_list_literal",
+    "rust_string_literal",
+)
 
 CfwPoolInfo = provider(
     doc = "A cfw scheduling pool.",
@@ -42,28 +47,34 @@ def _pool_src_impl(ctx):
     for callback in callbacks:
         lines.extend([
             "    app.add_callback(",
-            '        "%s",' % callback.callback_name,
+            "        %s," % rust_string_literal(callback.callback_name),
             "        <%s as ::core::default::Default>::default()," % _absolute_type(callback.rust_type),
             "    )",
             "    .schedule((%s).in_pool(pool_index))" % callback.schedule,
         ])
         overrides = []
         for field, channel in callback.input_channels.items():
-            overrides.append('        .input_channel("%s", "%s")' % (field, channel))
+            overrides.append("        .input_channel(%s, %s)" % (
+                rust_string_literal(field),
+                rust_string_literal(channel),
+            ))
         for field, channels in callback.input_channel_lists.items():
             overrides.append(
-                '        .input_channels("%s", [%s])' % (
-                    field,
-                    ", ".join(['"%s"' % channel for channel in channels]),
+                "        .input_channels(%s, [%s])" % (
+                    rust_string_literal(field),
+                    rust_string_list_literal(channels),
                 ),
             )
         for field, channel in callback.output_channels.items():
-            overrides.append('        .output_channel("%s", "%s")' % (field, channel))
+            overrides.append("        .output_channel(%s, %s)" % (
+                rust_string_literal(field),
+                rust_string_literal(channel),
+            ))
         for field, channels in callback.output_channel_lists.items():
             overrides.append(
-                '        .output_channels("%s", [%s])' % (
-                    field,
-                    ", ".join(['"%s"' % channel for channel in channels]),
+                "        .output_channels(%s, [%s])" % (
+                    rust_string_literal(field),
+                    rust_string_list_literal(channels),
                 ),
             )
         if overrides:

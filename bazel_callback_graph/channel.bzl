@@ -5,15 +5,15 @@ dependencies flow through the Bazel dependency graph instead of being repeated
 on every callback.
 """
 
-load(
-    "//bazel:rust.bzl",
-    "RUST_SOURCE_TOOLCHAINS",
-    "render_rust_source",
-    "rust_library",
-    "rust_source_attrs",
-)
+load("//bazel:rust.bzl", "rust_library")
 load("//bazel_callback_graph:endpoint_common.bzl", "endpoint_reexport_src")
 load("//bazel_callback_graph:labels.bzl", "field_name")
+load(
+    "//bazel_callback_graph:rust_codegen.bzl",
+    "RUST_SOURCE_TOOLCHAINS",
+    "render_rust_source",
+    "rust_source_attrs",
+)
 
 _CHANNEL_KINDS = ["data", "forwarded", "iox2_event"]
 _TRANSPORT_KINDS = ["native", "iceoryx2"]

@@ -5,8 +5,14 @@ forward that function through a bridge crate, so custom schedule crates flow
 through the normal Bazel dependency graph.
 """
 
-load("//bazel:rust.bzl", "RUST_SOURCE_TOOLCHAINS", "render_rust_source", "rust_library", "rust_source_attrs")
+load("//bazel:rust.bzl", "rust_library")
 load("//bazel_callback_graph:labels.bzl", "crate_name")
+load(
+    "//bazel_callback_graph:rust_codegen.bzl",
+    "RUST_SOURCE_TOOLCHAINS",
+    "render_rust_source",
+    "rust_source_attrs",
+)
 load("//bazel_callback_graph:time.bzl", "duration_expression", "duration_nanos")
 
 CfwCallbackScheduleInfo = provider(
