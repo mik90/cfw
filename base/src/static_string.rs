@@ -1,5 +1,5 @@
 //! Fixed-capacity inline UTF8 string.
-use core::debug_assert_matches;
+use core::{debug_assert_matches, str::FromStr};
 
 use crate::StaticVec;
 
@@ -146,10 +146,10 @@ impl<const CAPACITY: usize> PartialEq<alloc::string::String> for StaticString<CA
     }
 }
 
-impl<const CAPACITY: usize> TryFrom<&str> for StaticString<CAPACITY> {
-    type Error = usize;
+impl<const CAPACITY: usize> FromStr for StaticString<CAPACITY> {
+    type Err = usize;
 
-    fn try_from(value: &str) -> Result<Self, Self::Error> {
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
         let (truncated, dropped) = Self::from_str_truncated(value);
         if dropped > 0 {
             Err(dropped)
