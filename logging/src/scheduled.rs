@@ -388,7 +388,7 @@ impl Callback for LogCallback<'_, '_> {
             trigger.set_waker(wake);
         }
     }
-    fn has_pending_inputs(&self) -> bool {
+    fn has_pending_triggering_inputs(&self) -> bool {
         self.trigger.as_ref().is_some_and(FlushTrigger::pending)
     }
     fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {

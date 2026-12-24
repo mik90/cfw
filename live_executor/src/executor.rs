@@ -165,7 +165,8 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
             .iter()
             .enumerate()
             .filter_map(|(i, node)| {
-                (node.schedule.run_on_start || node.callback.has_pending_inputs()).then_some(i)
+                (node.schedule.run_on_start || node.callback.has_pending_triggering_inputs())
+                    .then_some(i)
             })
             .collect();
         let nodes: Vec<_> = nodes.into_iter().map(Mutex::new).collect();

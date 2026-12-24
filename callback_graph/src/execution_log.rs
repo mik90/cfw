@@ -205,8 +205,8 @@ impl Callback for ExecutionLogRecorded<'_> {
         self.callback.set_waker(wake);
     }
 
-    fn has_pending_inputs(&self) -> bool {
-        self.callback.has_pending_inputs()
+    fn has_pending_triggering_inputs(&self) -> bool {
+        self.callback.has_pending_triggering_inputs()
     }
 
     fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {

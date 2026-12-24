@@ -24,8 +24,8 @@ pub struct FakeCallback {
     /// Reported by [`Callback::required_inputs_available`]. `None` mirrors
     /// [`Self::required_inputs_ready`].
     pub required_inputs_available: Option<bool>,
-    /// Reported by [`Callback::has_pending_inputs`].
-    pub has_pending_inputs: bool,
+    /// Reported by [`Callback::has_pending_triggering_inputs`].
+    pub has_pending_triggering_inputs: bool,
     /// Names yielded by [`Callback::visit_channel_names`], in order.
     pub channel_names: Vec<String>,
     /// Timestamps recorded by [`Callback::flush_outputs`], in commit order.
@@ -43,7 +43,7 @@ impl Default for FakeCallback {
             outputs_are_local: true,
             required_inputs_ready: true,
             required_inputs_available: None,
-            has_pending_inputs: false,
+            has_pending_triggering_inputs: false,
             channel_names: Vec::new(),
             output_flush_timestamps: Vec::new(),
             panic_on_prepared_visit: false,
@@ -76,8 +76,8 @@ impl Callback for FakeCallback {
     }
     fn visit_pending_messages(&self, _visit: &mut dyn FnMut(LoggedMessage)) {}
     fn set_waker(&mut self, _wake: WakeHandle) {}
-    fn has_pending_inputs(&self) -> bool {
-        self.has_pending_inputs
+    fn has_pending_triggering_inputs(&self) -> bool {
+        self.has_pending_triggering_inputs
     }
     fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {
         for name in &self.channel_names {
@@ -168,7 +168,7 @@ impl<T: Send + Sync> Callback for FakePublisherCallback<'_, T> {
 
     fn set_waker(&mut self, _wake: WakeHandle) {}
 
-    fn has_pending_inputs(&self) -> bool {
+    fn has_pending_triggering_inputs(&self) -> bool {
         false
     }
 

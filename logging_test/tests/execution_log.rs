@@ -258,7 +258,7 @@ impl Callback for CommitPanic<'_> {
         });
     }
     fn set_waker(&mut self, _wake: callback::wake::WakeHandle) {}
-    fn has_pending_inputs(&self) -> bool {
+    fn has_pending_triggering_inputs(&self) -> bool {
         false
     }
     fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}

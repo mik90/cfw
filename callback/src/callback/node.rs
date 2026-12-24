@@ -70,7 +70,7 @@ where
     fn required_input_slots(&self) -> usize {
         self.required_layout().slots
     }
-    fn has_pending_inputs(&self) -> bool {
+    fn has_pending_triggering_inputs(&self) -> bool {
         let mut pending = Pending(false);
         self.inputs.visit(&mut pending);
         pending.0

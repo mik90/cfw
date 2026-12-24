@@ -73,7 +73,8 @@ fn required_inputs_wake_only_when_all_slots_become_ready() {
     assert_eq!(wake.wakes.load(Ordering::Relaxed), 1);
 
     node.update_inputs();
-    assert!(node.required_inputs_ready());
+    node.finish_inputs();
+    assert!(!node.required_inputs_ready());
     first_publisher.publish(3).unwrap();
     first_publisher.flush(timestamp());
     assert_eq!(wake.wakes.load(Ordering::Relaxed), 1);
@@ -81,6 +82,96 @@ fn required_inputs_wake_only_when_all_slots_become_ready() {
     second_publisher.flush(timestamp());
     assert_eq!(wake.wakes.load(Ordering::Relaxed), 2);
     assert_eq!(wake.readiness_changes.load(Ordering::Relaxed), 0);
+}
+
+#[test]
+fn retained_required_messages_keep_their_slot_ready() {
+    use callback::{CallbackNode, Required, SubscriberPolicy};
+
+    let policy = SubscriberPolicy {
+        trigger: true,
+        keep_across_runs: false,
+    };
+    let first_arena = Arena::new(4);
+    let second_arena = Arena::new(4);
+    let first = Subscriber::with_policy(4, policy);
+    let second = Subscriber::with_policy(4, policy);
+    let mut first_publisher = Publisher::new(first_arena.allocator(), 4);
+    let mut second_publisher = Publisher::new(second_arena.allocator(), 4);
+    first_publisher.connect(&first);
+    second_publisher.connect(&second);
+
+    let mut node = CallbackNode::new(
+        (Required(first), Required(second)),
+        (),
+        |_: &(Required<Subscriber<'_, u32>>, Required<Subscriber<'_, u32>>),
+         _: &mut (),
+         _: &callback::Context|
+         -> Result<(), LoanError> { Ok(()) },
+    );
+    let wake = Arc::new(RecordingWake::default());
+    let wake_handle: WakeHandle = wake.clone();
+    node.set_waker(wake_handle);
+
+    first_publisher.publish(1).unwrap();
+    first_publisher.publish(2).unwrap();
+    first_publisher.flush(timestamp());
+    second_publisher.publish(3).unwrap();
+    second_publisher.flush(timestamp());
+    assert_eq!(wake.wakes.load(Ordering::Relaxed), 1);
+
+    node.update_inputs();
+    node.finish_inputs();
+    second_publisher.publish(4).unwrap();
+    second_publisher.flush(timestamp());
+    assert_eq!(wake.wakes.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn pending_trigger_requests_ignore_retained_inputs_but_keep_unconsumed_inputs() {
+    use callback::SubscriberPolicy;
+
+    let arena = Arena::new(4);
+    let retained = Subscriber::with_policy(
+        4,
+        SubscriberPolicy {
+            trigger: true,
+            keep_across_runs: true,
+        },
+    );
+    let mut publisher = Publisher::new(arena.allocator(), 4);
+    publisher.connect(&retained);
+    publisher.publish(1).unwrap();
+    publisher.flush(timestamp());
+    assert!(retained.requests_execution());
+    retained.update();
+    assert!(!retained.requests_execution());
+    retained.finish_iteration();
+    assert!(!retained.requests_execution());
+    publisher.publish(2).unwrap();
+    publisher.flush(timestamp());
+    assert!(retained.requests_execution());
+
+    let arena = Arena::new(4);
+    let required = Subscriber::with_policy(
+        4,
+        SubscriberPolicy {
+            trigger: true,
+            keep_across_runs: false,
+        },
+    );
+    let mut publisher = Publisher::new(arena.allocator(), 4);
+    publisher.connect(&required);
+    publisher.publish(1).unwrap();
+    publisher.publish(2).unwrap();
+    publisher.flush(timestamp());
+    required.update();
+    assert!(required.requests_execution());
+    required.finish_required_iteration();
+    assert!(required.requests_execution());
+    required.update();
+    required.finish_required_iteration();
+    assert!(!required.requests_execution());
 }
 
 #[test]

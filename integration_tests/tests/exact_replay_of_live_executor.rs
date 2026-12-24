@@ -10,6 +10,7 @@ use logging::{
     testing::InMemoryWriter,
 };
 use std::{
+    collections::BTreeMap,
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -240,11 +241,19 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
         .unwrap();
     let status = session.status();
     session.finish().unwrap();
-    assert!(
-        outcome == common::SinkWait::Completed,
-        "live executor stopped before the sink finished: {outcome:?}; logging errors: {:?}",
-        status.errors()
-    );
+    if outcome != common::SinkWait::Completed {
+        let data = logged_data.lock().unwrap();
+        let mut counts = BTreeMap::new();
+        for message in data.messages() {
+            *counts
+                .entry(message.channel().as_str().to_owned())
+                .or_insert(0usize) += 1;
+        }
+        panic!(
+            "live executor stopped before the sink finished: {outcome:?}; logging errors: {:?}; messages: {counts:?}",
+            status.errors()
+        );
+    }
 
     let live_values = values.lock().unwrap().clone();
     assert_eq!(live_values.len(), RESULT_COUNT);

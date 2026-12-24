@@ -74,8 +74,8 @@ impl Callback for ProbeCallback<'_> {
     fn set_waker(&mut self, wake: WakeHandle) {
         self.inner.set_waker(wake);
     }
-    fn has_pending_inputs(&self) -> bool {
-        self.inner.has_pending_inputs()
+    fn has_pending_triggering_inputs(&self) -> bool {
+        self.inner.has_pending_triggering_inputs()
     }
     fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {
         self.inner.visit_channel_names(visit);

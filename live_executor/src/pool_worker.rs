@@ -27,18 +27,11 @@ pub(crate) fn work<T: TimeSource>(
                     let mut node = nodes[index].lock().unwrap();
                     let ScheduledCallback { name, callback, schedule } = &mut *node;
                     let context = metadata.context(clock.now(), name, stop_signal);
-                    let before = callback.required_input_count();
                     let executed = execute_callback(callback.as_mut(), &context).map_err(|source| ThreadFailure::Callback {
                         worker: id, callback: name.as_ref().clone(), source,
                     })?;
-                    let after = callback.required_input_count();
-                    let progressed = matches!(
-                        (before, after),
-                        (Some(before), Some(after)) if after < before
-                    );
                     let requeue = executed
-                        && progressed
-                        && callback.has_triggering_inputs()
+                        && callback.has_pending_triggering_inputs()
                         && callback.required_inputs_available();
                     if executed && schedule.is_timed() {
                         let next = schedule.next_after(clock.now()).map_err(|source| ThreadFailure::Timing { callback: name.as_ref().clone(), source })?;

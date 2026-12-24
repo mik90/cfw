@@ -46,7 +46,9 @@ pub trait Callback: Send {
         visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
     );
     fn set_waker(&mut self, wake: crate::wake::WakeHandle);
-    fn has_pending_inputs(&self) -> bool;
+    /// Whether a triggering input has new data, or unconsumed auto-clearing
+    /// data that still needs a run. Retained inputs do not count.
+    fn has_pending_triggering_inputs(&self) -> bool;
     fn visit_channel_names(&self, visit: &mut dyn FnMut(&str));
     fn update_inputs(&mut self);
     /// Preflight readiness may include incoming queues. It must not consume them.
@@ -104,7 +106,7 @@ where
     ) {
     }
     fn set_waker(&mut self, _wake: crate::wake::WakeHandle) {}
-    fn has_pending_inputs(&self) -> bool {
+    fn has_pending_triggering_inputs(&self) -> bool {
         false
     }
     fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}

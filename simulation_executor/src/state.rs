@@ -174,7 +174,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 )));
             }
             node.callback.set_waker(noop_wake.clone());
-            let input_requested = node.callback.has_pending_inputs();
+            let input_requested = node.callback.has_pending_triggering_inputs();
             let requested = node.schedule.run_on_start || input_requested;
             let next = if node.schedule.run_on_start {
                 Some(state.time)
@@ -335,7 +335,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
     fn refresh(&mut self) {
         let timers = self.timers.load(Ordering::Acquire);
         for index in 0..self.nodes.len() {
-            let input_pending = self.callbacks[index].has_pending_inputs();
+            let input_pending = self.callbacks[index].has_pending_triggering_inputs();
             let node = &mut self.nodes[index];
             node.input_requested |= input_pending;
             if !timers {

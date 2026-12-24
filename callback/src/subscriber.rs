@@ -140,10 +140,13 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
         let Some(required) = &self.required else {
             return;
         };
-        if self.policy.trigger || self.has_pending() {
+        if self.has_pending() {
+            required.tracker.set(required.slot);
             return;
         }
         required.tracker.clear(required.slot);
+        // A publication racing the clear must remain visible to later required
+        // arrivals, which only wake the callback once every slot is ready.
         if self.has_pending() {
             required.tracker.set(required.slot);
         }
@@ -165,7 +168,11 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
     }
 
     pub fn requests_execution(&self) -> bool {
-        self.policy.trigger && !self.buffer.write_buffer().is_empty()
+        let has_new_publication = !self.buffer.write_buffer().is_empty();
+        // Input wasn't consumed and will be discarded after this run.
+        let has_unused_input_in_queue =
+            !self.policy.keep_across_runs && !self.buffer.read_buffer().is_empty();
+        self.policy.trigger && (has_new_publication || has_unused_input_in_queue)
     }
 
     /// Whether this input can request execution when new messages arrive.
