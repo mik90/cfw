@@ -14,9 +14,9 @@ use std::{
     io::Write,
     sync::{
         Arc, Mutex,
-        mpsc::{self, TryRecvError},
+        atomic::{AtomicUsize, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 mod common;
@@ -27,7 +27,7 @@ const LARGE_CHANNEL: &str = "large_message";
 const SOURCE_PERIOD: Duration = Duration::from_millis(2);
 const CAPTURE_CAPACITY: usize = 4;
 const EXECUTION_LOG_CAPACITY: usize = 16;
-const STOP_TIMEOUT: Duration = Duration::from_secs(30);
+const SINK_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 type Checksums = Arc<Mutex<Vec<u64>>>;
 
@@ -119,12 +119,13 @@ fn expected_checksums() -> Vec<u64> {
 
 struct LargeMessagePublisher {
     next_sequence: u64,
-    remaining: usize,
+    remaining: Arc<AtomicUsize>,
 }
 #[callback]
 impl LargeMessagePublisher {
     fn run(&mut self, mut output: Output<LargeMessage>) {
-        if self.remaining == 0 {
+        let remaining = self.remaining.load(Ordering::Acquire);
+        if remaining == 0 {
             return;
         }
         let slot = output.payload_uninit();
@@ -142,13 +143,13 @@ impl LargeMessagePublisher {
         // SAFETY: all elements of big_array were initialized above.
         unsafe { output.assume_init() }.send();
         self.next_sequence += 1;
-        self.remaining -= 1;
+        self.remaining.store(remaining - 1, Ordering::Release);
     }
 }
 
 struct LargeMessageSink {
     checksums: Checksums,
-    stop: Option<mpsc::Sender<()>>,
+    progress: Option<crossbeam::channel::Sender<usize>>,
 }
 #[callback]
 impl LargeMessageSink {
@@ -160,45 +161,64 @@ impl LargeMessageSink {
             assert_eq!(*value, expected_value(index, sequence), "index {index}");
             checksum = checksum.wrapping_add(*value);
         }
-        let mut checksums = self.checksums.lock().unwrap();
-        checksums.push(checksum);
-        if checksums.len() == MESSAGE_COUNT
-            && let Some(stop) = &self.stop
-        {
-            let _ = stop.send(());
+        let completed = {
+            let mut checksums = self.checksums.lock().unwrap();
+            checksums.push(checksum);
+            checksums.len()
+        };
+        if let Some(progress) = &self.progress {
+            let _ = progress.send(completed);
         }
     }
 }
 
-fn build_plan(stop: Option<mpsc::Sender<()>>, checksums: Checksums) -> GraphPlan {
+fn build_plan(
+    progress: Option<crossbeam::channel::Sender<usize>>,
+    checksums: Checksums,
+) -> GraphPlan {
     let mut app = ApplicationBuilder::new();
+    let remaining = Arc::new(AtomicUsize::new(MESSAGE_COUNT));
+    let scheduled_remaining = remaining.clone();
     app.add_callback(
         "large_source",
         LargeMessagePublisher {
             next_sequence: 0,
-            remaining: MESSAGE_COUNT,
+            remaining,
         },
     )
     .schedule(
         CallbackSchedule::periodic(SOURCE_PERIOD)
             .in_pool(PoolIndex::new(0))
-            .with_execution_duration(Duration::from_millis(1)),
+            .with_execution_duration(Duration::from_millis(1))
+            .with_next_execution_time_callback(move |now| {
+                if scheduled_remaining.load(Ordering::Acquire) == 0 {
+                    None
+                } else {
+                    now.checked_add_duration(SOURCE_PERIOD)
+                }
+            }),
     )
     .output_channel("output", LARGE_CHANNEL);
-    app.add_callback("large_sink", LargeMessageSink { checksums, stop })
-        .schedule(
-            CallbackSchedule::input_triggered()
-                .in_pool(PoolIndex::new(0))
-                .with_execution_duration(Duration::from_millis(1)),
-        )
-        .input_channel("message", LARGE_CHANNEL);
+    app.add_callback(
+        "large_sink",
+        LargeMessageSink {
+            checksums,
+            progress,
+        },
+    )
+    .schedule(
+        CallbackSchedule::input_triggered()
+            .in_pool(PoolIndex::new(0))
+            .with_execution_duration(Duration::from_millis(1)),
+    )
+    .input_channel("message", LARGE_CHANNEL);
     app.plan().unwrap()
 }
 
 fn run_live() -> (ReplayLog, Vec<u64>) {
     let checksums: Checksums = Default::default();
-    let (stop_tx, stop_rx) = mpsc::channel();
-    let mut plan = build_plan(Some(stop_tx), checksums.clone());
+    let (progress_tx, progress_rx) = crossbeam::channel::unbounded();
+    let mut plan = build_plan(Some(progress_tx), checksums.clone());
     let captures =
         GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(CAPTURE_CAPACITY)).unwrap();
     let storage = plan.allocate().unwrap();
@@ -213,7 +233,7 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
 
     let writer = InMemoryWriter::new();
     let logged_data = writer.logged_data();
-    let mut session = LogSession::new(writer, captures)
+    let session = LogSession::new(writer, captures)
         .with_execution_log(metadata)
         .unwrap();
 
@@ -222,38 +242,20 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
         graph,
     )
     .unwrap();
-    let mut stopped_by_sink = false;
-    executor
+    let outcome = executor
         .run_with(|stop| {
-            let deadline = Instant::now() + STOP_TIMEOUT;
-            loop {
-                session.flush().unwrap();
-                match stop_rx.try_recv() {
-                    Ok(()) => {
-                        stopped_by_sink = true;
-                        stop.request_stop();
-                        break;
-                    }
-                    Err(TryRecvError::Empty) => {}
-                    Err(TryRecvError::Disconnected) => {
-                        panic!("sink dropped without requesting a stop")
-                    }
-                }
-                if stop.is_stopped() {
-                    break;
-                }
-                assert!(
-                    Instant::now() < deadline,
-                    "timed out waiting for the sink to request a stop"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            let outcome =
+                common::wait_for_sink(&progress_rx, stop, MESSAGE_COUNT, SINK_IDLE_TIMEOUT);
+            stop.request_stop();
+            outcome
         })
         .unwrap();
+    let status = session.status();
     session.finish().unwrap();
     assert!(
-        stopped_by_sink,
-        "live executor stopped before the sink finished"
+        outcome == common::SinkWait::Completed,
+        "live executor stopped before the sink finished: {outcome:?}; logging errors: {:?}",
+        status.errors()
     );
 
     let live_checksums = checksums.lock().unwrap().clone();

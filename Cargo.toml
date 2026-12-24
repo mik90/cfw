@@ -53,6 +53,7 @@ dead_code = "allow" # Not ideal, but im iterating a lot and this is getting chat
 [workspace.dependencies]
 # Optional snapshot coloring
 anstyle = "1.0.14"
+crossbeam = "0.8"
 # Optional serde integration, just a default serialization setup
 serde = { version = "1.0.228", features = ["derive"] }
 # Optional in-place initialization support, core traits only

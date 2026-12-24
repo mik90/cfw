@@ -1312,6 +1312,7 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
+ "crossbeam",
  "exact_replay_executor",
  "live_executor",
  "logging",

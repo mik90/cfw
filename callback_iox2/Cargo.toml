@@ -20,7 +20,7 @@ callback_graph = { path = "../callback_graph", features = ["serde"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 googletest = { workspace = true }
-crossbeam = "0.8"
+crossbeam = { workspace = true }
 live_executor = { path = "../live_executor", default-features = false }
 live_replay_executor = { path = "../live_replay_executor", default-features = false }
 test_callbacks = { path = "../test_callbacks" }

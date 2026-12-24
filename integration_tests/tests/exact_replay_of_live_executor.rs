@@ -12,9 +12,9 @@ use logging::{
 use std::{
     sync::{
         Arc, Mutex,
-        mpsc::{self, TryRecvError},
+        atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 mod common;
@@ -26,6 +26,7 @@ const SOURCE_PUBLISH_PERIOD: Duration = Duration::from_micros(250);
 const SOURCE_POOL_THREADS: usize = 4;
 const PAYLOAD_CAPTURE_CAPACITY: usize = 256;
 const EXECUTION_LOG_CAPACITY: usize = 512;
+const SINK_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
 
 type CalculationResults = Arc<Mutex<Vec<u64>>>;
 
@@ -47,18 +48,19 @@ const SOURCE_CONFIGS: [SourceCallbackConfig; SOURCE_COUNT] = [
 struct SourceCallback {
     value: u64,
     step: u64,
-    remaining: u64,
+    remaining: Arc<AtomicU64>,
 }
 #[callback]
 impl SourceCallback {
     fn run(&mut self, mut output: OutputDefault<u64>) {
-        if self.remaining == 0 {
+        let remaining = self.remaining.load(Ordering::Acquire);
+        if remaining == 0 {
             return;
         }
         *output = self.value;
         output.send();
         self.value += self.step;
-        self.remaining -= 1;
+        self.remaining.store(remaining - 1, Ordering::Release);
     }
 }
 
@@ -92,7 +94,7 @@ impl SubtractCallback {
 
 struct AddSubtractMergerCallback {
     values: CalculationResults,
-    stop: Option<mpsc::Sender<()>>,
+    progress: Option<crossbeam::channel::Sender<usize>>,
 }
 #[callback]
 impl AddSubtractMergerCallback {
@@ -105,32 +107,45 @@ impl AddSubtractMergerCallback {
         let result = *add + *sub;
         *output = result;
         output.send();
-        let mut values = self.values.lock().unwrap();
-        values.push(result);
-        if values.len() == RESULT_COUNT
-            && let Some(stop) = &self.stop
-        {
-            let _ = stop.send(());
+        let completed = {
+            let mut values = self.values.lock().unwrap();
+            values.push(result);
+            values.len()
+        };
+        if let Some(progress) = &self.progress {
+            let _ = progress.send(completed);
         }
     }
 }
 
-fn build_plan(stop: Option<mpsc::Sender<()>>, values: CalculationResults) -> GraphPlan {
+fn build_plan(
+    progress: Option<crossbeam::channel::Sender<usize>>,
+    values: CalculationResults,
+) -> GraphPlan {
     let mut app = ApplicationBuilder::new();
     for (index, spec) in SOURCE_CONFIGS.iter().enumerate() {
         let raw = format!("raw_{index}");
+        let remaining = Arc::new(AtomicU64::new(MESSAGES_PER_SOURCE));
+        let scheduled_remaining = remaining.clone();
         app.add_callback(
             format!("source_{index}"),
             SourceCallback {
                 value: spec.base,
                 step: spec.step,
-                remaining: MESSAGES_PER_SOURCE,
+                remaining,
             },
         )
         .schedule(
             CallbackSchedule::periodic(SOURCE_PUBLISH_PERIOD)
                 .in_pool(PoolIndex::new(0))
-                .with_execution_duration(Duration::from_micros(1)),
+                .with_execution_duration(Duration::from_micros(1))
+                .with_next_execution_time_callback(move |now| {
+                    if scheduled_remaining.load(Ordering::Acquire) == 0 {
+                        None
+                    } else {
+                        now.checked_add_duration(SOURCE_PUBLISH_PERIOD)
+                    }
+                }),
         )
         .output_channel("output", raw);
     }
@@ -152,7 +167,7 @@ fn build_plan(stop: Option<mpsc::Sender<()>>, values: CalculationResults) -> Gra
         .input_channel("a", "raw_2")
         .input_channel("b", "raw_3")
         .output_channel("output", "sub");
-    app.add_callback("sink", AddSubtractMergerCallback { values, stop })
+    app.add_callback("sink", AddSubtractMergerCallback { values, progress })
         .schedule(
             CallbackSchedule::input_triggered()
                 .in_pool(PoolIndex::new(1))
@@ -188,8 +203,8 @@ fn sorted(mut values: Vec<u64>) -> Vec<u64> {
 
 fn run_live() -> (ReplayLog, Vec<u64>) {
     let values: CalculationResults = Default::default();
-    let (stop_tx, stop_rx) = mpsc::channel();
-    let mut plan = build_plan(Some(stop_tx), values.clone());
+    let (progress_tx, progress_rx) = crossbeam::channel::unbounded();
+    let mut plan = build_plan(Some(progress_tx), values.clone());
     let captures =
         GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(PAYLOAD_CAPTURE_CAPACITY))
             .unwrap();
@@ -205,7 +220,7 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
 
     let writer = InMemoryWriter::new();
     let logged_data = writer.logged_data();
-    let mut session = LogSession::new(writer, captures)
+    let session = LogSession::new(writer, captures)
         .with_execution_log(metadata)
         .unwrap();
 
@@ -215,38 +230,20 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
         WallClock,
     )
     .unwrap();
-    let mut stopped_by_sink = false;
-    executor
+    let outcome = executor
         .run_with(|stop| {
-            let deadline = Instant::now() + Duration::from_secs(30);
-            loop {
-                session.flush().unwrap();
-                match stop_rx.try_recv() {
-                    Ok(()) => {
-                        stopped_by_sink = true;
-                        stop.request_stop();
-                        break;
-                    }
-                    Err(TryRecvError::Empty) => {}
-                    Err(TryRecvError::Disconnected) => {
-                        panic!("sink dropped without requesting a stop")
-                    }
-                }
-                if stop.is_stopped() {
-                    break;
-                }
-                assert!(
-                    Instant::now() < deadline,
-                    "timed out waiting for the sink to request a stop"
-                );
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            let outcome =
+                common::wait_for_sink(&progress_rx, stop, RESULT_COUNT, SINK_IDLE_TIMEOUT);
+            stop.request_stop();
+            outcome
         })
         .unwrap();
+    let status = session.status();
     session.finish().unwrap();
     assert!(
-        stopped_by_sink,
-        "live executor stopped before the sink finished"
+        outcome == common::SinkWait::Completed,
+        "live executor stopped before the sink finished: {outcome:?}; logging errors: {:?}",
+        status.errors()
     );
 
     let live_values = values.lock().unwrap().clone();
