@@ -72,12 +72,8 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
                 ),
             });
         }
-        let required_inputs: Vec<_> = nodes
-            .iter()
-            .map(|node| node.callback.required_input_slots())
-            .collect();
         let schedules: Vec<_> = nodes.iter().map(|node| node.schedule.clone()).collect();
-        let scheduler = Scheduler::new(&schedules, &pools, &required_inputs);
+        let scheduler = Scheduler::new(&schedules, &pools);
         Ok(Self {
             nodes,
             metadata,

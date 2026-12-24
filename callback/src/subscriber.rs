@@ -3,6 +3,7 @@ use base::double_buffer::{DoubleBuffer, ReadBufferGuard, WriteBufferHandle};
 
 use crate::message::{Message, MessageHeader};
 use crate::once::OnceLock;
+use crate::required::RequiredStatus;
 use crate::wake::{InputWake, WakeHandle, WakeRegistration};
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -23,7 +24,7 @@ pub struct Subscriber<'graph_storage, MessageType> {
 
 #[derive(Clone)]
 struct RequiredBinding {
-    wake: WakeHandle,
+    tracker: Arc<RequiredStatus>,
     slot: usize,
 }
 
@@ -102,7 +103,12 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
         );
     }
 
-    pub(crate) fn set_required_waker(&mut self, wake: WakeHandle, slot: usize) {
+    pub(crate) fn set_required_waker(
+        &mut self,
+        wake: WakeHandle,
+        tracker: Arc<RequiredStatus>,
+        slot: usize,
+    ) {
         assert!(
             self.required.is_none(),
             "required input bound more than once"
@@ -110,24 +116,23 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
         assert!(
             self.wake
                 .set(InputWake::Required {
-                    wake: wake.clone(),
+                    wake,
+                    tracker: tracker.clone(),
                     slot,
                 })
                 .is_ok(),
             "subscriber already attached to an executor"
         );
-        self.required = Some(RequiredBinding {
-            wake: wake.clone(),
-            slot,
-        });
+        let binding = RequiredBinding { tracker, slot };
         if self.has_pending() {
-            wake.required_input_arrived(slot, false);
+            binding.tracker.set(slot);
         }
+        self.required = Some(binding);
     }
 
     fn clear_required_bit(&self) {
         if let Some(required) = &self.required {
-            required.wake.required_input_cleared(required.slot);
+            required.tracker.clear(required.slot);
         }
     }
 
@@ -138,9 +143,9 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
         if self.policy.trigger || self.has_pending() {
             return;
         }
-        required.wake.required_input_cleared(required.slot);
+        required.tracker.clear(required.slot);
         if self.has_pending() {
-            required.wake.required_input_arrived(required.slot, false);
+            required.tracker.set(required.slot);
         }
     }
 
@@ -284,8 +289,18 @@ impl<'graph_storage, T> SubscriberWriter<'graph_storage, T> {
                         wake.readiness_changed();
                     }
                 }
-                InputWake::Required { wake, slot } => {
-                    wake.required_input_arrived(*slot, self.trigger);
+                InputWake::Required {
+                    wake,
+                    tracker,
+                    slot,
+                } => {
+                    if tracker.arrived(*slot) {
+                        if self.trigger {
+                            wake.wake();
+                        } else {
+                            wake.readiness_changed();
+                        }
+                    }
                 }
             }
         }

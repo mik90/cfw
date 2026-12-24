@@ -17,6 +17,7 @@ pub mod message;
 mod once;
 pub mod output;
 pub mod publisher;
+pub mod required;
 pub mod storage;
 pub mod string_interner;
 pub mod subscriber;
@@ -53,7 +54,7 @@ pub use output::{
     RepeatedOutput, RepeatedOutputDefault, TakeEntry,
 };
 pub use publisher::{LoanError, Publisher};
+pub use required::MAX_REQUIRED_INPUTS;
 pub use storage::StorageError;
 pub use string_interner::{CallbackNameInterner, ChannelNameInterner};
 pub use subscriber::{Subscriber, SubscriberPolicy};
-pub use wake::MAX_REQUIRED_INPUTS;

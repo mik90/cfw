@@ -8,18 +8,12 @@ use callback_graph::{BuiltGraph, CallbackSchedule, GraphMetadata, TimingError};
 use std::collections::BTreeMap;
 use std::num::Saturating;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::Ordering;
 
-const TRIGGER: u8 = 1;
-const READINESS: u8 = 2;
-struct Notification(AtomicU8);
-impl Wake for Notification {
-    fn wake(&self) {
-        self.0.fetch_or(TRIGGER, Ordering::Release);
-    }
-    fn readiness_changed(&self) {
-        self.0.fetch_or(READINESS, Ordering::Release);
-    }
+struct NoopWake;
+impl Wake for NoopWake {
+    fn wake(&self) {}
+    fn readiness_changed(&self) {}
 }
 
 #[derive(Debug)]
@@ -86,7 +80,6 @@ pub struct SimulationState<'graph_storage> {
     pub(crate) names: Vec<Arc<CallbackName>>,
     schedules: Vec<CallbackSchedule>,
     nodes: Vec<NodeState>,
-    notifications: Vec<Arc<Notification>>,
     metadata: GraphMetadata,
     config: SimulationConfig,
     pub(crate) time: FrameworkTime,
@@ -125,7 +118,6 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             names: Vec::new(),
             schedules: Vec::new(),
             nodes: Vec::new(),
-            notifications: Vec::new(),
             metadata: parts.metadata,
             time: config.start_time,
             config,
@@ -135,6 +127,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             action_sequence: 0,
             extensions,
         };
+        let noop_wake: callback::wake::WakeHandle = Arc::new(NoopWake);
         for mut node in parts.callbacks {
             if node.schedule.period.is_some_and(|period| period.is_zero()) {
                 return Err(StepError::InvalidConfig(format!(
@@ -179,8 +172,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                     node.schedule.pool
                 )));
             }
-            let notification = Arc::new(Notification(AtomicU8::new(0)));
-            node.callback.set_waker(notification.clone());
+            node.callback.set_waker(noop_wake.clone());
             let input_requested = node.callback.has_pending_inputs();
             let requested = node.schedule.run_on_start || input_requested;
             let next = if node.schedule.run_on_start {
@@ -200,7 +192,6 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 busy_until: state.time,
                 next,
             });
-            state.notifications.push(notification);
             state.names.push(node.name);
             state.schedules.push(node.schedule);
             state.callbacks.push(node.callback);
@@ -339,15 +330,15 @@ impl<'graph_storage> SimulationState<'graph_storage> {
 
     fn refresh(&mut self) {
         let timers = self.timers.load(Ordering::Acquire);
-        for (index, node) in self.nodes.iter_mut().enumerate() {
-            let notification = self.notifications[index].0.swap(0, Ordering::AcqRel);
-            node.input_requested |= notification & TRIGGER != 0;
+        for index in 0..self.nodes.len() {
+            let input_pending = self.callbacks[index].has_pending_inputs();
+            let node = &mut self.nodes[index];
+            node.input_requested |= input_pending;
             if !timers {
                 node.next = None;
                 node.requested = node.input_requested;
             }
-            node.requested |=
-                notification & TRIGGER != 0 || node.next.is_some_and(|next| next <= self.time);
+            node.requested |= input_pending || node.next.is_some_and(|next| next <= self.time);
             if node.requested
                 && node.busy_until <= self.time
                 && self.callbacks[index].required_inputs_available()

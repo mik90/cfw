@@ -1,5 +1,5 @@
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 use base::arena::Arena;
 use callback::message::Message;
@@ -21,26 +21,22 @@ fn timestamp() -> FrameworkTime {
 
 #[derive(Default)]
 struct RecordingWake {
-    arrived: Mutex<Vec<(usize, bool)>>,
-    prepared: Mutex<Vec<usize>>,
+    wakes: AtomicUsize,
+    readiness_changes: AtomicUsize,
 }
 
 impl Wake for RecordingWake {
-    fn wake(&self) {}
-
-    fn readiness_changed(&self) {}
-
-    fn required_input_arrived(&self, slot: usize, trigger: bool) {
-        self.arrived.lock().unwrap().push((slot, trigger));
+    fn wake(&self) {
+        self.wakes.fetch_add(1, Ordering::Relaxed);
     }
 
-    fn required_inputs_prepared(&self, slot_mask: usize) {
-        self.prepared.lock().unwrap().push(slot_mask);
+    fn readiness_changed(&self) {
+        self.readiness_changes.fetch_add(1, Ordering::Relaxed);
     }
 }
 
 #[test]
-fn required_inputs_bind_distinct_wake_slots_and_clear_together_on_prepare() {
+fn required_inputs_wake_only_when_all_slots_become_ready() {
     use callback::{CallbackNode, Required, SubscriberPolicy};
 
     let policy = SubscriberPolicy {
@@ -71,17 +67,20 @@ fn required_inputs_bind_distinct_wake_slots_and_clear_together_on_prepare() {
 
     first_publisher.publish(1).unwrap();
     first_publisher.flush(timestamp());
+    assert_eq!(wake.wakes.load(Ordering::Relaxed), 0);
     second_publisher.publish(2).unwrap();
     second_publisher.flush(timestamp());
-    assert_eq!(
-        *wake.arrived.lock().unwrap(),
-        [(0, true), (1, true)],
-        "each required input should report its own slot"
-    );
+    assert_eq!(wake.wakes.load(Ordering::Relaxed), 1);
 
     node.update_inputs();
-    assert_eq!(*wake.prepared.lock().unwrap(), [0b11]);
     assert!(node.required_inputs_ready());
+    first_publisher.publish(3).unwrap();
+    first_publisher.flush(timestamp());
+    assert_eq!(wake.wakes.load(Ordering::Relaxed), 1);
+    second_publisher.publish(4).unwrap();
+    second_publisher.flush(timestamp());
+    assert_eq!(wake.wakes.load(Ordering::Relaxed), 2);
+    assert_eq!(wake.readiness_changes.load(Ordering::Relaxed), 0);
 }
 
 #[test]

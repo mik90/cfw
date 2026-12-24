@@ -2,9 +2,11 @@ use super::{Callback, endpoints::*};
 use crate::{
     CallbackError, Context, LoanError,
     execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage},
+    required::RequiredStatus,
     time::FrameworkTime,
     wake::{WakeHandle, gated_wake},
 };
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
 /// A callback with typed endpoint collections and a statically dispatched body.
@@ -16,12 +18,7 @@ pub struct CallbackNode<I, O, F> {
     inputs: I,
     outputs: O,
     body: F,
-    required_group: Option<RequiredGroup>,
-}
-
-struct RequiredGroup {
-    wake: WakeHandle,
-    trigger_mask: usize,
+    required: Option<Arc<RequiredStatus>>,
 }
 
 impl<I, O, F> CallbackNode<I, O, F> {
@@ -30,7 +27,7 @@ impl<I, O, F> CallbackNode<I, O, F> {
             inputs,
             outputs,
             body,
-            required_group: None,
+            required: None,
         }
     }
 }
@@ -45,10 +42,8 @@ where
         (self.body)(&self.inputs, &mut self.outputs, context)
     }
     fn update_inputs(&mut self) {
-        if let Some(group) = &self.required_group
-            && group.trigger_mask != 0
-        {
-            group.wake.required_inputs_prepared(group.trigger_mask);
+        if let Some(required) = &self.required {
+            required.prepared();
         }
         self.inputs.visit_mut(&mut Update);
     }
@@ -60,21 +55,19 @@ where
         Ok(())
     }
     fn set_waker(&mut self, wake: WakeHandle) {
+        let layout = self.required_layout();
+        let required =
+            (layout.slots > 0).then(|| RequiredStatus::new(layout.slots, layout.trigger_mask));
         let mut visitor = Wake {
-            wake: wake.clone(),
+            wake,
             next_slot: 0,
-            trigger_mask: 0,
+            tracker: required.clone(),
         };
         self.inputs.visit_mut(&mut visitor);
-        self.required_group = (visitor.next_slot > 0).then_some(RequiredGroup {
-            wake,
-            trigger_mask: visitor.trigger_mask,
-        });
+        self.required = required;
     }
     fn required_input_slots(&self) -> usize {
-        let mut slots = RequiredSlots(0);
-        self.inputs.visit(&mut slots);
-        slots.0
+        self.required_layout().slots
     }
     fn has_pending_inputs(&self) -> bool {
         let mut pending = Pending(false);
@@ -165,30 +158,51 @@ impl InputVisitorMut for Clear {
 struct Wake {
     wake: WakeHandle,
     next_slot: usize,
-    trigger_mask: usize,
+    tracker: Option<Arc<RequiredStatus>>,
 }
 impl InputVisitorMut for Wake {
     fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
         if endpoint.is_required() {
             let slot = self.next_slot;
             self.next_slot += 1;
-            if endpoint.triggers_execution() {
-                self.trigger_mask |= 1usize << slot;
-            }
-            endpoint.set_required_waker(self.wake.clone(), slot);
-        } else if endpoint.triggers_execution() {
-            endpoint.set_waker(gated_wake(self.wake.clone()));
+            let tracker = self
+                .tracker
+                .as_ref()
+                .expect("required endpoint must have a readiness tracker")
+                .clone();
+            endpoint.set_required_waker(self.wake.clone(), tracker, slot);
+        } else if let Some(tracker) = &self.tracker {
+            endpoint.set_waker(gated_wake(self.wake.clone(), tracker.clone()));
         } else {
             endpoint.set_waker(self.wake.clone());
         }
     }
 }
-struct RequiredSlots(usize);
-impl InputVisitor for RequiredSlots {
+struct RequiredLayout {
+    slots: usize,
+    trigger_mask: usize,
+}
+impl InputVisitor for RequiredLayout {
     fn visit(&mut self, endpoint: &impl InputEndpoint) {
         if endpoint.is_required() {
-            self.0 += 1;
+            if endpoint.triggers_execution() {
+                self.trigger_mask |= 1usize << self.slots;
+            }
+            self.slots += 1;
         }
+    }
+}
+impl<I, O, F> CallbackNode<I, O, F>
+where
+    I: Inputs,
+{
+    fn required_layout(&self) -> RequiredLayout {
+        let mut layout = RequiredLayout {
+            slots: 0,
+            trigger_mask: 0,
+        };
+        self.inputs.visit(&mut layout);
+        layout
     }
 }
 struct Pending(bool);

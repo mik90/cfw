@@ -1,8 +1,11 @@
 //! Statically dispatched traversal of heterogeneous callback endpoints.
+use alloc::sync::Arc;
+
 use crate::{
     Publisher, Subscriber,
     execution_log_schema::{TransportId, TransportKind},
     message::MessageHeader,
+    required::RequiredStatus,
     time::FrameworkTime,
     wake::WakeHandle,
 };
@@ -27,7 +30,12 @@ pub trait InputEndpoint: Endpoint {
         false
     }
     /// Attach a readiness slot to a gating input.
-    fn set_required_waker(&mut self, wake: WakeHandle, _slot: usize) {
+    fn set_required_waker(
+        &mut self,
+        wake: WakeHandle,
+        _tracker: Arc<RequiredStatus>,
+        _slot: usize,
+    ) {
         self.set_waker(wake);
     }
     fn requests_execution(&self) -> bool {
@@ -195,8 +203,8 @@ impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
     fn is_required(&self) -> bool {
         true
     }
-    fn set_required_waker(&mut self, wake: WakeHandle, slot: usize) {
-        self.0.set_required_waker(wake, slot);
+    fn set_required_waker(&mut self, wake: WakeHandle, tracker: Arc<RequiredStatus>, slot: usize) {
+        self.0.set_required_waker(wake, tracker, slot);
     }
     fn requests_execution(&self) -> bool {
         self.0.requests_execution()
@@ -274,8 +282,8 @@ impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
     fn is_required(&self) -> bool {
         true
     }
-    fn set_required_waker(&mut self, wake: WakeHandle, slot: usize) {
-        self.subscriber.set_required_waker(wake, slot);
+    fn set_required_waker(&mut self, wake: WakeHandle, tracker: Arc<RequiredStatus>, slot: usize) {
+        self.subscriber.set_required_waker(wake, tracker, slot);
     }
     fn requests_execution(&self) -> bool {
         self.subscriber.requests_execution()
