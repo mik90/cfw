@@ -9,12 +9,58 @@ Checks: >
   clang-analyzer-*,
   performance-*,
   portability-*,
+  readability-identifier-naming,
   -bugprone-easily-swappable-parameters,
   -bugprone-throwing-static-initialization,
   -portability-avoid-pragma-once,
   -clang-diagnostic-builtin-macro-redefined
 WarningsAsErrors: '*, -clang-diagnostic-builtin-macro-redefined'
 HeaderFilterRegex: '.*'
+# Ignore cxx-generated code
 ExcludeHeaderFilterRegex: '(^|/)external/|/bin/external/|\.rs\.h$'
+CheckOptions:
+  - key: readability-identifier-naming.NamespaceCase
+    value: lower_case
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.UnionCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumConstantCase
+    value: CamelCase
+  - key: readability-identifier-naming.TypeAliasCase
+    value: CamelCase
+  - key: readability-identifier-naming.TypedefCase
+    value: CamelCase
+  - key: readability-identifier-naming.FunctionCase
+    value: lower_case
+  - key: readability-identifier-naming.MethodCase
+    value: lower_case
+  - key: readability-identifier-naming.TemplateParameterCase
+    value: CamelCase
+  - key: readability-identifier-naming.ParameterCase
+    value: lower_case
+  - key: readability-identifier-naming.LocalVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.GlobalVariableCase
+    value: lower_case
+  - key: readability-identifier-naming.MemberCase
+    value: lower_case
+  - key: readability-identifier-naming.PrivateMemberCase
+    value: lower_case
+  - key: readability-identifier-naming.PrivateMemberSuffix
+    value: '_'
+  - key: readability-identifier-naming.MacroDefinitionCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.ClassIgnoredRegexp
+    # The ignored patterns cover the standard-library iterator interface names in
+    # callback_cxx/src/repeated.hpp. Those names are fixed by the standard and must
+    # not follow the repository naming convention.
+    value: '^iterator$'
+  - key: readability-identifier-naming.TypeAliasIgnoredRegexp
+    value: '^(iterator_category|value_type|difference_type|pointer|reference)$'
 FormatStyle: file
 SystemHeaders: false
