@@ -195,13 +195,12 @@ def _endpoint_lines(endpoint, wrapper, type_name, input):
 def _cxx_callback_src_impl(ctx):
     subscribers = [subscriber[CfwSubscriberInfo] for subscriber in ctx.attr.subscribers]
     publishers = [publisher[CfwPublisherInfo] for publisher in ctx.attr.publishers]
-    if not ctx.attr.iox2 and any([
-        endpoint.kind.startswith("iox2_")
-        for endpoint in subscribers + publishers
-    ]):
-        fail(
-            "C++ callback '%s': iceoryx2 endpoints require iox2 = True" % ctx.attr.rust_name,
-        )
+    if not ctx.attr.iox2:
+        for endpoint in subscribers + publishers:
+            if endpoint.kind.startswith("iox2_"):
+                fail(
+                    "C++ callback '%s': iceoryx2 endpoints require iox2 = True" % ctx.attr.rust_name,
+                )
 
     payloads_by_path = {}
     for payload in [payload[CfwCxxPayloadInfo] for payload in ctx.attr.payloads]:
