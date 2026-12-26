@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use callback::time::FrameworkTime;
-use callback::{Callback, CallbackName, ChannelName, Context, ForeignInputSource};
+use callback::{Callback, CallbackInfo, CallbackName, ChannelName, Context, ForeignInputSource};
 
 use crate::{BuildError, GraphBindings, PoolIndex};
 
@@ -140,11 +140,7 @@ impl<'build, 'graph_storage> GraphBuilder<'build, 'graph_storage> {
                 callback: name.clone(),
                 source,
             })?;
-            callbacks.push(ScheduledCallback {
-                name: Arc::new(name),
-                callback,
-                schedule,
-            });
+            callbacks.push(ScheduledCallback::new(Arc::new(name), callback, schedule));
         }
         Ok(BuiltGraph::from_callbacks(callbacks, self.channel_names))
     }
@@ -207,24 +203,24 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     fn extend(&mut self, callbacks: Vec<ScheduledCallback<'graph_storage>>) {
         for node in &callbacks {
             Arc::make_mut(&mut self.metadata.callback_names).intern(node.name.as_str());
-            node.callback.visit_channel_names(&mut |channel| {
-                if !channel.is_empty()
+            for channel in &node.info.channel_names {
+                if !channel.as_str().is_empty()
                     && self
                         .metadata
                         .channel_names
-                        .lookup_by_value(channel)
+                        .lookup_by_value(channel.as_str())
                         .is_none()
                 {
-                    Arc::make_mut(&mut self.metadata.channel_names).intern(channel);
+                    Arc::make_mut(&mut self.metadata.channel_names).intern(channel.as_str());
                 }
-            });
+            }
         }
         self.callbacks.extend(callbacks);
     }
     /// Reject callbacks with no triggering input, timer, or startup invocation.
     pub fn validate_runnable(&self) -> Result<(), GraphBuildError> {
         for node in &self.callbacks {
-            let required = node.callback.required_input_slots();
+            let required = node.info.required_input_slots;
             if required > callback::MAX_REQUIRED_INPUTS {
                 return Err(GraphBuildError::TooManyRequiredInputs {
                     callback: node.name.as_ref().clone(),
@@ -234,7 +230,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
             }
             if !node
                 .schedule
-                .is_ever_runnable(node.callback.has_triggering_inputs())
+                .is_ever_runnable(node.info.has_triggering_inputs)
             {
                 return Err(GraphBuildError::NeverRuns(node.name.as_ref().clone()));
             }
@@ -256,11 +252,14 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         self.extend(callbacks);
         Ok(self)
     }
+    /// Apply a callback decorator. The original endpoint metadata is preserved,
+    /// so mapped callbacks must keep the wrapped callback's endpoint layout.
     pub fn try_map_callbacks<E>(
         self,
         mut map: impl FnMut(
             usize,
             &CallbackName,
+            &CallbackInfo,
             Box<dyn Callback + 'graph_storage>,
         ) -> Result<Box<dyn Callback + 'graph_storage>, E>,
     ) -> Result<Self, E> {
@@ -270,9 +269,10 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
             .enumerate()
             .map(|(index, node)| {
                 Ok(ScheduledCallback {
-                    callback: map(index, node.name.as_ref(), node.callback)?,
+                    callback: map(index, node.name.as_ref(), &node.info, node.callback)?,
                     name: node.name,
                     schedule: node.schedule,
+                    info: node.info,
                 })
             })
             .collect::<Result<_, E>>()?;
@@ -458,6 +458,24 @@ pub struct ScheduledCallback<'graph_storage> {
     pub name: Arc<CallbackName>,
     pub callback: Box<dyn Callback + 'graph_storage>,
     pub schedule: CallbackSchedule,
+    pub info: CallbackInfo,
+}
+
+impl<'graph_storage> ScheduledCallback<'graph_storage> {
+    /// Box a callback and capture its endpoint metadata once at graph build.
+    pub fn new(
+        name: Arc<CallbackName>,
+        callback: Box<dyn Callback + 'graph_storage>,
+        schedule: CallbackSchedule,
+    ) -> Self {
+        let info = CallbackInfo::collect(callback.as_ref());
+        Self {
+            name,
+            callback,
+            schedule,
+            info,
+        }
+    }
 }
 
 /// Frozen name tables shared by every invocation and executor thread.

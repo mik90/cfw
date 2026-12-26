@@ -264,13 +264,17 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
                 .iter()
                 .zip(triggers)
                 .enumerate()
-                .map(|(index, (session, trigger))| ScheduledCallback {
-                    name: std::sync::Arc::new(format!("LoggingCallback[{index}]").into()),
-                    schedule: schedule
-                        .clone()
-                        .with_execution_duration(Duration::ZERO)
-                        .in_pool(self.pool),
-                    callback: Box::new(LoggingCallback::new(session, trigger)),
+                .map(|(index, (session, trigger))| {
+                    let mut callback = ScheduledCallback::new(
+                        std::sync::Arc::new(format!("LoggingCallback[{index}]").into()),
+                        Box::new(LoggingCallback::new(session, trigger)),
+                        schedule
+                            .clone()
+                            .with_execution_duration(Duration::ZERO)
+                            .in_pool(self.pool),
+                    );
+                    callback.info.skip_replay = true;
+                    callback
                 });
         let result = graph
             .append_callbacks(callbacks)

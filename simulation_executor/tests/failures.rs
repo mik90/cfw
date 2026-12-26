@@ -83,30 +83,12 @@ fn body_error_panic_and_post_execution_timing_failure_cancel_the_whole_batch() {
 fn panic_during_commit_preserves_already_published_messages_and_cancels_remaining_loans() {
     struct CommitPanic<'a>(Publisher<'a, Counted>, Arc<AtomicUsize>);
     impl callback::Callback for CommitPanic<'_> {
-        fn outputs_are_local(&self) -> bool {
-            true
-        }
         fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
             Err(callback::CallbackError::ResetUnsupported)
         }
-        fn has_triggering_inputs(&self) -> bool {
-            false
-        }
-        fn required_input_slots(&self) -> usize {
-            0
-        }
-        fn recording_endpoints(
+        fn visit_messages(
             &self,
-        ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
-            None
-        }
-        fn visit_prepared_messages(
-            &self,
-            _visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
-        ) {
-        }
-        fn visit_pending_messages(
-            &self,
+            _phase: callback::MessagePhase,
             _visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
         ) {
         }
@@ -114,7 +96,6 @@ fn panic_during_commit_preserves_already_published_messages_and_cancels_remainin
         fn has_pending_triggering_inputs(&self) -> bool {
             false
         }
-        fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
         fn update_inputs(&mut self) {}
         fn required_inputs_available(&self) -> bool {
             self.required_inputs_ready()
@@ -122,13 +103,8 @@ fn panic_during_commit_preserves_already_published_messages_and_cancels_remainin
         fn required_inputs_ready(&self) -> bool {
             true
         }
-        fn required_input_count(&self) -> Option<usize> {
-            None
-        }
-        fn visit_readiness_snapshots(
-            &self,
-            _visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>),
-        ) {
+        fn visit_endpoints(&self, visitor: &mut dyn callback::CallbackEndpointVisitor) {
+            visitor.output(&callback::OutputEndpointRef(&self.0));
         }
         fn run(&mut self, _: &callback::Context) -> Result<(), LoanError> {
             self.0.publish(Counted(self.1.clone()))

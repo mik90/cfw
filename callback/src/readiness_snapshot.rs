@@ -1,7 +1,7 @@
 //! Human-readable snapshots of callback input state.
 use core::fmt;
 
-use crate::Callback;
+use crate::{Callback, visit_readiness_snapshots};
 
 /// The observable state of one callback input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +102,7 @@ impl fmt::Display for CallbackReadinessSnapshot<'_> {
         )?;
         let mut wrote_input = false;
         let mut error = Ok(());
-        self.callback.visit_readiness_snapshots(&mut |snapshot| {
+        visit_readiness_snapshots(self.callback, &mut |snapshot| {
             if error.is_err() || (!snapshot.required && !self.include_optional_inputs) {
                 return;
             }

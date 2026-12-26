@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use callback::execution_log_schema::{EndpointDescriptor, LoggedMessage};
+use callback::execution_log_schema::LoggedMessage;
 use callback::executor::TimeSource;
 use callback::time::FrameworkTime;
 use callback::wake::WakeHandle;
@@ -50,35 +50,17 @@ struct ProbeCallback<'a> {
 }
 
 impl Callback for ProbeCallback<'_> {
-    fn outputs_are_local(&self) -> bool {
-        self.inner.outputs_are_local()
-    }
     fn reset_inputs(&mut self) -> Result<(), CallbackError> {
         self.inner.reset_inputs()
     }
-    fn has_triggering_inputs(&self) -> bool {
-        self.inner.has_triggering_inputs()
-    }
-    fn required_input_slots(&self) -> usize {
-        self.inner.required_input_slots()
-    }
-    fn recording_endpoints(&self) -> Option<Vec<EndpointDescriptor>> {
-        self.inner.recording_endpoints()
-    }
-    fn visit_prepared_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        self.inner.visit_prepared_messages(visit);
-    }
-    fn visit_pending_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        self.inner.visit_pending_messages(visit);
+    fn visit_messages(&self, phase: callback::MessagePhase, visit: &mut dyn FnMut(LoggedMessage)) {
+        self.inner.visit_messages(phase, visit);
     }
     fn set_waker(&mut self, wake: WakeHandle) {
         self.inner.set_waker(wake);
     }
     fn has_pending_triggering_inputs(&self) -> bool {
         self.inner.has_pending_triggering_inputs()
-    }
-    fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {
-        self.inner.visit_channel_names(visit);
     }
     fn update_inputs(&mut self) {
         self.inner.update_inputs();
@@ -92,11 +74,8 @@ impl Callback for ProbeCallback<'_> {
             .fetch_add(1, Ordering::Relaxed);
         self.inner.required_inputs_ready()
     }
-    fn required_input_count(&self) -> Option<usize> {
-        self.inner.required_input_count()
-    }
-    fn visit_readiness_snapshots(&self, visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {
-        self.inner.visit_readiness_snapshots(visit);
+    fn visit_endpoints(&self, visitor: &mut dyn callback::CallbackEndpointVisitor) {
+        self.inner.visit_endpoints(visitor);
     }
     fn run(&mut self, context: &Context) -> Result<(), LoanError> {
         self.counters.executions.fetch_add(1, Ordering::Relaxed);

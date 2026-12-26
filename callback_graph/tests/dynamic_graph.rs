@@ -31,11 +31,11 @@ fn appending_callbacks_preserves_existing_ids_and_registers_infrastructure_names
         .lookup_by_value("workload")
         .unwrap();
     let mut graph = graph
-        .append_callbacks([callback_graph::ScheduledCallback {
-            name: std::sync::Arc::new("logger".into()),
-            callback: Box::new(infrastructure()),
-            schedule: callback_graph::CallbackSchedule::input_triggered(),
-        }])
+        .append_callbacks([callback_graph::ScheduledCallback::new(
+            std::sync::Arc::new("logger".into()),
+            Box::new(infrastructure()),
+            callback_graph::CallbackSchedule::input_triggered(),
+        )])
         .unwrap();
     assert_eq!(
         graph
@@ -62,20 +62,20 @@ fn appending_callbacks_preserves_existing_ids_and_registers_infrastructure_names
     builder.add_callback("logger", || Ok(infrastructure()));
     let graph = builder.build().unwrap();
     assert!(matches!(
-        graph.append_callbacks([callback_graph::ScheduledCallback {
-            name: std::sync::Arc::new("logger".into()),
-            callback: Box::new(infrastructure()),
-            schedule: callback_graph::CallbackSchedule::input_triggered(),
-        }]),
+        graph.append_callbacks([callback_graph::ScheduledCallback::new(
+            std::sync::Arc::new("logger".into()),
+            Box::new(infrastructure()),
+            callback_graph::CallbackSchedule::input_triggered(),
+        )]),
         Err(GraphBuildError::DuplicateCallback(_))
     ));
     assert!(matches!(
         GraphBuilder::new().build().unwrap().append_callbacks([
-            callback_graph::ScheduledCallback {
-                name: std::sync::Arc::new("logger".into()),
-                callback: Box::new(infrastructure()),
-                schedule: callback_graph::CallbackSchedule::periodic(std::time::Duration::ZERO),
-            }
+            callback_graph::ScheduledCallback::new(
+                std::sync::Arc::new("logger".into()),
+                Box::new(infrastructure()),
+                callback_graph::CallbackSchedule::periodic(std::time::Duration::ZERO),
+            )
         ]),
         Err(GraphBuildError::ZeroPeriod(_))
     ));

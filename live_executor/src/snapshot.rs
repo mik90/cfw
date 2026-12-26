@@ -213,11 +213,7 @@ mod tests {
         let callback = Box::new(|_: FrameworkTime| -> Result<(), LoanError> { Ok(()) });
         (
             name.clone(),
-            ScheduledCallback {
-                name,
-                callback,
-                schedule,
-            },
+            ScheduledCallback::new(name, callback, schedule),
         )
     }
 

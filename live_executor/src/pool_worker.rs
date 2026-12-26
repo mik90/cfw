@@ -25,7 +25,7 @@ pub(crate) fn work<T: TimeSource>(
                 scheduler.claim(index);
                 let (executed, requeue) = {
                     let mut node = nodes[index].lock().unwrap();
-                    let ScheduledCallback { name, callback, schedule } = &mut *node;
+                    let ScheduledCallback { name, callback, schedule, .. } = &mut *node;
                     let context = metadata.context(clock.now(), name, stop_signal);
                     let executed = execute_callback(callback.as_mut(), &context).map_err(|source| ThreadFailure::Callback {
                         worker: id, callback: name.as_ref().clone(), source,

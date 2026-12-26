@@ -60,6 +60,94 @@ pub trait OutputEndpoint: Endpoint {
     fn visit_events(&self, _visit: impl FnMut(usize, u64)) {}
 }
 
+/// Object-safe view of an input endpoint used by callback-level introspection.
+pub trait InputEndpointView {
+    fn channel_name(&self) -> &str;
+    fn payload_type(&self) -> &'static str;
+    fn transport(&self) -> TransportId;
+    fn transport_kind(&self) -> TransportKind;
+    fn publisher_index(&self) -> Option<u32>;
+    /// Whether this input gates its callback's scheduling readiness.
+    fn is_required(&self) -> bool;
+    /// Whether this input can request execution independent of its buffered contents.
+    fn triggers_execution(&self) -> bool;
+    /// Snapshot this input's current state for diagnostics.
+    fn snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_>;
+}
+
+/// Wraps any [`InputEndpoint`] as an object-safe [`InputEndpointView`].
+pub struct InputEndpointRef<'a, P>(pub &'a P);
+
+impl<P: InputEndpoint> InputEndpointView for InputEndpointRef<'_, P> {
+    fn channel_name(&self) -> &str {
+        Endpoint::channel_name(self.0)
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<P::Payload>()
+    }
+    fn transport(&self) -> TransportId {
+        Endpoint::transport(self.0)
+    }
+    fn transport_kind(&self) -> TransportKind {
+        Endpoint::transport_kind(self.0)
+    }
+    fn publisher_index(&self) -> Option<u32> {
+        Endpoint::publisher_index(self.0)
+    }
+    fn is_required(&self) -> bool {
+        InputEndpoint::is_required(self.0)
+    }
+    fn triggers_execution(&self) -> bool {
+        InputEndpoint::triggers_execution(self.0)
+    }
+    fn snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        InputEndpoint::input_snapshot(self.0, input_index)
+    }
+}
+
+/// Object-safe view of an output endpoint used by callback-level introspection.
+pub trait OutputEndpointView {
+    fn channel_name(&self) -> &str;
+    fn payload_type(&self) -> &'static str;
+    fn transport(&self) -> TransportId;
+    fn transport_kind(&self) -> TransportKind;
+    fn publisher_index(&self) -> Option<u32>;
+    /// True when committing this output cannot publish to an external transport.
+    fn is_local(&self) -> bool;
+}
+
+/// Wraps any [`OutputEndpoint`] as an object-safe [`OutputEndpointView`].
+pub struct OutputEndpointRef<'a, P>(pub &'a P);
+
+impl<P: OutputEndpoint> OutputEndpointView for OutputEndpointRef<'_, P> {
+    fn channel_name(&self) -> &str {
+        Endpoint::channel_name(self.0)
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<P::Payload>()
+    }
+    fn transport(&self) -> TransportId {
+        Endpoint::transport(self.0)
+    }
+    fn transport_kind(&self) -> TransportKind {
+        Endpoint::transport_kind(self.0)
+    }
+    fn publisher_index(&self) -> Option<u32> {
+        Endpoint::publisher_index(self.0)
+    }
+    fn is_local(&self) -> bool {
+        OutputEndpoint::is_local(self.0)
+    }
+}
+
+/// Receives callback endpoints for build-time metadata and diagnostics.
+pub trait CallbackEndpointVisitor {
+    fn input(&mut self, input: &dyn InputEndpointView);
+    fn output(&mut self, output: &dyn OutputEndpointView);
+    /// Report a channel used without a typed input or output endpoint.
+    fn channel(&mut self, channel: &str);
+}
+
 pub trait InputVisitor {
     fn visit(&mut self, endpoint: &impl InputEndpoint);
 }

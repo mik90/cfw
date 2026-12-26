@@ -67,24 +67,17 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         let intern_tables = self.metadata().intern_tables();
         let dropped_records = Arc::new(AtomicUsize::new(0));
         let mut descriptors = Vec::new();
-        let graph = self.try_map_callbacks(|_index, name, callback| {
+        let graph = self.try_map_callbacks(|_index, name, info, callback| {
             let mode = modes.mode_for(name);
-            let endpoints = match (mode, callback.recording_endpoints()) {
-                (ExecutionLogMode::Full, None) => {
-                    return Err(format!(
-                        "callback '{name}' does not implement execution log metadata"
-                    ));
-                }
-                (_, endpoints) => endpoints.unwrap_or_default(),
-            };
+            let endpoints = info.recording_endpoints.clone();
             if mode == ExecutionLogMode::Full {
                 validate_record_capacity(name, &endpoints)?;
             }
             descriptors.push(CallbackDescriptor {
                 name: name.clone(),
                 mode,
-                endpoints: endpoints.clone(),
-                skip_replay: callback.skip_replay(),
+                endpoints,
+                skip_replay: info.skip_replay,
             });
             if mode == ExecutionLogMode::Off {
                 return Ok(callback);
@@ -175,38 +168,12 @@ impl ExecutionLogRecorded<'_, '_> {
 }
 
 impl Callback for ExecutionLogRecorded<'_, '_> {
-    fn outputs_are_local(&self) -> bool {
-        self.callback.outputs_are_local()
-    }
-
     fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
         self.callback.reset_inputs()
     }
 
-    fn recording_endpoints(
-        &self,
-    ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
-        self.callback.recording_endpoints()
-    }
-
-    fn skip_replay(&self) -> bool {
-        self.callback.skip_replay()
-    }
-
-    fn has_triggering_inputs(&self) -> bool {
-        self.callback.has_triggering_inputs()
-    }
-
-    fn required_input_slots(&self) -> usize {
-        self.callback.required_input_slots()
-    }
-
-    fn visit_prepared_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        self.callback.visit_prepared_messages(visit);
-    }
-
-    fn visit_pending_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        self.callback.visit_pending_messages(visit);
+    fn visit_messages(&self, phase: callback::MessagePhase, visit: &mut dyn FnMut(LoggedMessage)) {
+        self.callback.visit_messages(phase, visit);
     }
 
     fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
@@ -215,10 +182,6 @@ impl Callback for ExecutionLogRecorded<'_, '_> {
 
     fn has_pending_triggering_inputs(&self) -> bool {
         self.callback.has_pending_triggering_inputs()
-    }
-
-    fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {
-        self.callback.visit_channel_names(visit);
     }
 
     fn update_inputs(&mut self) {
@@ -233,12 +196,8 @@ impl Callback for ExecutionLogRecorded<'_, '_> {
         self.callback.required_inputs_ready()
     }
 
-    fn required_input_count(&self) -> Option<usize> {
-        self.callback.required_input_count()
-    }
-
-    fn visit_readiness_snapshots(&self, visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {
-        self.callback.visit_readiness_snapshots(visit);
+    fn visit_endpoints(&self, visitor: &mut dyn callback::CallbackEndpointVisitor) {
+        self.callback.visit_endpoints(visitor);
     }
 
     fn finish_inputs(&mut self) {
@@ -258,7 +217,7 @@ impl Callback for ExecutionLogRecorded<'_, '_> {
             truncated: 0,
         };
         if self.mode == ExecutionLogMode::Full {
-            self.callback.visit_prepared_messages(&mut |message| {
+            callback::visit_prepared_messages(self.callback.as_ref(), &mut |message| {
                 if !record.inputs.push(message) {
                     record.truncated += 1;
                 }
@@ -288,7 +247,7 @@ impl Callback for ExecutionLogRecorded<'_, '_> {
         if let Some(active) = &mut self.active {
             active.record.outcome = Outcome::CommitPanicked;
             if self.mode == ExecutionLogMode::Full {
-                self.callback.visit_pending_messages(&mut |mut message| {
+                callback::visit_pending_messages(self.callback.as_ref(), &mut |mut message| {
                     message.header.published_at = time;
                     if !active.record.outputs.push(message) {
                         active.record.truncated += 1;

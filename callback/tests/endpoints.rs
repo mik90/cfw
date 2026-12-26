@@ -5,7 +5,7 @@ use base::arena::Arena;
 use callback::message::Message;
 use callback::time::FrameworkTime;
 use callback::wake::{Wake, WakeHandle};
-use callback::{Callback, Forwarded, LoanError, Publisher, Subscriber, TakeEntry};
+use callback::{Callback, CallbackInfo, Forwarded, LoanError, Publisher, Subscriber, TakeEntry};
 
 struct Counted(Arc<AtomicUsize>);
 
@@ -60,7 +60,7 @@ fn required_inputs_wake_only_when_all_slots_become_ready() {
          _: &callback::Context|
          -> Result<(), LoanError> { Ok(()) },
     );
-    assert_eq!(node.required_input_slots(), 2);
+    assert_eq!(CallbackInfo::collect(&node).required_input_slots, 2);
     let wake = Arc::new(RecordingWake::default());
     let wake_handle: WakeHandle = wake.clone();
     node.set_waker(wake_handle);

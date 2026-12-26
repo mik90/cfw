@@ -2,8 +2,8 @@
 use callback::{
     Callback, ChannelPlan, Context, LoanError, SubscriberPolicy,
     execution_log_schema::{
-        Direction, EXECUTION_LOG_CHANNEL, EndpointDescriptor, ExecutionLogMode, ExecutionLogModes,
-        ExecutionRecord, LoggedMessage, Outcome, TransportId, TransportKind,
+        EXECUTION_LOG_CHANNEL, ExecutionLogMode, ExecutionLogModes, ExecutionRecord, LoggedMessage,
+        Outcome,
     },
     message::MessageHeader,
     time::FrameworkTime,
@@ -90,59 +90,15 @@ impl Recorded {
 }
 
 impl Callback for Recorded {
-    fn outputs_are_local(&self) -> bool {
-        false
-    }
-
     fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
         Err(callback::CallbackError::ResetUnsupported)
     }
 
-    fn has_triggering_inputs(&self) -> bool {
-        false
-    }
-
-    fn required_input_slots(&self) -> usize {
-        0
-    }
-
-    fn run(&mut self, _context: &Context) -> Result<(), LoanError> {
-        if self.fail {
-            Err(LoanError::PendingBatchNotEmpty)
-        } else {
-            Ok(())
+    fn visit_messages(&self, phase: callback::MessagePhase, visit: &mut dyn FnMut(LoggedMessage)) {
+        match phase {
+            callback::MessagePhase::PreparedInputs => visit(self.input),
+            callback::MessagePhase::PendingOutputs => visit(self.output),
         }
-    }
-
-    fn recording_endpoints(&self) -> Option<Vec<EndpointDescriptor>> {
-        Some(vec![
-            EndpointDescriptor {
-                ordinal: 0,
-                channel: "input".into(),
-                direction: Direction::Received,
-                transport: TransportId::NATIVE,
-                kind: TransportKind::Message,
-                payload_type: "u64".into(),
-                publisher_index: None,
-            },
-            EndpointDescriptor {
-                ordinal: 0,
-                channel: "output".into(),
-                direction: Direction::Published,
-                transport: TransportId::NATIVE,
-                kind: TransportKind::Message,
-                payload_type: "u64".into(),
-                publisher_index: Some(0),
-            },
-        ])
-    }
-
-    fn visit_prepared_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        visit(self.input);
-    }
-
-    fn visit_pending_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        visit(self.output);
     }
 
     fn set_waker(&mut self, _wake: callback::wake::WakeHandle) {}
@@ -150,8 +106,6 @@ impl Callback for Recorded {
     fn has_pending_triggering_inputs(&self) -> bool {
         false
     }
-
-    fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
 
     fn update_inputs(&mut self) {}
 
@@ -163,11 +117,15 @@ impl Callback for Recorded {
         true
     }
 
-    fn required_input_count(&self) -> Option<usize> {
-        None
-    }
+    fn visit_endpoints(&self, _visitor: &mut dyn callback::CallbackEndpointVisitor) {}
 
-    fn visit_readiness_snapshots(&self, _visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {}
+    fn run(&mut self, _context: &Context) -> Result<(), LoanError> {
+        if self.fail {
+            Err(LoanError::PendingBatchNotEmpty)
+        } else {
+            Ok(())
+        }
+    }
 
     fn finish_inputs(&mut self) {}
 

@@ -1,12 +1,13 @@
-use alloc::vec::Vec;
 use core::fmt::Debug;
 
 use crate::execution_log_schema::LoggedMessage;
 use crate::time::FrameworkTime;
 use crate::{Context, LoanError};
 mod endpoints;
+mod inspect;
 mod node;
 pub use endpoints::*;
+pub use inspect::*;
 pub use node::CallbackNode;
 
 /// Failure while resetting callback inputs.
@@ -24,50 +25,38 @@ impl core::fmt::Display for CallbackError {
 }
 impl core::error::Error for CallbackError {}
 
+/// Which callback messages to visit for execution logging and replay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MessagePhase {
+    /// Prepared input messages for the current invocation.
+    PreparedInputs,
+    /// Pending output messages before commit.
+    PendingOutputs,
+}
+
 /// Callback body and IO lifecycle, shared by live and deterministic executors.
 /// Executors invoke `execute_callback` or `execute_callback_batch` rather than
 /// calling `run` directly.
 pub trait Callback: Send {
-    /// Whether all outputs are known to avoid external transport delivery.
-    fn outputs_are_local(&self) -> bool;
     /// Discard prepared and buffered inputs so an external snapshot can be injected.
     fn reset_inputs(&mut self) -> Result<(), CallbackError>;
-    /// Whether any input can request execution without a timer.
-    fn has_triggering_inputs(&self) -> bool;
-    /// Number of native required inputs that gate scheduling.
-    fn required_input_slots(&self) -> usize;
-    fn recording_endpoints(&self) -> Option<Vec<crate::execution_log_schema::EndpointDescriptor>>;
-    /// Infrastructure callbacks (such as the log flusher itself) are present in
-    /// the execution log for timing, but exact replay skips their records.
-    fn skip_replay(&self) -> bool {
-        false
-    }
-    fn visit_prepared_messages(
+    /// Visit prepared inputs or pending outputs in declaration order.
+    fn visit_messages(
         &self,
-        visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
-    );
-    fn visit_pending_messages(
-        &self,
+        phase: MessagePhase,
         visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
     );
     fn set_waker(&mut self, wake: crate::wake::WakeHandle);
     /// Whether a triggering input has new data, or unconsumed auto-clearing
     /// data that still needs a run. Retained inputs do not count.
     fn has_pending_triggering_inputs(&self) -> bool;
-    fn visit_channel_names(&self, visit: &mut dyn FnMut(&str));
     fn update_inputs(&mut self);
     /// Preflight readiness may include incoming queues. It must not consume them.
     fn required_inputs_available(&self) -> bool;
     /// Readiness of the prepared read buffers, excluding later publications.
     fn required_inputs_ready(&self) -> bool;
-    /// Buffered message count across required inputs, or `None` when the
-    /// callback has no required inputs.
-    fn required_input_count(&self) -> Option<usize>;
-    /// Visit each input in declaration order with its current state.
-    fn visit_readiness_snapshots(
-        &self,
-        visit: &mut dyn FnMut(crate::readiness_snapshot::ReadinessSnapshot<'_>),
-    );
+    /// Visit every input and output for build metadata and diagnostics.
+    fn visit_endpoints(&self, visitor: &mut dyn CallbackEndpointVisitor);
     fn run(&mut self, context: &Context) -> Result<(), LoanError>;
     fn finish_inputs(&mut self);
     fn flush_outputs(&mut self, timestamp: FrameworkTime);
@@ -81,32 +70,12 @@ where
     fn run(&mut self, context: &Context) -> Result<(), LoanError> {
         self(context.now())
     }
-    /// Whether all outputs are known to avoid external transport delivery.
-    fn outputs_are_local(&self) -> bool {
-        false
-    }
-    /// Discard prepared and buffered inputs so an external snapshot can be injected.
     fn reset_inputs(&mut self) -> Result<(), CallbackError> {
         Err(CallbackError::ResetUnsupported)
     }
-    /// Whether any input can request execution without a timer.
-    fn has_triggering_inputs(&self) -> bool {
-        false
-    }
-    /// Number of native required inputs that gate scheduling.
-    fn required_input_slots(&self) -> usize {
-        0
-    }
-    fn recording_endpoints(&self) -> Option<Vec<crate::execution_log_schema::EndpointDescriptor>> {
-        None
-    }
-    fn visit_prepared_messages(
+    fn visit_messages(
         &self,
-        _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
-    ) {
-    }
-    fn visit_pending_messages(
-        &self,
+        _phase: MessagePhase,
         _visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
     ) {
     }
@@ -114,29 +83,33 @@ where
     fn has_pending_triggering_inputs(&self) -> bool {
         false
     }
-    fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
     fn update_inputs(&mut self) {}
-    /// Preflight readiness may include incoming queues. It must not consume them.
     fn required_inputs_available(&self) -> bool {
         self.required_inputs_ready()
     }
-    /// Readiness of the prepared read buffers, excluding later publications.
     fn required_inputs_ready(&self) -> bool {
         true
     }
-    /// Buffered message count across required inputs, or `None` when the
-    /// callback has no required inputs.
-    fn required_input_count(&self) -> Option<usize> {
-        None
-    }
-    fn visit_readiness_snapshots(
-        &self,
-        _visit: &mut dyn FnMut(crate::readiness_snapshot::ReadinessSnapshot<'_>),
-    ) {
-    }
+    fn visit_endpoints(&self, _visitor: &mut dyn CallbackEndpointVisitor) {}
     fn finish_inputs(&mut self) {}
     fn flush_outputs(&mut self, _timestamp: FrameworkTime) {}
     fn discard_outputs(&mut self) {}
+}
+
+/// Visit prepared input messages for execution logging and replay.
+pub fn visit_prepared_messages(
+    callback: &dyn Callback,
+    visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
+) {
+    callback.visit_messages(MessagePhase::PreparedInputs, visit);
+}
+
+/// Visit pending output messages for execution logging.
+pub fn visit_pending_messages(
+    callback: &dyn Callback,
+    visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),
+) {
+    callback.visit_messages(MessagePhase::PendingOutputs, visit);
 }
 
 /// Update inputs, check required inputs, execute, and publish successful outputs.
@@ -203,7 +176,7 @@ pub fn prepare_callback(callback: &mut dyn Callback) -> Option<PreparedCallback<
 
 impl PreparedCallback<'_> {
     pub fn visit_prepared_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        self.0.callback.visit_prepared_messages(visit);
+        visit_prepared_messages(self.0.callback, visit);
     }
     pub fn required_inputs_ready(&self) -> bool {
         self.0.callback.required_inputs_ready()

@@ -858,11 +858,11 @@ impl GraphStorage {
             .map(|(name, schedule, bind)| {
                 let callback =
                     bind(bindings).map_err(|e| BuildError(format!("callback '{name}': {e}")))?;
-                Ok(ScheduledCallback {
-                    name: std::sync::Arc::new(name),
-                    schedule,
+                Ok(ScheduledCallback::new(
+                    std::sync::Arc::new(name),
                     callback,
-                })
+                    schedule,
+                ))
             })
             .collect::<Result<_, BuildError>>()?;
         let mut graph = BuiltGraph::from_callbacks(callbacks, self.names.clone());

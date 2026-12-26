@@ -160,12 +160,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                 .ok_or_else(|| {
                     ExactReplayStepError::Setup(format!("missing callback '{}'", descriptor.name))
                 })?;
-            let mut actual = nodes[index].callback.recording_endpoints().ok_or_else(|| {
-                ExactReplayStepError::Setup(format!(
-                    "callback '{}' has no endpoint metadata",
-                    descriptor.name
-                ))
-            })?;
+            let mut actual = nodes[index].info.recording_endpoints.clone();
             let mut expected = descriptor.endpoints.clone();
             actual.sort_by_key(|p| (p.direction == Direction::Published, p.ordinal));
             expected.sort_by_key(|p| (p.direction == Direction::Published, p.ordinal));
@@ -227,7 +222,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                     }
                 }
             }
-            if !nodes[index].callback.outputs_are_local() {
+            if !nodes[index].info.outputs_are_local {
                 return Err(ExactReplayStepError::Setup(format!(
                     "callback '{}': bind outputs with local delivery before exact replay",
                     descriptor.name

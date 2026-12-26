@@ -31,10 +31,12 @@ pub mod wake;
 
 pub use base::{ArenaReaderPtr, StaticVec};
 pub use callback::{
-    Callback, CallbackError, CallbackNode, CompletedCallback, Endpoint, InputEndpoint,
-    InputVisitor, InputVisitorMut, Inputs, Optional, OutputEndpoint, OutputVisitor,
-    OutputVisitorMut, Outputs, PreparedCallback, Required, RequiredSpanEndpoint, execute_callback,
-    prepare_callback,
+    Callback, CallbackEndpointVisitor, CallbackError, CallbackInfo, CallbackNode,
+    CompletedCallback, Endpoint, InputEndpoint, InputEndpointRef, InputEndpointView, InputVisitor,
+    InputVisitorMut, Inputs, MessagePhase, Optional, OutputEndpoint, OutputEndpointRef,
+    OutputEndpointView, OutputVisitor, OutputVisitorMut, Outputs, PreparedCallback, Required,
+    RequiredSpanEndpoint, execute_callback, prepare_callback, visit_pending_messages,
+    visit_prepared_messages, visit_readiness_snapshots,
 };
 #[cfg(feature = "macros")]
 pub use callback_macros::{ForwardedSources, callback, define_callback};

@@ -4,7 +4,7 @@ use crate::{
     snapshot::SimulationSnapshot,
 };
 use callback::wake::Wake;
-use callback::{Callback, CallbackName};
+use callback::{Callback, CallbackInfo, CallbackName};
 use callback_graph::{BuiltGraph, CallbackSchedule, GraphMetadata, TimingError};
 use std::collections::BTreeMap;
 use std::num::Saturating;
@@ -78,6 +78,7 @@ enum Action<'graph_storage> {
 pub struct SimulationState<'graph_storage> {
     timers: Arc<std::sync::atomic::AtomicBool>,
     pub(crate) callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
+    pub(crate) infos: Vec<CallbackInfo>,
     pub(crate) names: Vec<Arc<CallbackName>>,
     pub(crate) schedules: Vec<CallbackSchedule>,
     pub(crate) nodes: Vec<NodeState>,
@@ -116,6 +117,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         let mut state = Self {
             timers: Arc::new(std::sync::atomic::AtomicBool::new(true)),
             callbacks: Vec::new(),
+            infos: Vec::new(),
             names: Vec::new(),
             schedules: Vec::new(),
             nodes: Vec::new(),
@@ -142,7 +144,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                     source: TimingError::MissingDuration,
                 });
             }
-            let required = node.callback.required_input_slots();
+            let required = node.info.required_input_slots;
             if required > callback::MAX_REQUIRED_INPUTS {
                 return Err(StepError::InvalidConfig(
                     callback_graph::GraphBuildError::TooManyRequiredInputs {
@@ -155,7 +157,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             }
             if !node
                 .schedule
-                .is_ever_runnable(node.callback.has_triggering_inputs())
+                .is_ever_runnable(node.info.has_triggering_inputs)
             {
                 return Err(StepError::InvalidConfig(
                     callback_graph::GraphBuildError::NeverRuns(node.name.as_ref().clone())
@@ -194,6 +196,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 next,
             });
             state.names.push(node.name);
+            state.infos.push(node.info);
             state.schedules.push(node.schedule);
             state.callbacks.push(node.callback);
         }
@@ -325,7 +328,9 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             .names
             .iter()
             .position(|name| name.as_str() == callback)?;
-        self.callbacks[index].recording_endpoints()
+        self.infos
+            .get(index)
+            .map(|info| info.recording_endpoints.clone())
     }
 
     pub fn is_failed(&self) -> bool {

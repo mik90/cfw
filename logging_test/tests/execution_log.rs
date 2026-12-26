@@ -2,9 +2,8 @@ use callback::callback;
 use callback::{
     Callback, ChannelPlan, Context, LoanError, OutputDefault, Publisher,
     execution_log_schema::{
-        Direction, EXECUTION_LOG_CHANNEL, EndpointDescriptor, ExecutionDescriptor,
-        ExecutionLogMode, ExecutionLogModes, ExecutionRecord, LoggedMessage, Outcome, TransportId,
-        TransportKind,
+        EXECUTION_LOG_CHANNEL, ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes,
+        ExecutionRecord, LoggedMessage, Outcome,
     },
     testing::FakeCallback,
     time::FrameworkTime,
@@ -228,40 +227,20 @@ struct CommitPanic<'a> {
 }
 
 impl Callback for CommitPanic<'_> {
-    fn outputs_are_local(&self) -> bool {
-        true
-    }
     fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
         Err(callback::CallbackError::ResetUnsupported)
     }
-    fn has_triggering_inputs(&self) -> bool {
-        false
-    }
-    fn required_input_slots(&self) -> usize {
-        0
-    }
-    fn recording_endpoints(&self) -> Option<Vec<EndpointDescriptor>> {
-        Some(vec![EndpointDescriptor {
-            ordinal: 0,
-            channel: "output".into(),
-            direction: Direction::Published,
-            transport: TransportId::NATIVE,
-            kind: TransportKind::Message,
-            payload_type: std::any::type_name::<u64>().into(),
-            publisher_index: Some(self.output.publisher_index()),
-        }])
-    }
-    fn visit_prepared_messages(&self, _visit: &mut dyn FnMut(LoggedMessage)) {}
-    fn visit_pending_messages(&self, visit: &mut dyn FnMut(LoggedMessage)) {
-        self.output.visit_pending_headers(|header| {
-            visit(LoggedMessage { ordinal: 0, header });
-        });
+    fn visit_messages(&self, phase: callback::MessagePhase, visit: &mut dyn FnMut(LoggedMessage)) {
+        if phase == callback::MessagePhase::PendingOutputs {
+            self.output.visit_pending_headers(|header| {
+                visit(LoggedMessage { ordinal: 0, header });
+            });
+        }
     }
     fn set_waker(&mut self, _wake: callback::wake::WakeHandle) {}
     fn has_pending_triggering_inputs(&self) -> bool {
         false
     }
-    fn visit_channel_names(&self, _visit: &mut dyn FnMut(&str)) {}
     fn update_inputs(&mut self) {}
     fn required_inputs_available(&self) -> bool {
         self.required_inputs_ready()
@@ -269,10 +248,9 @@ impl Callback for CommitPanic<'_> {
     fn required_inputs_ready(&self) -> bool {
         true
     }
-    fn required_input_count(&self) -> Option<usize> {
-        None
+    fn visit_endpoints(&self, visitor: &mut dyn callback::CallbackEndpointVisitor) {
+        visitor.output(&callback::OutputEndpointRef(&self.output));
     }
-    fn visit_readiness_snapshots(&self, _visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {}
     fn run(&mut self, _: &Context) -> Result<(), LoanError> {
         self.output.publish(7)
     }
