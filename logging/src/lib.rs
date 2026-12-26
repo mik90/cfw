@@ -1,3 +1,4 @@
+mod callback;
 pub mod capture;
 pub mod capture_plan;
 pub mod replay_plan;
@@ -22,10 +23,12 @@ pub mod intern_tables;
 #[cfg(feature = "serde")]
 pub use intern_tables::read_intern_tables;
 pub use intern_tables::{INTERN_TABLES_ARTIFACT, InternTables};
-pub mod scheduled;
+pub mod flush;
+pub mod scope;
 mod session;
 pub use diagnostics::{DiagnosticKind, DiagnosticPolicy, LogDiagnostic};
-pub use scheduled::{FlushEventPlan, FlushTrigger, LoggingScope, LoggingStatus};
+pub use flush::{FlushEventPlan, FlushTrigger};
+pub use scope::{LoggingScope, LoggingStatus};
 #[cfg(feature = "serde")]
 pub mod sorted_log_stream;
 #[cfg(feature = "serde")]
@@ -33,10 +36,10 @@ pub use sorted_log_stream::{LogReadError, OwnedLogEntry, SortedLogStreamReader};
 #[cfg(feature = "testing")]
 pub mod testing;
 
-pub use callback::execution_log_schema::{
+pub use ::callback::execution_log_schema::{
     ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes, ExecutionRecord,
 };
-pub use callback::loggable::LogSerializer;
+pub use ::callback::loggable::LogSerializer;
 #[cfg(feature = "serde")]
 pub use callback_graph::execution_log::ExecutionLogMetadata;
 pub use capture::{Capture, CapturePlan};

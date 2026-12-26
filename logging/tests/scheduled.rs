@@ -436,8 +436,8 @@ fn shards_share_a_writer_and_execution_log_records_logger_callbacks() {
         [
             ("a", false),
             ("b", false),
-            ("LogCallback[0]", true),
-            ("LogCallback[1]", true),
+            ("LoggingCallback[0]", true),
+            ("LoggingCallback[1]", true),
         ]
     );
 }

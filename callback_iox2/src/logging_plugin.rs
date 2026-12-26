@@ -2,7 +2,7 @@
 use crate::capture::IpcCapture;
 use crate::events::Iox2EventSubscriber;
 use crate::subscriber::Iox2Subscriber;
-use ::logging::{Capture, FlushTrigger};
+use ::logging::{Capture, FlushTrigger, flush::FlushBackend};
 use callback::loggable::Loggable;
 use iceoryx2::prelude::ZeroCopySend;
 
@@ -20,7 +20,7 @@ impl<'a> Iox2LoggingCaptureExt<'a> for Capture<'a> {
     }
 }
 
-impl ::logging::scheduled::FlushBackend for Iox2EventSubscriber<'_> {
+impl FlushBackend for Iox2EventSubscriber<'_> {
     fn channel(&self) -> &str {
         self.channel_name()
     }

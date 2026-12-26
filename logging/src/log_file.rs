@@ -12,7 +12,7 @@ pub type BoxedLogError = Box<dyn std::error::Error + Send + Sync>;
 /// Object-safe trait for writing log entries to a backing store (file,
 /// in-memory buffer, …). `store_message` returns `BoxedLogError` so any
 /// concrete writer can be wrapped as `Box<dyn LogFileWriter>` and stored
-/// uniformly on the `LogCallback`.
+/// uniformly on the `LoggingCallback`.
 pub trait LogFileWriter: Send {
     fn store_message(
         &mut self,
@@ -122,7 +122,7 @@ impl<T: LogFileWriter + ?Sized> LogFileWriter for Box<T> {
 }
 
 /// A `LogFileWriter` that shares one underlying writer (and therefore one log
-/// file) across multiple `LogCallback`s running on different executor threads.
+/// file) across multiple `LoggingCallback`s running on different executor threads.
 /// The lock is taken per call, so each `store_message` writes a complete
 /// entry atomically with respect to the other callbacks — entries from different
 /// callbacks can interleave in the file but never tear. Message serialization

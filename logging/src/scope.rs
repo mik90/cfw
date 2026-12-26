@@ -9,13 +9,12 @@
 //!
 //! Logger callbacks run in an ordinary pool with zero simulated occupancy.
 //! Periodic mode keeps a timer active until execution stops; it does not imply EOF.
+use crate::callback::LoggingCallback;
 use crate::diagnostics::LogStatus;
+use crate::flush::FlushTrigger;
 use crate::session::LogSession;
 use crate::{BoxedLogError, Capture, LogFileWriter, SharedLogFileWriter};
-use callback::{
-    Callback, ChannelBindings, ChannelPlan, Context, LoanError, Subscriber, SubscriberKey,
-    SubscriberPolicy,
-};
+use callback::{ChannelName, loggable::LogSerializer};
 #[cfg(feature = "serde")]
 use callback_graph::execution_log::ExecutionLogMetadata;
 use callback_graph::{BuiltGraph, CallbackSchedule, PoolIndex, ScheduledCallback};
@@ -61,97 +60,6 @@ impl LoggingStatus {
     }
 }
 
-/// Declare one native flush-event subscriber per logger shard before allocation.
-/// Pulses may coalesce; one invocation drains every pending captured message.
-pub struct FlushEventPlan {
-    keys: Vec<SubscriberKey<()>>,
-}
-impl FlushEventPlan {
-    pub fn declare(plan: &mut ChannelPlan<()>, shards: usize) -> Self {
-        Self {
-            keys: (0..shards)
-                .map(|_| {
-                    plan.subscriber_with_policy(
-                        1,
-                        SubscriberPolicy {
-                            trigger: true,
-                            keep_across_runs: false,
-                        },
-                    )
-                })
-                .collect(),
-        }
-    }
-    pub fn bind<'a>(
-        self,
-        bindings: &ChannelBindings<'a, ()>,
-    ) -> Result<Vec<FlushTrigger<'a>>, callback::EndpointError> {
-        self.keys
-            .into_iter()
-            .map(|key| Ok(FlushTrigger::native(bindings.take_subscriber(&key)?)))
-            .collect()
-    }
-}
-
-pub struct FlushTrigger<'a>(pub(crate) Box<dyn FlushBackend + 'a>);
-
-pub trait FlushBackend: Send {
-    fn channel(&self) -> &str;
-    fn pending(&self) -> bool;
-    fn ready(&self) -> bool;
-    fn update(&self);
-    fn clear(&self);
-    fn set_waker(&mut self, wake: callback::wake::WakeHandle);
-}
-
-impl FlushBackend for Subscriber<'_, ()> {
-    fn channel(&self) -> &str {
-        self.channel_name()
-    }
-    fn pending(&self) -> bool {
-        self.has_pending()
-    }
-    fn ready(&self) -> bool {
-        !self.is_empty()
-    }
-    fn update(&self) {
-        Subscriber::update(self);
-    }
-    fn clear(&self) {
-        Subscriber::clear(self);
-    }
-    fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
-        Subscriber::set_waker(self, wake);
-    }
-}
-
-impl<'a> FlushTrigger<'a> {
-    pub fn native(subscriber: Subscriber<'a, ()>) -> Self {
-        Self(Box::new(subscriber))
-    }
-    pub fn from_backend(backend: Box<dyn FlushBackend + 'a>) -> Self {
-        Self(backend)
-    }
-    fn channel(&self) -> &str {
-        self.0.channel()
-    }
-    fn pending(&self) -> bool {
-        self.0.pending()
-    }
-    fn ready(&self) -> bool {
-        self.0.ready()
-    }
-    fn update(&self) {
-        self.0.update();
-    }
-    fn clear(&self) {
-        self.0.clear();
-    }
-    fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
-        self.0.set_waker(wake);
-    }
-}
-
 /// Own sessions outside the executor so final draining happens after callbacks stop.
 /// Graphs attached here borrow the scope and must be released before finish/Drop.
 ///
@@ -172,7 +80,7 @@ pub struct LoggingScope<'graph_storage> {
     registry: crate::intern_tables::Registry,
     sessions: Vec<Mutex<Option<LogSession<'graph_storage>>>>,
     status: LoggingStatus,
-    channels: Vec<callback::ChannelName>,
+    channels: Vec<ChannelName>,
     pool: PoolIndex,
     attached: AtomicBool,
     execution_log_attached: AtomicBool,
@@ -190,9 +98,9 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         shards: usize,
     ) -> Self {
         let count = Self::planned_shard_count(captures.len(), shards);
-        let channels: Vec<callback::ChannelName> = captures
+        let channels: Vec<ChannelName> = captures
             .iter()
-            .map(|capture| callback::ChannelName::new(capture.channel()))
+            .map(|capture| ChannelName::new(capture.channel()))
             .collect();
         let mut groups: Vec<Vec<_>> = (0..count).map(|_| Vec::new()).collect();
         for (index, capture) in captures.into_iter().enumerate() {
@@ -232,7 +140,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
     pub fn shard_count(&self) -> usize {
         self.sessions.len()
     }
-    pub fn channels(&self) -> &[callback::ChannelName] {
+    pub fn channels(&self) -> &[ChannelName] {
         &self.channels
     }
     pub fn status(&self) -> LoggingStatus {
@@ -253,7 +161,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         }
         self
     }
-    pub fn with_serializer(mut self, serializer: callback::loggable::LogSerializer) -> Self {
+    pub fn with_serializer(mut self, serializer: LogSerializer) -> Self {
         for session in &mut self.sessions {
             session
                 .get_mut()
@@ -357,12 +265,12 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
                 .zip(triggers)
                 .enumerate()
                 .map(|(index, (session, trigger))| ScheduledCallback {
-                    name: std::sync::Arc::new(format!("LogCallback[{index}]").into()),
+                    name: std::sync::Arc::new(format!("LoggingCallback[{index}]").into()),
                     schedule: schedule
                         .clone()
                         .with_execution_duration(Duration::ZERO)
                         .in_pool(self.pool),
-                    callback: Box::new(LogCallback { session, trigger }),
+                    callback: Box::new(LoggingCallback::new(session, trigger)),
                 });
         let result = graph
             .append_callbacks(callbacks)
@@ -389,85 +297,4 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         }
         first_error.map_or(Ok(()), Err)
     }
-}
-
-struct LogCallback<'scope, 'graph_storage> {
-    session: &'scope Mutex<Option<LogSession<'graph_storage>>>,
-    trigger: Option<FlushTrigger<'graph_storage>>,
-}
-impl Callback for LogCallback<'_, '_> {
-    fn outputs_are_local(&self) -> bool {
-        true
-    }
-    fn reset_inputs(&mut self) -> Result<(), callback::CallbackError> {
-        Err(callback::CallbackError::ResetUnsupported)
-    }
-    fn has_triggering_inputs(&self) -> bool {
-        self.trigger.is_some()
-    }
-    fn required_input_slots(&self) -> usize {
-        0
-    }
-    fn recording_endpoints(
-        &self,
-    ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
-        Some(Vec::new())
-    }
-    fn skip_replay(&self) -> bool {
-        true
-    }
-    fn visit_prepared_messages(
-        &self,
-        _visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
-    ) {
-    }
-    fn visit_pending_messages(
-        &self,
-        _visit: &mut dyn FnMut(callback::execution_log_schema::LoggedMessage),
-    ) {
-    }
-    fn set_waker(&mut self, wake: callback::wake::WakeHandle) {
-        if let Some(trigger) = &mut self.trigger {
-            trigger.set_waker(wake);
-        }
-    }
-    fn has_pending_triggering_inputs(&self) -> bool {
-        self.trigger.as_ref().is_some_and(FlushTrigger::pending)
-    }
-    fn visit_channel_names(&self, visit: &mut dyn FnMut(&str)) {
-        if let Some(trigger) = &self.trigger {
-            visit(trigger.channel());
-        }
-    }
-    fn update_inputs(&mut self) {
-        if let Some(trigger) = &self.trigger {
-            trigger.update();
-        }
-    }
-    fn required_inputs_available(&self) -> bool {
-        self.trigger.as_ref().is_none_or(FlushTrigger::pending)
-    }
-    fn required_inputs_ready(&self) -> bool {
-        self.trigger.as_ref().is_none_or(FlushTrigger::ready)
-    }
-    fn required_input_count(&self) -> Option<usize> {
-        None
-    }
-    fn visit_readiness_snapshots(&self, _visit: &mut dyn FnMut(callback::ReadinessSnapshot<'_>)) {}
-    fn run(&mut self, context: &Context) -> Result<(), LoanError> {
-        if let Some(trigger) = &self.trigger {
-            trigger.clear();
-        }
-        let mut session = self.session.lock().expect("logging session poisoned");
-        // LogSession records and persists failures. Error policies are separate
-        // from scheduling; a recoverable sink failure does not stop the workload.
-        let _ = session
-            .as_mut()
-            .expect("logging session must outlive its graph")
-            .flush_at(context.now);
-        Ok(())
-    }
-    fn finish_inputs(&mut self) {}
-    fn flush_outputs(&mut self, _timestamp: callback::time::FrameworkTime) {}
-    fn discard_outputs(&mut self) {}
 }
