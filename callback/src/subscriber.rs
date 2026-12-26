@@ -3,7 +3,7 @@ use base::double_buffer::{DoubleBuffer, ReadBufferGuard, WriteBufferHandle};
 
 use crate::message::{Message, MessageHeader};
 use crate::once::OnceLock;
-use crate::required::RequiredStatus;
+use crate::readiness::RequiredStatus;
 use crate::wake::{InputWake, WakeHandle, WakeRegistration};
 use alloc::string::String;
 use alloc::sync::Arc;

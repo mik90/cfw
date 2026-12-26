@@ -1,5 +1,5 @@
 use crate::once::OnceLock;
-use crate::required::RequiredStatus;
+use crate::readiness::RequiredStatus;
 use alloc::sync::Arc;
 
 /// A lifetime-independent scheduling notification. Implementations must not own

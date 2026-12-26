@@ -2,8 +2,8 @@ use super::{Callback, endpoints::*};
 use crate::{
     CallbackError, Context, LoanError,
     execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage},
+    readiness::RequiredStatus,
     readiness_snapshot::ReadinessSnapshot,
-    required::RequiredStatus,
     time::FrameworkTime,
     wake::{WakeHandle, gated_wake},
 };

@@ -5,8 +5,8 @@ use crate::{
     Publisher, Subscriber,
     execution_log_schema::{TransportId, TransportKind},
     message::MessageHeader,
+    readiness::RequiredStatus,
     readiness_snapshot::ReadinessSnapshot,
-    required::RequiredStatus,
     time::FrameworkTime,
     wake::WakeHandle,
 };
