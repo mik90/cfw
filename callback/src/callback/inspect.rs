@@ -60,12 +60,12 @@ struct Collector {
 
 impl CallbackEndpointVisitor for Collector {
     fn input(&mut self, input: &dyn InputEndpointView) {
-        self.info.channel_names.push(input.channel_name().into());
+        self.info.channel_names.push(input.channel_name().clone());
         self.info.required_input_slots += usize::from(input.is_required());
         self.info.has_triggering_inputs |= input.triggers_execution();
         self.info.recording_endpoints.push(EndpointDescriptor {
             ordinal: self.input_ordinal,
-            channel: input.channel_name().into(),
+            channel: input.channel_name().clone(),
             direction: Direction::Received,
             transport: input.transport(),
             kind: input.transport_kind(),
@@ -76,11 +76,11 @@ impl CallbackEndpointVisitor for Collector {
     }
 
     fn output(&mut self, output: &dyn OutputEndpointView) {
-        self.info.channel_names.push(output.channel_name().into());
+        self.info.channel_names.push(output.channel_name().clone());
         self.info.outputs_are_local &= output.is_local();
         self.info.recording_endpoints.push(EndpointDescriptor {
             ordinal: self.output_ordinal,
-            channel: output.channel_name().into(),
+            channel: output.channel_name().clone(),
             direction: Direction::Published,
             transport: output.transport(),
             kind: output.transport_kind(),
@@ -90,8 +90,8 @@ impl CallbackEndpointVisitor for Collector {
         self.output_ordinal += 1;
     }
 
-    fn channel(&mut self, channel: &str) {
-        self.info.channel_names.push(channel.into());
+    fn channel(&mut self, channel: &ChannelName) {
+        self.info.channel_names.push(channel.clone());
     }
 }
 
@@ -111,7 +111,7 @@ pub fn visit_readiness_snapshots(
             (self.visit)(input.snapshot(input_index));
         }
         fn output(&mut self, _: &dyn OutputEndpointView) {}
-        fn channel(&mut self, _: &str) {}
+        fn channel(&mut self, _: &ChannelName) {}
     }
     callback.visit_endpoints(&mut Visitor {
         visit,

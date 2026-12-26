@@ -2,7 +2,7 @@
 use super::runtime::Iox2Runtime;
 use super::types::OutputDelivery;
 use super::wire::{WireHeader, WireMessage};
-use callback::{TakeEntry, message::MessageHeader, time::FrameworkTime};
+use callback::{ChannelName, TakeEntry, message::MessageHeader, time::FrameworkTime};
 use iceoryx2::{
     port::{notifier::Notifier, publisher::Publisher as DataPublisher},
     prelude::*,
@@ -29,7 +29,7 @@ pub enum Iox2LoanError {
 }
 
 pub struct Iox2Publisher<T: Debug + ZeroCopySend + Send + Sync + 'static> {
-    pub(super) channel: String,
+    pub(super) channel: ChannelName,
     pub(super) publisher_index: u32,
     pub(super) capacity: usize,
     pub(super) port: DataPublisher<ipc_threadsafe::Service, WireMessage<T>, ()>,
@@ -76,7 +76,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Publisher<T> {
             .map_err(Iox2LoanError::Send)?;
         Ok(())
     }
-    pub fn channel_name(&self) -> &str {
+    pub fn channel_name(&self) -> &ChannelName {
         &self.channel
     }
     pub fn discard_pending(&mut self) {
@@ -331,7 +331,7 @@ impl<'output, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2RepeatedOutpu
         self.publishers.is_empty()
     }
 
-    pub fn channel_name(&self, index: usize) -> Option<&str> {
+    pub fn channel_name(&self, index: usize) -> Option<&ChannelName> {
         self.publishers.get(index).map(Iox2Publisher::channel_name)
     }
 }

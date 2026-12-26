@@ -2,6 +2,7 @@
 use super::publisher::Iox2LoanError;
 use super::runtime::Iox2Runtime;
 use super::wire::WireMessage;
+use callback::ChannelName;
 use callback::message::{Message, MessageHeader};
 use iceoryx2::{
     port::subscriber::Subscriber as DataSubscriber, prelude::*, sample::Sample,
@@ -19,7 +20,7 @@ use std::{
 
 pub struct Iox2Subscriber<T: Debug + ZeroCopySend + Send + Sync + 'static> {
     pub(super) sources: Option<Vec<u32>>,
-    pub(super) channel: String,
+    pub(super) channel: ChannelName,
     pub(super) capacity: usize,
     pub(super) keep_across_runs: bool,
     pub(super) port: DataSubscriber<ipc_threadsafe::Service, WireMessage<T>, ()>,
@@ -46,12 +47,12 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Received<T> {
 /// An endpoint-local replay queue. It bypasses middleware delivery so multiple
 /// callback inputs on one IPC channel can restore different recorded snapshots.
 pub struct Iox2ReplayInput<T> {
-    pub(super) channel: String,
+    pub(super) channel: ChannelName,
     pub(super) capacity: usize,
     pub(super) queue: ReplayQueue<T>,
 }
 impl<T> Iox2ReplayInput<T> {
-    pub fn channel_name(&self) -> &str {
+    pub fn channel_name(&self) -> &ChannelName {
         &self.channel
     }
     pub fn inject(&mut self, header: MessageHeader, value: T) -> Result<(), Iox2LoanError> {
@@ -129,7 +130,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Subscriber<T> {
             buffered
         }
     }
-    pub fn channel_name(&self) -> &str {
+    pub fn channel_name(&self) -> &ChannelName {
         &self.channel
     }
     pub fn capacity(&self) -> usize {
@@ -389,7 +390,7 @@ impl<'input, T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2RepeatedInput<
         self.subscribers.is_empty()
     }
 
-    pub fn channel_name(&self, index: usize) -> Option<&str> {
+    pub fn channel_name(&self, index: usize) -> Option<&ChannelName> {
         self.subscribers
             .get(index)
             .map(Iox2Subscriber::channel_name)

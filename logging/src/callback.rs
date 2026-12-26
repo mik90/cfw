@@ -2,8 +2,8 @@
 use crate::flush::FlushTrigger;
 use crate::session::LogSession;
 use callback::{
-    Callback, CallbackEndpointVisitor, Context, InputEndpointView, LoanError, MessagePhase,
-    ReadinessSnapshot, TransportId, TransportKind,
+    Callback, CallbackEndpointVisitor, ChannelName, Context, InputEndpointView, LoanError,
+    MessagePhase, ReadinessSnapshot, TransportId, TransportKind,
 };
 use std::sync::Mutex;
 
@@ -24,7 +24,7 @@ impl<'scope, 'graph_storage> LoggingCallback<'scope, 'graph_storage> {
 struct TriggerView<'a, 'graph_storage>(&'a FlushTrigger<'graph_storage>);
 
 impl InputEndpointView for TriggerView<'_, '_> {
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.0.channel()
     }
     fn payload_type(&self) -> &'static str {
@@ -50,7 +50,7 @@ impl InputEndpointView for TriggerView<'_, '_> {
         let pending = self.0.pending();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel(),
+            channel: self.0.channel().as_str(),
             required: false,
             trigger: true,
             ready,

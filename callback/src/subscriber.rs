@@ -1,18 +1,18 @@
 use base::arena::ArenaReaderPtr;
 use base::double_buffer::{DoubleBuffer, ReadBufferGuard, WriteBufferHandle};
 
+use crate::ChannelName;
 use crate::message::{Message, MessageHeader};
 use crate::once::OnceLock;
 use crate::readiness::CallbackReadiness;
 use crate::wake::{InputWake, WakeHandle, WakeRegistration};
-use alloc::string::String;
 use alloc::sync::Arc;
 use core::cell::Cell;
 
 /// A typed subscriber retaining messages for the storage lifetime.
 pub struct Subscriber<'graph_storage, MessageType> {
     buffer: DoubleBuffer<'graph_storage, Message<MessageType>>,
-    channel: String,
+    channel: ChannelName,
     wake: WakeRegistration,
     policy: SubscriberPolicy,
     /// Read-buffer length after the last prepare. Required inputs use it to
@@ -62,7 +62,7 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
     pub fn with_policy(capacity: usize, policy: SubscriberPolicy) -> Self {
         Self {
             buffer: DoubleBuffer::new(capacity),
-            channel: String::new(),
+            channel: ChannelName::new(""),
             wake: Arc::new(OnceLock::new()),
             policy,
             prepared_len: Cell::new(0),
@@ -82,7 +82,7 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
         self.channel = name.into();
     }
 
-    pub fn channel_name(&self) -> &str {
+    pub fn channel_name(&self) -> &ChannelName {
         &self.channel
     }
 

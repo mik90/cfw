@@ -2,7 +2,7 @@
 use alloc::sync::Arc;
 
 use crate::{
-    Publisher, Subscriber,
+    ChannelName, Publisher, Subscriber,
     execution_log_schema::{TransportId, TransportKind},
     message::MessageHeader,
     readiness::CallbackReadiness,
@@ -13,7 +13,7 @@ use crate::{
 
 pub trait Endpoint {
     type Payload;
-    fn channel_name(&self) -> &str;
+    fn channel_name(&self) -> &ChannelName;
     fn transport(&self) -> TransportId;
     fn transport_kind(&self) -> TransportKind {
         TransportKind::Message
@@ -62,7 +62,7 @@ pub trait OutputEndpoint: Endpoint {
 
 /// Object-safe view of an input endpoint used by callback-level introspection.
 pub trait InputEndpointView {
-    fn channel_name(&self) -> &str;
+    fn channel_name(&self) -> &ChannelName;
     fn payload_type(&self) -> &'static str;
     fn transport(&self) -> TransportId;
     fn transport_kind(&self) -> TransportKind;
@@ -79,7 +79,7 @@ pub trait InputEndpointView {
 pub struct InputEndpointRef<'a, P>(pub &'a P);
 
 impl<P: InputEndpoint> InputEndpointView for InputEndpointRef<'_, P> {
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         Endpoint::channel_name(self.0)
     }
     fn payload_type(&self) -> &'static str {
@@ -107,7 +107,7 @@ impl<P: InputEndpoint> InputEndpointView for InputEndpointRef<'_, P> {
 
 /// Object-safe view of an output endpoint used by callback-level introspection.
 pub trait OutputEndpointView {
-    fn channel_name(&self) -> &str;
+    fn channel_name(&self) -> &ChannelName;
     fn payload_type(&self) -> &'static str;
     fn transport(&self) -> TransportId;
     fn transport_kind(&self) -> TransportKind;
@@ -120,7 +120,7 @@ pub trait OutputEndpointView {
 pub struct OutputEndpointRef<'a, P>(pub &'a P);
 
 impl<P: OutputEndpoint> OutputEndpointView for OutputEndpointRef<'_, P> {
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         Endpoint::channel_name(self.0)
     }
     fn payload_type(&self) -> &'static str {
@@ -145,7 +145,7 @@ pub trait CallbackEndpointVisitor {
     fn input(&mut self, input: &dyn InputEndpointView);
     fn output(&mut self, output: &dyn OutputEndpointView);
     /// Report a channel used without a typed input or output endpoint.
-    fn channel(&mut self, channel: &str);
+    fn channel(&mut self, channel: &ChannelName);
 }
 
 pub trait InputVisitor {
@@ -218,7 +218,7 @@ impl<A: Outputs, B: Outputs> Outputs for (A, B) {
 
 impl<T> Endpoint for Subscriber<'_, T> {
     type Payload = T;
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.channel_name()
     }
     fn transport(&self) -> TransportId {
@@ -264,7 +264,7 @@ impl<T> InputEndpoint for Subscriber<'_, T> {
         let pending_len = self.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.channel_name(),
+            channel: self.channel_name().as_str(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,
@@ -283,7 +283,7 @@ impl<T> InputEndpoint for Subscriber<'_, T> {
 pub struct Optional<P>(pub P);
 impl<T> Endpoint for Optional<Subscriber<'_, T>> {
     type Payload = T;
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.0.channel_name()
     }
     fn transport(&self) -> TransportId {
@@ -329,7 +329,7 @@ impl<T> InputEndpoint for Optional<Subscriber<'_, T>> {
         let pending_len = self.0.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel_name(),
+            channel: self.0.channel_name().as_str(),
             required: false,
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,
@@ -348,7 +348,7 @@ impl<T> InputEndpoint for Optional<Subscriber<'_, T>> {
 pub struct Required<P>(pub P);
 impl<T> Endpoint for Required<Subscriber<'_, T>> {
     type Payload = T;
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.0.channel_name()
     }
     fn transport(&self) -> TransportId {
@@ -402,7 +402,7 @@ impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
         let pending_len = self.0.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel_name(),
+            channel: self.0.channel_name().as_str(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: self.required_ready(),
@@ -447,7 +447,7 @@ impl<'graph_storage, T> RequiredSpanEndpoint<Subscriber<'graph_storage, T>> {
 
 impl<T> Endpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
     type Payload = T;
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.subscriber.channel_name()
     }
     fn transport(&self) -> TransportId {
@@ -501,7 +501,7 @@ impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
         let pending_len = self.subscriber.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.subscriber.channel_name(),
+            channel: self.subscriber.channel_name().as_str(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: self.required_ready(),
@@ -517,7 +517,7 @@ impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
 }
 impl<T> Endpoint for Publisher<'_, T> {
     type Payload = T;
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.channel_name()
     }
     fn transport(&self) -> TransportId {

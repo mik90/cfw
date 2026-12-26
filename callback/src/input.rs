@@ -213,7 +213,7 @@ impl<'input, 'graph_storage, MessageType> RepeatedInput<'input, 'graph_storage, 
         self.subscribers.is_empty()
     }
 
-    pub fn channel_name(&self, index: usize) -> Option<&str> {
+    pub fn channel_name(&self, index: usize) -> Option<&crate::ChannelName> {
         self.subscribers.get(index).map(Subscriber::channel_name)
     }
 
@@ -251,7 +251,7 @@ impl<'input, 'graph_storage, MessageType>
         self.subscribers.is_empty()
     }
 
-    pub fn channel_name(&self, index: usize) -> Option<&str> {
+    pub fn channel_name(&self, index: usize) -> Option<&crate::ChannelName> {
         self.subscribers
             .get(index)
             .map(|subscriber| subscriber.0.channel_name())

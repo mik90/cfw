@@ -1,5 +1,7 @@
 //! Explicit flush-event triggers for scheduled logging.
-use callback::{ChannelBindings, ChannelPlan, Subscriber, SubscriberKey, SubscriberPolicy};
+use callback::{
+    ChannelBindings, ChannelName, ChannelPlan, Subscriber, SubscriberKey, SubscriberPolicy,
+};
 
 /// Declare one native flush-event subscriber per logger shard before allocation.
 /// Pulses may coalesce; one invocation drains every pending captured message.
@@ -36,7 +38,7 @@ impl FlushEventPlan {
 pub struct FlushTrigger<'a>(pub(crate) Box<dyn FlushBackend + 'a>);
 
 pub trait FlushBackend: Send {
-    fn channel(&self) -> &str;
+    fn channel(&self) -> &ChannelName;
     fn pending(&self) -> bool;
     fn ready(&self) -> bool;
     fn update(&self);
@@ -45,7 +47,7 @@ pub trait FlushBackend: Send {
 }
 
 impl FlushBackend for Subscriber<'_, ()> {
-    fn channel(&self) -> &str {
+    fn channel(&self) -> &ChannelName {
         self.channel_name()
     }
     fn pending(&self) -> bool {
@@ -72,7 +74,7 @@ impl<'a> FlushTrigger<'a> {
     pub fn from_backend(backend: Box<dyn FlushBackend + 'a>) -> Self {
         Self(backend)
     }
-    pub(crate) fn channel(&self) -> &str {
+    pub(crate) fn channel(&self) -> &ChannelName {
         self.0.channel()
     }
     pub(crate) fn pending(&self) -> bool {

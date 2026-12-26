@@ -54,7 +54,7 @@ where
     T: Debug + ZeroCopySend + Send + Sync + 'static,
     for<'ctx> T: Loggable<Context<'ctx> = ()>,
 {
-    let channel = publisher.channel_name().into();
+    let channel = publisher.channel_name().clone();
     let payload_type = std::any::type_name::<T>();
     ReplaySource::from_injection_with_serializer(
         channel,
@@ -72,7 +72,7 @@ where
     T: Send + 'static,
     for<'ctx> T: Loggable<Context<'ctx> = ()>,
 {
-    let channel = input.channel_name().into();
+    let channel = input.channel_name().clone();
     let payload_type = std::any::type_name::<T>();
     ReplaySource::from_injection_with_serializer(
         channel,

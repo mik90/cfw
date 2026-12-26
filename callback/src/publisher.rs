@@ -1,11 +1,12 @@
 use crate::output::{Output, OutputInit, OutputSpan};
 use crate::subscriber::SubscriberWriter;
 use alloc::boxed::Box;
-use alloc::string::String;
+
 use alloc::vec::Vec;
 use base::arena::{ArenaAllocator, ArenaPtr, ArenaPtrUninit};
 
 use super::Subscriber;
+use crate::ChannelName;
 use crate::message::{Message, MessageHeader};
 use crate::time::FrameworkTime;
 
@@ -85,7 +86,7 @@ pub struct Publisher<'graph_storage, MessageType> {
     pub(crate) pending: Vec<ArenaPtr<'graph_storage, Message<MessageType>>>,
     /// Subscribers to send data to
     subscribers: Vec<SubscriberWriter<'graph_storage, MessageType>>,
-    channel: String,
+    channel: ChannelName,
     publisher_index: u32,
     observers: Vec<PublishObserver<'graph_storage, MessageType>>,
 }
@@ -137,7 +138,7 @@ impl<'graph_storage, T> Publisher<'graph_storage, T> {
             loan_capacity,
             pending: Vec::with_capacity(loan_capacity),
             subscribers: Vec::new(),
-            channel: String::new(),
+            channel: ChannelName::new(""),
             publisher_index: 0,
             observers: Vec::new(),
         }
@@ -151,7 +152,7 @@ impl<'graph_storage, T> Publisher<'graph_storage, T> {
         self.loan_capacity
     }
 
-    pub fn channel_name(&self) -> &str {
+    pub fn channel_name(&self) -> &ChannelName {
         &self.channel
     }
 

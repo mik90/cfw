@@ -25,7 +25,7 @@ impl<'a> ReplaySource<'a> {
         for<'ctx> T: Loggable<Context<'ctx> = ()>,
     {
         Self {
-            channel: publisher.channel_name().into(),
+            channel: publisher.channel_name().clone(),
             payload_type: std::any::type_name::<T>(),
             serializer: LogSerializer::default(),
             inject: Box::new(move |serializer, header, bytes| {
@@ -46,7 +46,7 @@ impl<'a> ReplaySource<'a> {
         mut decode: impl FnMut(&[u8]) -> Result<T, ReplayError> + Send + 'a,
     ) -> Self {
         Self {
-            channel: publisher.channel_name().into(),
+            channel: publisher.channel_name().clone(),
             payload_type: std::any::type_name::<T>(),
             serializer: LogSerializer::default(),
             inject: Box::new(move |_serializer, header, bytes| {

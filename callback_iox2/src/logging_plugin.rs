@@ -21,7 +21,7 @@ impl<'a> Iox2LoggingCaptureExt<'a> for Capture<'a> {
 }
 
 impl FlushBackend for Iox2EventSubscriber<'_> {
-    fn channel(&self) -> &str {
+    fn channel(&self) -> &callback::ChannelName {
         self.channel_name()
     }
     fn pending(&self) -> bool {

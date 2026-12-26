@@ -80,7 +80,7 @@ impl<'graph_storage> Iox2EventSubscriber<'graph_storage> {
         Self { subscriber }
     }
 
-    pub fn channel_name(&self) -> &str {
+    pub fn channel_name(&self) -> &ChannelName {
         self.subscriber.channel_name()
     }
 
@@ -107,7 +107,7 @@ impl<'graph_storage> Iox2EventSubscriber<'graph_storage> {
 impl Endpoint for Iox2EventSubscriber<'_> {
     type Payload = EventRecord;
 
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.subscriber.channel_name()
     }
 
@@ -166,7 +166,7 @@ impl InputEndpoint for Iox2EventSubscriber<'_> {
         let pending_len = self.subscriber.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.subscriber.channel_name(),
+            channel: self.subscriber.channel_name().as_str(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,
@@ -263,7 +263,7 @@ impl core::fmt::Debug for Iox2EventSource<'_> {
 }
 
 pub struct Iox2Notifier {
-    pub(super) channel: String,
+    pub(super) channel: ChannelName,
     pub(super) port: Notifier<ipc_threadsafe::Service>,
     pub(super) pending: bool,
     pub(super) event_id: usize,
@@ -283,7 +283,7 @@ impl Iox2Notifier {
         })
     }
 
-    pub fn channel_name(&self) -> &str {
+    pub fn channel_name(&self) -> &ChannelName {
         &self.channel
     }
 

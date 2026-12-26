@@ -5,7 +5,7 @@ use super::{
     Iox2Notifier, Iox2Optional, Iox2Publisher, Iox2Required, Iox2RequiredSpan, Iox2Subscriber,
 };
 use callback::{
-    Endpoint, InputEndpoint, OutputEndpoint,
+    ChannelName, Endpoint, InputEndpoint, OutputEndpoint,
     execution_log_schema::{TransportId, TransportKind},
     message::MessageHeader,
     readiness_snapshot::ReadinessSnapshot,
@@ -17,7 +17,7 @@ use iceoryx2::prelude::ZeroCopySend;
 
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Subscriber<T> {
     type Payload = T;
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.channel_name()
     }
     fn transport(&self) -> TransportId {
@@ -61,7 +61,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Subs
         let pending_len = self.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.channel_name(),
+            channel: self.channel_name().as_str(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,
@@ -78,7 +78,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Subs
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Optional<T> {
     type Payload = T;
 
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.0.channel_name()
     }
 
@@ -124,7 +124,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Opti
         let pending_len = self.0.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel_name(),
+            channel: self.0.channel_name().as_str(),
             required: false,
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,
@@ -142,7 +142,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Opti
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Required<T> {
     type Payload = T;
 
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.0.channel_name()
     }
 
@@ -189,7 +189,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
         let pending_len = self.0.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel_name(),
+            channel: self.0.channel_name().as_str(),
             required,
             trigger: self.triggers_execution(),
             ready: self.required_ready(),
@@ -207,7 +207,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2RequiredSpan<T> {
     type Payload = T;
 
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.subscriber().channel_name()
     }
 
@@ -256,7 +256,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
         let pending_len = self.subscriber().pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.subscriber().channel_name(),
+            channel: self.subscriber().channel_name().as_str(),
             required,
             trigger: self.triggers_execution(),
             ready: self.required_ready(),
@@ -273,7 +273,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Requ
 
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Publisher<T> {
     type Payload = T;
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.channel_name()
     }
     fn transport(&self) -> TransportId {
@@ -302,7 +302,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> OutputEndpoint for Iox2Pub
 }
 impl Endpoint for Iox2Notifier {
     type Payload = ();
-    fn channel_name(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.channel_name()
     }
     fn transport(&self) -> TransportId {

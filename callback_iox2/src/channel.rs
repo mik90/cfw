@@ -449,7 +449,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
         for (index, spec) in self.plan.publishers.iter().enumerate() {
             let capacity = spec.capacity;
             publishers.push(RefCell::new(Some(Iox2Publisher {
-                channel: self.plan.name.to_string(),
+                channel: ChannelName::new(&*self.plan.name),
                 publisher_index: u32::try_from(index).map_err(transport)?,
                 capacity,
                 port: self
@@ -480,7 +480,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
         for subscriber in &self.plan.subscribers {
             let capacity = subscriber.capacity;
             subscribers.push(RefCell::new(Some(Iox2Subscriber {
-                channel: self.plan.name.to_string(),
+                channel: ChannelName::new(&*self.plan.name),
                 capacity,
                 keep_across_runs: subscriber.keep_across_runs,
                 port: self
@@ -508,7 +508,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
         let mut notifiers = Vec::new();
         for &id in &self.plan.notifiers {
             notifiers.push(RefCell::new(Some(Iox2Notifier {
-                channel: self.plan.name.to_string(),
+                channel: ChannelName::new(&*self.plan.name),
                 pending: false,
                 event_id: id,
                 delivery,
@@ -599,7 +599,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Bindings<T> {
         let queue = Arc::new(Mutex::new(VecDeque::new()));
         subscriber.replay = Some(queue.clone());
         Ok(Iox2ReplayInput {
-            channel: self.channel.to_string(),
+            channel: ChannelName::new(&*self.channel),
             capacity: subscriber.capacity,
             queue,
         })

@@ -359,7 +359,7 @@ impl<'output, 'graph_storage, T> RepeatedOutput<'output, 'graph_storage, T> {
         self.publishers.is_empty()
     }
 
-    pub fn channel_name(&self, index: usize) -> Option<&str> {
+    pub fn channel_name(&self, index: usize) -> Option<&crate::ChannelName> {
         self.publishers.get(index).map(Publisher::channel_name)
     }
 
@@ -400,7 +400,7 @@ impl<'output, 'graph_storage, T> RepeatedOutputDefault<'output, 'graph_storage, 
         self.publishers.is_empty()
     }
 
-    pub fn channel_name(&self, index: usize) -> Option<&str> {
+    pub fn channel_name(&self, index: usize) -> Option<&crate::ChannelName> {
         self.publishers.get(index).map(Publisher::channel_name)
     }
 }

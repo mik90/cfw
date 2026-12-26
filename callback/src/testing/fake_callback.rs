@@ -4,7 +4,9 @@ use crate::execution_log_schema::LoggedMessage;
 use crate::publisher::Publisher;
 use crate::time::FrameworkTime;
 use crate::wake::WakeHandle;
-use crate::{Callback, CallbackEndpointVisitor, CallbackError, Context, LoanError, MessagePhase};
+use crate::{
+    Callback, CallbackEndpointVisitor, CallbackError, ChannelName, Context, LoanError, MessagePhase,
+};
 
 /// Body invoked by [`Callback::run`] on a [`FakeCallback`].
 pub type FakeBody = Box<dyn FnMut(&Context) -> Result<(), LoanError> + Send>;
@@ -25,7 +27,7 @@ pub struct FakeCallback {
     /// Reported by [`Callback::has_pending_triggering_inputs`].
     pub has_pending_triggering_inputs: bool,
     /// Channel names reported by endpoint visitation, in order.
-    pub channel_names: Vec<String>,
+    pub channel_names: Vec<ChannelName>,
     /// Timestamps recorded by [`Callback::flush_outputs`], in commit order.
     pub output_flush_timestamps: Vec<FrameworkTime>,
     /// Panic from [`Callback::visit_prepared_messages`].
