@@ -7,13 +7,13 @@ pub const MAX_REQUIRED_INPUTS: usize = usize::BITS as usize;
 
 /// Shared readiness bits for a callback's native required inputs.
 #[doc(hidden)]
-pub struct RequiredStatus {
+pub struct CallbackReadiness {
     ready: AtomicUsize,
     required_mask: usize,
     trigger_mask: usize,
 }
 
-impl RequiredStatus {
+impl CallbackReadiness {
     pub(crate) fn new(required: usize, trigger_mask: usize) -> Arc<Self> {
         assert!(
             required <= MAX_REQUIRED_INPUTS,
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn readiness_transitions_once_when_every_slot_is_present() {
-        let status = RequiredStatus::new(2, 0b11);
+        let status = CallbackReadiness::new(2, 0b11);
         assert!(!status.arrived(0));
         assert!(!status.is_ready());
         assert!(status.arrived(1));

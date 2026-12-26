@@ -5,7 +5,7 @@ use crate::{
     Publisher, Subscriber,
     execution_log_schema::{TransportId, TransportKind},
     message::MessageHeader,
-    readiness::RequiredStatus,
+    readiness::CallbackReadiness,
     readiness_snapshot::ReadinessSnapshot,
     time::FrameworkTime,
     wake::WakeHandle,
@@ -32,7 +32,7 @@ pub trait InputEndpoint: Endpoint {
     fn set_required_waker(
         &mut self,
         wake: WakeHandle,
-        _tracker: Arc<RequiredStatus>,
+        _tracker: Arc<CallbackReadiness>,
         _slot: usize,
     ) {
         self.set_waker(wake);
@@ -286,7 +286,12 @@ impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
     fn is_required(&self) -> bool {
         true
     }
-    fn set_required_waker(&mut self, wake: WakeHandle, tracker: Arc<RequiredStatus>, slot: usize) {
+    fn set_required_waker(
+        &mut self,
+        wake: WakeHandle,
+        tracker: Arc<CallbackReadiness>,
+        slot: usize,
+    ) {
         self.0.set_required_waker(wake, tracker, slot);
     }
     fn requests_execution(&self) -> bool {
@@ -380,7 +385,12 @@ impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
     fn is_required(&self) -> bool {
         true
     }
-    fn set_required_waker(&mut self, wake: WakeHandle, tracker: Arc<RequiredStatus>, slot: usize) {
+    fn set_required_waker(
+        &mut self,
+        wake: WakeHandle,
+        tracker: Arc<CallbackReadiness>,
+        slot: usize,
+    ) {
         self.subscriber.set_required_waker(wake, tracker, slot);
     }
     fn requests_execution(&self) -> bool {

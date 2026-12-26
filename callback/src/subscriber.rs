@@ -3,7 +3,7 @@ use base::double_buffer::{DoubleBuffer, ReadBufferGuard, WriteBufferHandle};
 
 use crate::message::{Message, MessageHeader};
 use crate::once::OnceLock;
-use crate::readiness::RequiredStatus;
+use crate::readiness::CallbackReadiness;
 use crate::wake::{InputWake, WakeHandle, WakeRegistration};
 use alloc::string::String;
 use alloc::sync::Arc;
@@ -24,7 +24,7 @@ pub struct Subscriber<'graph_storage, MessageType> {
 
 #[derive(Clone)]
 struct RequiredBinding {
-    tracker: Arc<RequiredStatus>,
+    tracker: Arc<CallbackReadiness>,
     slot: usize,
 }
 
@@ -106,7 +106,7 @@ impl<'graph_storage, MessageType> Subscriber<'graph_storage, MessageType> {
     pub(crate) fn set_required_waker(
         &mut self,
         wake: WakeHandle,
-        tracker: Arc<RequiredStatus>,
+        tracker: Arc<CallbackReadiness>,
         slot: usize,
     ) {
         assert!(

@@ -1,5 +1,5 @@
 use crate::once::OnceLock;
-use crate::readiness::RequiredStatus;
+use crate::readiness::CallbackReadiness;
 use alloc::sync::Arc;
 
 /// A lifetime-independent scheduling notification. Implementations must not own
@@ -16,14 +16,14 @@ pub(crate) enum InputWake {
     Plain(WakeHandle),
     Required {
         wake: WakeHandle,
-        tracker: Arc<RequiredStatus>,
+        tracker: Arc<CallbackReadiness>,
         slot: usize,
     },
 }
 
 struct GatedWake {
     inner: WakeHandle,
-    tracker: Arc<RequiredStatus>,
+    tracker: Arc<CallbackReadiness>,
 }
 
 impl Wake for GatedWake {
@@ -40,7 +40,7 @@ impl Wake for GatedWake {
     }
 }
 
-pub(crate) fn gated_wake(inner: WakeHandle, tracker: Arc<RequiredStatus>) -> WakeHandle {
+pub(crate) fn gated_wake(inner: WakeHandle, tracker: Arc<CallbackReadiness>) -> WakeHandle {
     alloc::sync::Arc::new(GatedWake { inner, tracker })
 }
 

@@ -4,7 +4,7 @@ lint:
     #!/usr/bin/env bash
     set -euo pipefail
     export RUSTFLAGS="-D warnings"
-    cargo clippy --fix --workspace --all-targets --all-features --allow-dirty --allow-staged
+    cargo clippy --fix --workspace --all-targets --tests --all-features --allow-dirty --allow-staged
     cargo fmt
 
 test *flags:

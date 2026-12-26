@@ -2,7 +2,7 @@ use super::{Callback, endpoints::*};
 use crate::{
     CallbackError, Context, LoanError,
     execution_log_schema::{Direction, EndpointDescriptor, LoggedMessage},
-    readiness::RequiredStatus,
+    readiness::CallbackReadiness,
     readiness_snapshot::ReadinessSnapshot,
     time::FrameworkTime,
     wake::{WakeHandle, gated_wake},
@@ -19,7 +19,7 @@ pub struct CallbackNode<I, O, F> {
     inputs: I,
     outputs: O,
     body: F,
-    required: Option<Arc<RequiredStatus>>,
+    required: Option<Arc<CallbackReadiness>>,
 }
 
 impl<I, O, F> CallbackNode<I, O, F> {
@@ -58,7 +58,7 @@ where
     fn set_waker(&mut self, wake: WakeHandle) {
         let layout = self.required_layout();
         let required =
-            (layout.slots > 0).then(|| RequiredStatus::new(layout.slots, layout.trigger_mask));
+            (layout.slots > 0).then(|| CallbackReadiness::new(layout.slots, layout.trigger_mask));
         let mut visitor = Wake {
             wake,
             next_slot: 0,
@@ -166,7 +166,7 @@ impl InputVisitorMut for Clear {
 struct Wake {
     wake: WakeHandle,
     next_slot: usize,
-    tracker: Option<Arc<RequiredStatus>>,
+    tracker: Option<Arc<CallbackReadiness>>,
 }
 impl InputVisitorMut for Wake {
     fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
