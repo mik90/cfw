@@ -10,6 +10,8 @@ std::string_view Context::callback_name() const noexcept {
     return std::string_view(callback_name_data, callback_name_len);
 }
 
+std::uint32_t Context::callback_id() const noexcept { return callback_id_value; }
+
 void Context::request_stop() const noexcept { ::cfw::request_stop(*this); }
 
 }  // namespace cfw

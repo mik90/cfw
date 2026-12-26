@@ -270,12 +270,14 @@ fn event_is_retained_until_required_native_input_allows_execution() {
         .unwrap()
         .take_publisher()
         .unwrap();
-    let callback_name = Arc::new("gated".into());
+    let callback_name = Arc::new(callback::CallbackName::from("gated"));
     let channels = Default::default();
-    let callbacks = Default::default();
+    let mut callbacks = callback::CallbackNameInterner::default();
+    let callback_id = callbacks.intern(callback_name.as_str());
     let context = callback::Context::new(
         FrameworkTime::from_nanos(0),
         &callback_name,
+        callback_id,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,

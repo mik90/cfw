@@ -3,6 +3,7 @@ use crate::{
     callback_execution::{BatchExecutionError, BatchFailure, execute_callback_batch},
     snapshot::SimulationSnapshot,
 };
+use callback::string_interner::CallbackId;
 use callback::wake::Wake;
 use callback::{Callback, CallbackInfo, CallbackName};
 use callback_graph::{BuiltGraph, CallbackSchedule, GraphMetadata, TimingError};
@@ -80,6 +81,7 @@ pub struct SimulationState<'graph_storage> {
     pub(crate) callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
     pub(crate) infos: Vec<CallbackInfo>,
     pub(crate) names: Vec<Arc<CallbackName>>,
+    pub(crate) callback_ids: Vec<CallbackId>,
     pub(crate) schedules: Vec<CallbackSchedule>,
     pub(crate) nodes: Vec<NodeState>,
     metadata: GraphMetadata,
@@ -119,6 +121,7 @@ impl<'graph_storage> SimulationState<'graph_storage> {
             callbacks: Vec::new(),
             infos: Vec::new(),
             names: Vec::new(),
+            callback_ids: Vec::new(),
             schedules: Vec::new(),
             nodes: Vec::new(),
             metadata: parts.metadata,
@@ -195,6 +198,12 @@ impl<'graph_storage> SimulationState<'graph_storage> {
                 busy_until: state.time,
                 next,
             });
+            let callback_id = state
+                .metadata
+                .callback_names
+                .lookup_by_value(node.name.as_str())
+                .expect("built graph interns every callback name");
+            state.callback_ids.push(callback_id);
             state.names.push(node.name);
             state.infos.push(node.info);
             state.schedules.push(node.schedule);
@@ -429,10 +438,12 @@ impl<'graph_storage> SimulationState<'graph_storage> {
         let stop_signal = callback::executor::NoopStopSignal;
         let metadata = &self.metadata;
         let names = &self.names;
+        let callback_ids = &self.callback_ids;
         let time = self.time;
         let (executed, timing) = execute_callback_batch(
             batch.into_iter().map(|(_, index, callback)| {
-                let context = metadata.context(time, &names[index], &stop_signal);
+                let context =
+                    metadata.context(time, &names[index], callback_ids[index], &stop_signal);
                 (index, context, callback)
             }),
             self.config.node_executor_thread_count,

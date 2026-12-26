@@ -64,11 +64,8 @@ fn source_body<'a>(mode: u8) -> callback::testing::FakePublisherBody<'a, Value> 
     let mut next = 1;
     Box::new(move |publisher, context| {
         assert_eq!(context.callback_name().as_str(), "source");
-        let mut names = callback::string_interner::CallbackNameInterner::new();
-        assert_eq!(
-            context.callback_names.lookup_by_value("source"),
-            Some(names.intern("source"))
-        );
+        let callback_id = context.callback_names.lookup_by_value("source").unwrap();
+        assert_eq!(context.callback_id(), callback_id);
         if mode == 3 {
             panic!("callback panic");
         }

@@ -41,6 +41,7 @@ impl Increment {
         }
         let id = ctx.callback_names().lookup_by_value("increment").unwrap();
         assert_eq!(ctx.callback_names().lookup_by_id(id), "increment");
+        assert_eq!(ctx.callback_id(), id);
         assert_eq!(ctx.now(), FrameworkTime::from_nanos(1234));
         assert_eq!(std::thread::current().name(), Some("cfw_pool_1_t_0"));
         *output = *input + 1;

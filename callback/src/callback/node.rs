@@ -494,10 +494,12 @@ mod tests {
         let now = FrameworkTime::from_nanos(10);
         let callback_name = alloc::sync::Arc::new(crate::CallbackName::from("numbers"));
         let names = ChannelNameInterner::new();
-        let callbacks = CallbackNameInterner::new();
+        let mut callbacks = CallbackNameInterner::new();
+        let callback_id = callbacks.intern(callback_name.as_str());
         let context = Context::new(
             now,
             &callback_name,
+            callback_id,
             &names,
             &callbacks,
             &crate::executor::NoopStopSignal,

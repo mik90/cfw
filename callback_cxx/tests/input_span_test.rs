@@ -33,7 +33,7 @@ mod input_span {
         });
         assert_eq!(
             reports,
-            vec!["4:10:1:3:11:0:0:probe:input_span_in:0:0:probe".to_string()]
+            vec!["4:10:1:3:11:0:0:probe:input_span_in:0:0:probe:1".to_string()]
         );
     }
 

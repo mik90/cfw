@@ -52,6 +52,8 @@ void InputSpanProbeCallback::run(InputSpanProbeCxxInputs& inputs, InputSpanProbe
     report += context.channel_names.name(std::numeric_limits<std::uint32_t>::max()).has_value() ? "1" : "0";
     report.push_back(':');
     report.append(context.callback_name().data(), context.callback_name().size());
+    report.push_back(':');
+    report += callback_id && context.callback_id() == *callback_id ? "1" : "0";
 
     outputs.report_value() = report;
     outputs.report_send();

@@ -15,11 +15,14 @@ struct Context {
     CallbackNameTable callback_names{};
     const char* callback_name_data = nullptr;
     std::size_t callback_name_len = 0;
+    std::uint32_t callback_id_value = 0;
     const void* stop_context = nullptr;
 
     /// Registered callback name. Only valid during the C++ `run` call; copy if
     /// retaining it beyond `run`.
     std::string_view callback_name() const noexcept;
+    /// Interned ID of the running callback in `callback_names`.
+    std::uint32_t callback_id() const noexcept;
     /// Ask the executor running this callback to stop.
     void request_stop() const noexcept;
 };

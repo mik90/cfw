@@ -1,5 +1,6 @@
 use crate::clock::WallClock;
 use callback::executor::TimeSource;
+use callback::string_interner::CallbackId;
 use callback::wake::WakeHandle;
 use callback_graph::plugin::{LiveRuntimeHost, LiveScheduler, RuntimeResource};
 use callback_graph::{
@@ -20,6 +21,7 @@ use crate::{
 pub struct LiveExecutor<'graph_storage, T: TimeSource = WallClock> {
     nodes: Vec<ScheduledCallback<'graph_storage>>,
     metadata: GraphMetadata,
+    callback_ids: Vec<CallbackId>,
     scheduler: Arc<Scheduler>,
     runtimes: Vec<Box<dyn RuntimeResource + 'graph_storage>>,
     foreign_sources: Vec<Box<dyn callback::ForeignInputSource + 'graph_storage>>,
@@ -76,10 +78,20 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
         }
         let names: Vec<_> = nodes.iter().map(|node| node.name.clone()).collect();
         let schedules: Vec<_> = nodes.iter().map(|node| node.schedule.clone()).collect();
+        let callback_ids = nodes
+            .iter()
+            .map(|node| {
+                metadata
+                    .callback_names
+                    .lookup_by_value(node.name.as_str())
+                    .expect("built graph interns every callback name")
+            })
+            .collect();
         let scheduler = Scheduler::new(&names, &schedules, &pools);
         Ok(Self {
             nodes,
             metadata,
+            callback_ids,
             scheduler,
             runtimes: parts.runtimes,
             foreign_sources,
@@ -134,6 +146,7 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
         let Self {
             mut nodes,
             metadata,
+            callback_ids,
             scheduler,
             runtimes,
             foreign_sources,
@@ -202,6 +215,7 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
                         let stop = stop.clone();
                         let nodes = &nodes;
                         let metadata = &metadata;
+                        let callback_ids = &callback_ids;
                         let clock = clock.as_ref();
                         let scheduler = &scheduler;
                         let spawn = before_spawn(spawn_index).and_then(|()| {
@@ -209,7 +223,18 @@ impl<'graph_storage, T: TimeSource + 'static> LiveExecutor<'graph_storage, T> {
                                 scope,
                                 move || {
                                     let _stop_on_exit = StopOnExit(stop.clone());
-                                    work(id, pool, scheduler, nodes, metadata, clock, &stop)
+                                    work(
+                                        id,
+                                        crate::pool_worker::WorkerContext {
+                                            pool,
+                                            scheduler,
+                                            nodes,
+                                            callback_ids,
+                                            metadata,
+                                            stop_signal: &stop,
+                                        },
+                                        clock,
+                                    )
                                 },
                             )
                         });

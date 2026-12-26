@@ -41,10 +41,15 @@ fn reports_fizz_buzz_calculator_input_state() {
         .find(|node| node.name.as_str() == CALCULATOR)
         .expect("calculator callback must exist");
     let callback_name = node.name.clone();
+    let callback_id = metadata
+        .callback_names
+        .lookup_by_value(callback_name.as_str())
+        .expect("graph interns callback names");
     let callback = node.callback.as_mut();
     let context = Context::new(
         FrameworkTime::from_nanos(10),
         &callback_name,
+        callback_id,
         &metadata.channel_names,
         &metadata.callback_names,
         &NoopStopSignal,

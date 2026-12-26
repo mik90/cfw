@@ -1,5 +1,6 @@
 use callback::execute_callback;
 use callback::executor::TimeSource;
+use callback::string_interner::CallbackId;
 use callback_graph::{GraphMetadata, ScheduledCallback};
 use std::sync::Mutex;
 
@@ -7,15 +8,28 @@ use crate::StopSignal;
 use crate::ThreadFailure;
 use crate::pool_state::{PoolState, Scheduler};
 
+pub(crate) struct WorkerContext<'a, 'execution> {
+    pub pool: &'a PoolState,
+    pub scheduler: &'a Scheduler,
+    pub nodes: &'a [Mutex<ScheduledCallback<'execution>>],
+    pub callback_ids: &'a [CallbackId],
+    pub metadata: &'a GraphMetadata,
+    pub stop_signal: &'a StopSignal,
+}
+
 pub(crate) fn work<T: TimeSource>(
     id: usize,
-    pool: &PoolState,
-    scheduler: &Scheduler,
-    nodes: &[Mutex<ScheduledCallback<'_>>],
-    metadata: &GraphMetadata,
+    context: WorkerContext<'_, '_>,
     clock: &T,
-    stop_signal: &StopSignal,
 ) -> Result<(), ThreadFailure> {
+    let WorkerContext {
+        pool,
+        scheduler,
+        nodes,
+        callback_ids,
+        metadata,
+        stop_signal,
+    } = context;
     while !scheduler.is_stopped() {
         crossbeam::select! {
             recv(scheduler.stop_rx) -> _ => return Ok(()),
@@ -26,7 +40,8 @@ pub(crate) fn work<T: TimeSource>(
                 let (executed, requeue) = {
                     let mut node = nodes[index].lock().unwrap();
                     let ScheduledCallback { name, callback, schedule, .. } = &mut *node;
-                    let context = metadata.context(clock.now(), name, stop_signal);
+                    let context =
+                        metadata.context(clock.now(), name, callback_ids[index], stop_signal);
                     let executed = execute_callback(callback.as_mut(), &context).map_err(|source| ThreadFailure::Callback {
                         worker: id, callback: name.as_ref().clone(), source,
                     })?;

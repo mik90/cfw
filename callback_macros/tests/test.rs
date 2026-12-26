@@ -116,10 +116,12 @@ fn optional_input_consumes_one_message_per_run() {
     source.flush(FrameworkTime::from_nanos(1));
     let callback_name = Arc::new(callback::CallbackName::from("optional"));
     let channel_names = Default::default();
-    let callback_names = Default::default();
+    let mut callback_names = callback::CallbackNameInterner::default();
+    let callback_id = callback_names.intern(callback_name.as_str());
     let context = Context::new(
         FrameworkTime::from_nanos(2),
         &callback_name,
+        callback_id,
         &channel_names,
         &callback_names,
         &callback::executor::NoopStopSignal,
@@ -209,12 +211,14 @@ fn arrival_after_input_snapshot_does_not_make_an_empty_required_view_ready() {
             source.flush(FrameworkTime::from_nanos(0));
         },
     };
-    let callback_name = Arc::new("increment".into());
+    let callback_name = Arc::new(callback::CallbackName::from("increment"));
     let channels = Default::default();
-    let callbacks = Default::default();
+    let mut callbacks = callback::CallbackNameInterner::default();
+    let callback_id = callbacks.intern(callback_name.as_str());
     let context = Context::new(
         FrameworkTime::from_nanos(10),
         &callback_name,
+        callback_id,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,
@@ -239,6 +243,9 @@ impl Drop for Counted {
 
 #[test]
 fn pending_outputs_are_discarded_on_error_and_panic() {
+    let callback_name = Arc::new(callback::CallbackName::from("callback"));
+    let mut callback_names = callback::CallbackNameInterner::default();
+    let callback_id = callback_names.intern(callback_name.as_str());
     for panic in [false, true] {
         let drops = Arc::new(AtomicUsize::new(0));
         let mut output = ChannelPlan::new("output");
@@ -265,9 +272,10 @@ fn pending_outputs_are_discarded_on_error_and_panic() {
                 &mut callback,
                 &Context::new(
                     FrameworkTime::from_nanos(0),
-                    &Arc::new("callback".into()),
+                    &callback_name,
+                    callback_id,
                     &Default::default(),
-                    &Default::default(),
+                    &callback_names,
                     &callback::executor::NoopStopSignal,
                 ),
             )
@@ -286,9 +294,10 @@ fn pending_outputs_are_discarded_on_error_and_panic() {
                 &mut callback,
                 &Context::new(
                     FrameworkTime::from_nanos(1),
-                    &Arc::new("callback".into()),
+                    &callback_name,
+                    callback_id,
                     &Default::default(),
-                    &Default::default(),
+                    &callback_names,
                     &callback::executor::NoopStopSignal,
                 ),
             )
@@ -397,6 +406,9 @@ fn generated_input_and_output_spans_retain_inputs_and_commit_in_send_order() {
 
 #[test]
 fn span_outputs_cancel_sent_and_unsent_loans_on_failure() {
+    let callback_name = Arc::new(callback::CallbackName::from("callback"));
+    let mut callback_names = callback::CallbackNameInterner::default();
+    let callback_id = callback_names.intern(callback_name.as_str());
     for panic in [false, true] {
         let drops = Arc::new(AtomicUsize::new(0));
         let mut plan = ChannelPlan::new("span");
@@ -428,9 +440,10 @@ fn span_outputs_cancel_sent_and_unsent_loans_on_failure() {
                     &mut callback,
                     &Context::new(
                         FrameworkTime::from_nanos(invocation),
-                        &Arc::new("callback".into()),
+                        &callback_name,
+                        callback_id,
                         &Default::default(),
-                        &Default::default(),
+                        &callback_names,
                         &callback::executor::NoopStopSignal,
                     ),
                 )
@@ -465,13 +478,17 @@ fn generated_uninitialized_output_publishes_on_success() {
     let bindings = storage.bind();
     let capture = bindings.take_subscriber(&capture_key).unwrap();
     let mut callback = InPlace.bind(declaration, &bindings).unwrap();
+    let callback_name = Arc::new(callback::CallbackName::from("callback"));
+    let mut callback_names = callback::CallbackNameInterner::default();
+    let callback_id = callback_names.intern(callback_name.as_str());
     callback::execute_callback(
         &mut callback,
         &Context::new(
             FrameworkTime::from_nanos(3),
-            &Arc::new("callback".into()),
+            &callback_name,
+            callback_id,
             &Default::default(),
-            &Default::default(),
+            &callback_names,
             &callback::executor::NoopStopSignal,
         ),
     )
@@ -527,13 +544,17 @@ fn generated_forwarding_retains_storage_without_static_payload_bounds() {
     let mut callback = Forward.bind(declaration, &source, &destination).unwrap();
     fixture.publish(42).unwrap();
     fixture.flush(FrameworkTime::from_nanos(0));
+    let callback_name = Arc::new(callback::CallbackName::from("callback"));
+    let mut callback_names = callback::CallbackNameInterner::default();
+    let callback_id = callback_names.intern(callback_name.as_str());
     callback::execute_callback(
         &mut callback,
         &Context::new(
             FrameworkTime::from_nanos(1),
-            &Arc::new("callback".into()),
+            &callback_name,
+            callback_id,
             &Default::default(),
-            &Default::default(),
+            &callback_names,
             &callback::executor::NoopStopSignal,
         ),
     )
@@ -680,12 +701,14 @@ fn required_span_waits_for_min_count_before_running() {
     }
     .bind(declaration, &bindings)
     .unwrap();
-    let callback_name = Arc::new("callback".into());
+    let callback_name = Arc::new(callback::CallbackName::from("callback"));
     let channel_names = Default::default();
-    let callback_names = Default::default();
+    let mut callback_names = callback::CallbackNameInterner::default();
+    let callback_id = callback_names.intern(callback_name.as_str());
     let context = Context::new(
         FrameworkTime::from_nanos(1),
         &callback_name,
+        callback_id,
         &channel_names,
         &callback_names,
         &callback::executor::NoopStopSignal,
@@ -722,13 +745,17 @@ fn explicit_keys_allow_input_and_output_on_the_same_channel() {
     let mut callback = Feedback.bind(declaration, &bindings, &bindings).unwrap();
     fixture.publish(1).unwrap();
     fixture.flush(FrameworkTime::from_nanos(0));
+    let callback_name = Arc::new(callback::CallbackName::from("callback"));
+    let mut callback_names = callback::CallbackNameInterner::default();
+    let callback_id = callback_names.intern(callback_name.as_str());
     callback::execute_callback(
         &mut callback,
         &Context::new(
             FrameworkTime::from_nanos(1),
-            &Arc::new("callback".into()),
+            &callback_name,
+            callback_id,
             &Default::default(),
-            &Default::default(),
+            &callback_names,
             &callback::executor::NoopStopSignal,
         ),
     )

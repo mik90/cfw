@@ -8,6 +8,7 @@ use callback::{
     execution_log_schema::{
         Direction, EndpointDescriptor, ExecutionRecord, LoggedMessage, TransportKind,
     },
+    string_interner::CallbackId,
 };
 use callback_graph::{BuiltGraph, GraphMetadata};
 use std::{
@@ -89,6 +90,7 @@ pub struct ExactReplayExecutor<'graph_storage> {
     detail_header: Option<callback::message::MessageHeader>,
     callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
     callback_names: Vec<Arc<callback::CallbackName>>,
+    callback_ids: Vec<CallbackId>,
     mapping: Vec<Option<usize>>,
     publishers: Vec<HashMap<usize, PublisherIndices>>,
     metadata: GraphMetadata,
@@ -250,12 +252,22 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         log.retain_replayed_executions();
         let mut report = ReplayReport::new(log.executions.len(), config.max_mismatch_details);
         report.set_intern_tables(log.intern_tables.clone());
-        let callback_names = nodes.iter().map(|node| Arc::clone(&node.name)).collect();
+        let callback_names: Vec<_> = nodes.iter().map(|node| Arc::clone(&node.name)).collect();
+        let callback_ids = callback_names
+            .iter()
+            .map(|name| {
+                metadata
+                    .callback_names
+                    .lookup_by_value(name.as_str())
+                    .expect("merged callback table contains every replay callback")
+            })
+            .collect();
         Ok(Self {
             detail_endpoint: None,
             detail_header: None,
             callbacks: nodes.into_iter().map(|n| n.callback).collect(),
             callback_names,
+            callback_ids,
             mapping,
             publishers,
             metadata,
@@ -447,6 +459,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             .run(&self.metadata.context(
                 record.execution_time,
                 &self.callback_names[index],
+                self.callback_ids[index],
                 &self.stop,
             ))
             .map_err(|e| ExactReplayStepError::Callback {

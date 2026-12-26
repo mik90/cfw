@@ -1,4 +1,4 @@
-use callback::string_interner::{CallbackNameInterner, ChannelNameInterner};
+use callback::string_interner::{CallbackId, CallbackNameInterner, ChannelNameInterner};
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -498,11 +498,13 @@ impl GraphMetadata {
         &'execution self,
         now: FrameworkTime,
         callback_name: &'execution Arc<CallbackName>,
+        callback_id: CallbackId,
         stop_signal: &'execution dyn callback::executor::ExecutorStopSignal,
     ) -> Context<'execution> {
         Context::new(
             now,
             callback_name,
+            callback_id,
             &self.channel_names,
             &self.callback_names,
             stop_signal,

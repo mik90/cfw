@@ -148,6 +148,7 @@ pub struct Context {
     pub callback_names: CallbackNameTable,
     callback_name_data: *const u8,
     callback_name_len: usize,
+    callback_id_value: u32,
     stop_context: *const u8,
 }
 
@@ -228,6 +229,10 @@ pub fn request_stop(context: &Context) {
 }
 
 impl Context {
+    /// Interned ID of the running callback in `callback_names`.
+    pub fn callback_id(&self) -> u32 {
+        self.callback_id_value
+    }
     /// Ask the executor running this callback to stop.
     pub fn request_stop(&self) {
         request_stop(self);
@@ -255,6 +260,7 @@ pub fn context(context: &callback::Context<'_>) -> Context {
         callback_names,
         callback_name_data: callback_name.as_ptr(),
         callback_name_len: callback_name.len(),
+        callback_id_value: context.callback_id().index() as u32,
         stop_context: context as *const callback::Context<'_> as *const u8,
     }
 }
@@ -310,11 +316,13 @@ mod tests {
         let stopped = Arc::new(AtomicBool::new(false));
         let stop = RecordingStopSignal(stopped.clone());
         let channels = callback::ChannelNameInterner::new();
-        let callbacks = callback::CallbackNameInterner::new();
+        let mut callbacks = callback::CallbackNameInterner::new();
         let callback_name = Arc::new(callback::CallbackName::from("probe"));
+        let callback_id = callbacks.intern(callback_name.as_str());
         let source = callback::Context::new(
             FrameworkTime::from_nanos(7),
             &callback_name,
+            callback_id,
             &channels,
             &callbacks,
             &stop,
@@ -336,11 +344,13 @@ mod tests {
         let source = callback::Context::new(
             FrameworkTime::from_nanos(7),
             &callback_name,
+            callback_id,
             &channels,
             &callbacks,
             &callback::executor::NoopStopSignal,
         );
         let view = context(&source);
+        assert_eq!(view.callback_id(), callback_id.index() as u32);
 
         // SAFETY: `view` borrows tables that outlive this test body.
         let channel_names = unsafe { &*view.channel_names.interner };

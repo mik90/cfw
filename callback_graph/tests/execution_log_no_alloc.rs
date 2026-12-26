@@ -179,9 +179,14 @@ fn execution_recording_is_allocation_free() {
     let mut nodes = parts.callbacks;
     let metadata = parts.metadata;
     let callback_name = nodes[0].name.clone();
+    let callback_id = metadata
+        .callback_names
+        .lookup_by_value(callback_name.as_str())
+        .expect("graph interns callback names");
     let context = metadata.context(
         FrameworkTime::from_nanos(1),
         &callback_name,
+        callback_id,
         &callback::executor::NoopStopSignal,
     );
 

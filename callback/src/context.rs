@@ -2,7 +2,7 @@ use alloc::sync::Arc;
 
 use crate::callback_name::CallbackName;
 use crate::executor::ExecutorStopSignal;
-use crate::string_interner::{CallbackNameInterner, ChannelNameInterner};
+use crate::string_interner::{CallbackId, CallbackNameInterner, ChannelNameInterner};
 use crate::time::FrameworkTime;
 use core::fmt;
 
@@ -13,6 +13,7 @@ pub struct Context<'execution> {
     pub channel_names: &'execution ChannelNameInterner,
     pub callback_names: &'execution CallbackNameInterner,
     callback_name: &'execution Arc<CallbackName>,
+    callback_id: CallbackId,
     stop_signal: &'execution dyn ExecutorStopSignal,
 }
 
@@ -24,6 +25,7 @@ impl fmt::Debug for Context<'_> {
             .field("channel_names", &self.channel_names)
             .field("callback_names", &self.callback_names)
             .field("callback_name", &self.callback_name)
+            .field("callback_id", &self.callback_id)
             .finish_non_exhaustive()
     }
 }
@@ -32,6 +34,7 @@ impl<'execution> Context<'execution> {
     pub fn new(
         now: FrameworkTime,
         callback_name: &'execution Arc<CallbackName>,
+        callback_id: CallbackId,
         channel_names: &'execution ChannelNameInterner,
         callback_names: &'execution CallbackNameInterner,
         stop_signal: &'execution dyn ExecutorStopSignal,
@@ -41,12 +44,17 @@ impl<'execution> Context<'execution> {
             channel_names,
             callback_names,
             callback_name,
+            callback_id,
             stop_signal,
         }
     }
     /// Name this callback was registered under in the graph.
     pub fn callback_name(&self) -> &CallbackName {
         self.callback_name
+    }
+    /// Interned ID of this callback in the graph's callback-name table.
+    pub fn callback_id(&self) -> CallbackId {
+        self.callback_id
     }
     /// Shared registration name for guards that need an owned handle.
     ///
@@ -90,6 +98,7 @@ pub mod testing {
     pub struct ContextBuilder {
         pub now: FrameworkTime,
         pub callback_name: Arc<CallbackName>,
+        pub callback_id: CallbackId,
         pub channel_names: ChannelNameInterner,
         pub callback_names: CallbackNameInterner,
         pub stop_signal: crate::executor::NoopStopSignal,
@@ -97,11 +106,15 @@ pub mod testing {
 
     impl Default for ContextBuilder {
         fn default() -> Self {
+            let callback_name = Arc::new(CallbackName::from("callback"));
+            let mut callback_names = CallbackNameInterner::default();
+            let callback_id = callback_names.intern(callback_name.as_str());
             Self {
                 now: FrameworkTime::INVALID,
-                callback_name: Arc::new(CallbackName::from("callback")),
+                callback_name,
+                callback_id,
                 channel_names: ChannelNameInterner::default(),
-                callback_names: CallbackNameInterner::default(),
+                callback_names,
                 stop_signal: crate::executor::NoopStopSignal,
             }
         }
@@ -118,6 +131,7 @@ pub mod testing {
             Context::new(
                 self.now,
                 &self.callback_name,
+                self.callback_id,
                 &self.channel_names,
                 &self.callback_names,
                 &self.stop_signal,

@@ -21,11 +21,13 @@ fn rejected_batch_commit_cancels_outputs_before_single_callback_reuse() {
         |_: &(), output: &mut Publisher<'_, u64>, _: &Context| output.publish(42),
     );
     let channels = Default::default();
-    let callbacks = Default::default();
-    let callback_name = Arc::new("output".into());
+    let mut callbacks = callback::CallbackNameInterner::default();
+    let callback_name = Arc::new(callback::CallbackName::from("output"));
+    let callback_id = callbacks.intern(callback_name.as_str());
     let context = Context::new(
         FrameworkTime::from_nanos(7),
         &callback_name,
+        callback_id,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,
@@ -63,11 +65,13 @@ fn batch_failure_reports_the_supplied_id_after_skipping_unready_callbacks() {
     };
     let mut failing = |_| Err(LoanError::ArenaExhausted);
     let channels = Default::default();
-    let callbacks = Default::default();
-    let callback_name = Arc::new("batch".into());
+    let mut callbacks = callback::CallbackNameInterner::default();
+    let callback_name = Arc::new(callback::CallbackName::from("batch"));
+    let callback_id = callbacks.intern(callback_name.as_str());
     let context = Context::new(
         FrameworkTime::from_nanos(0),
         &callback_name,
+        callback_id,
         &channels,
         &callbacks,
         &callback::executor::NoopStopSignal,
