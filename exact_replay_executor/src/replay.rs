@@ -89,7 +89,7 @@ pub struct ExactReplayExecutor<'graph_storage> {
     detail_header: Option<callback::message::MessageHeader>,
     callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
     callback_names: Vec<Arc<callback::CallbackName>>,
-    mapping: Vec<usize>,
+    mapping: Vec<Option<usize>>,
     publishers: Vec<BTreeMap<usize, PublisherIndices>>,
     metadata: GraphMetadata,
     log: ReplayLog,
@@ -132,7 +132,13 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             callback_names.intern(&callback.name);
         }
         metadata.callback_names = Arc::new(callback_names);
-        if nodes.len() != log.descriptor.callbacks.len() {
+        let replayed = log
+            .descriptor
+            .callbacks
+            .iter()
+            .filter(|callback| !callback.skip_replay)
+            .count();
+        if nodes.len() != replayed {
             return Err(ExactReplayStepError::Setup(
                 "callback count differs from descriptor".into(),
             ));
@@ -142,6 +148,11 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         let mut inputs = HashSet::new();
         let mut outputs = HashSet::new();
         for descriptor in &log.descriptor.callbacks {
+            if descriptor.skip_replay {
+                mapping.push(None);
+                publishers.push(BTreeMap::new());
+                continue;
+            }
             let index = nodes
                 .iter()
                 .position(|node| node.name.as_str() == descriptor.name.as_str())
@@ -221,7 +232,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                     descriptor.name
                 )));
             }
-            mapping.push(index);
+            mapping.push(Some(index));
             publishers.push(publisher_indices);
         }
         if inputs.len() != bindings.inputs.len() || outputs.len() != bindings.outputs.len() {
@@ -342,7 +353,11 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
     fn execute(&mut self, record: &ExecutionRecord) -> Result<ReplayStep, ExactReplayStepError> {
         let descriptor = self.log.descriptor.callbacks[record.callback_id.index()].clone();
         let name = descriptor.name;
-        let index = self.mapping[record.callback_id.index()];
+        let index = self.mapping[record.callback_id.index()].ok_or_else(|| {
+            ExactReplayStepError::Setup(format!(
+                "replay attempted to execute skipped callback '{name}'"
+            ))
+        })?;
         let skipped = || ReplayStep {
             callback: name.clone(),
             time: record.execution_time,

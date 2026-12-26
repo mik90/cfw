@@ -1,6 +1,10 @@
 use exact_replay_executor::ExactReplayConfig;
-use fizz_buzz_application::{replay_denylist, with_exact_replay_log, with_replay_graph};
+use fizz_buzz_application::{
+    record_simulation, replay_denylist, with_exact_replay, with_exact_replay_log, with_replay_graph,
+};
+use logging::LogFileFormat;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 fn fixture(unlogged: bool) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -89,5 +93,66 @@ fn live_replay_drains_both_fixtures() {
             Ok(())
         })
         .unwrap();
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "uses temporary files")]
+fn recorded_simulation_with_logger_callback_exact_replays_in_both_formats() {
+    for (format, extension) in [
+        (LogFileFormat::Ndjson, "ndjson"),
+        (LogFileFormat::Postcard, "postcard"),
+    ] {
+        let path = std::env::temp_dir().join(format!(
+            "cfw_fizz_buzz_logger_{}_{}.{extension}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_file(&path);
+        let expected: Vec<String> = (0..8).map(test_callbacks::fizz_buzz).collect();
+        let values =
+            record_simulation(&path, format, true, Duration::from_millis(100), 8, |_| {}).unwrap();
+        assert_eq!(values, expected);
+
+        let reader = logging::create_log_reader(&path).unwrap();
+        let descriptor: callback::execution_log_schema::ExecutionDescriptor = reader
+            .serializer()
+            .deserialize(
+                reader
+                    .artifact(callback::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT)
+                    .unwrap(),
+            )
+            .unwrap();
+        assert!(
+            descriptor
+                .callbacks
+                .iter()
+                .any(|callback| callback.skip_replay)
+        );
+        assert!(
+            descriptor
+                .callbacks
+                .iter()
+                .any(|callback| !callback.skip_replay)
+        );
+        drop(reader);
+
+        with_exact_replay(
+            &path,
+            format,
+            ExactReplayConfig::default(),
+            |mut replay, collected| {
+                let report = replay.run()?;
+                assert!(report.is_exact(), "{report:?}");
+                assert_eq!(collected.stored_strings(), expected);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(values, expected);
+        let _ = std::fs::remove_file(&path);
     }
 }

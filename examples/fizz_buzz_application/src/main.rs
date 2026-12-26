@@ -1,11 +1,11 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use exact_replay_executor::{DivergencePolicy, ExactReplayConfig};
 use fizz_buzz_application::{BuildError, with_exact_replay, with_recording, with_replay_graph};
 use live_replay_executor::{LiveReplayConfig, LiveReplayExecutor};
 use std::{
     io::IsTerminal,
     num::{NonZeroU64, NonZeroUsize},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -21,8 +21,34 @@ struct Cli {
     /// Disable ANSI colors in snapshot output
     #[arg(long, global = true)]
     no_color: bool,
+    /// Log container format; defaults to the --log-path extension
+    #[arg(long, global = true, value_enum)]
+    log_format: Option<LogFormatArg>,
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+enum LogFormatArg {
+    Ndjson,
+    Postcard,
+}
+impl From<LogFormatArg> for logging::LogFileFormat {
+    fn from(format: LogFormatArg) -> Self {
+        match format {
+            LogFormatArg::Ndjson => Self::Ndjson,
+            LogFormatArg::Postcard => Self::Postcard,
+        }
+    }
+}
+fn resolve_log_format(
+    path: &Path,
+    format: Option<LogFormatArg>,
+) -> Result<logging::LogFileFormat, BuildError> {
+    match format {
+        Some(format) => Ok(format.into()),
+        None => Ok(logging::LogFileFormat::from_path(path)?),
+    }
 }
 
 #[derive(Subcommand, Debug)]
@@ -138,10 +164,10 @@ fn main() -> Result<(), BuildError> {
         std::env::var_os("NO_COLOR").is_some(),
     );
     match cli.command {
-        Command::Live(args) => run_live(args, &term, color),
-        Command::LiveReplay(args) => run_live_replay(args, &term, color),
-        Command::ExactReplay(args) => run_exact_replay(args, &term),
-        Command::RecordSimulation(args) => run_record_simulation(args, color),
+        Command::Live(args) => run_live(args, cli.log_format, &term, color),
+        Command::LiveReplay(args) => run_live_replay(args, cli.log_format, &term, color),
+        Command::ExactReplay(args) => run_exact_replay(args, cli.log_format, &term),
+        Command::RecordSimulation(args) => run_record_simulation(args, cli.log_format, color),
     }
 }
 
@@ -162,11 +188,19 @@ fn live_snapshot_config(
     })
 }
 
-fn run_live(args: LiveArgs, term: &AtomicBool, color: bool) -> Result<(), BuildError> {
-    with_recording(
+fn run_live(
+    args: LiveArgs,
+    format: Option<LogFormatArg>,
+    term: &AtomicBool,
+    color: bool,
+) -> Result<(), BuildError> {
+    let format = resolve_log_format(&args.log_path, format)?;
+    let values = with_recording(
         &args.log_path,
+        format,
         !args.no_log_integer,
-        |graph, mut session, collected| {
+        fizz_buzz_application::LOG_PERIOD,
+        |graph, collected| {
             let executor = live_executor::LiveExecutor::new(
                 callback_graph::ThreadPoolConfig::try_from(2).unwrap(),
                 graph,
@@ -181,23 +215,29 @@ fn run_live(args: LiveArgs, term: &AtomicBool, color: bool) -> Result<(), BuildE
                     && !stop.is_stopped()
                     && !args.count.is_some_and(|count| collected.len() >= count)
                 {
-                    session.flush()?;
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 Ok(())
             })??;
-            session.finish()?;
-            for value in collected.stored_strings() {
-                println!("{value}");
-            }
-            Ok(())
+            Ok(collected.stored_strings())
         },
-    )
+    )?;
+    for value in values {
+        println!("{value}");
+    }
+    Ok(())
 }
 
-fn run_live_replay(args: LiveReplayArgs, term: &AtomicBool, color: bool) -> Result<(), BuildError> {
+fn run_live_replay(
+    args: LiveReplayArgs,
+    format: Option<LogFormatArg>,
+    term: &AtomicBool,
+    color: bool,
+) -> Result<(), BuildError> {
+    let format = resolve_log_format(&args.log_path, format)?;
     with_replay_graph(args.strings_only, |graph, sources, collected| {
-        let reader = logging::SortedLogStreamReader::from_path(&args.log_path, 1024)?;
+        let reader =
+            logging::SortedLogStreamReader::from_path_with_format(&args.log_path, format, 1024)?;
         let selected = if args.strings_only {
             test_callbacks::FIZZ_BUZZ_STRING_CHANNEL
         } else {
@@ -237,9 +277,15 @@ fn run_live_replay(args: LiveReplayArgs, term: &AtomicBool, color: bool) -> Resu
     })
 }
 
-fn run_exact_replay(args: ExactReplayArgs, term: &AtomicBool) -> Result<(), BuildError> {
+fn run_exact_replay(
+    args: ExactReplayArgs,
+    format: Option<LogFormatArg>,
+    term: &AtomicBool,
+) -> Result<(), BuildError> {
+    let format = resolve_log_format(&args.log_path, format)?;
     with_exact_replay(
         &args.log_path,
+        format,
         ExactReplayConfig {
             divergence_policy: if args.best_effort {
                 DivergencePolicy::BestEffort
@@ -257,14 +303,21 @@ fn run_exact_replay(args: ExactReplayArgs, term: &AtomicBool) -> Result<(), Buil
     )
 }
 
-fn run_record_simulation(args: RecordSimulationArgs, color: bool) -> Result<(), BuildError> {
+fn run_record_simulation(
+    args: RecordSimulationArgs,
+    format: Option<LogFormatArg>,
+    color: bool,
+) -> Result<(), BuildError> {
+    let format = resolve_log_format(&args.log_path, format)?;
     let snapshot_every = args.snapshot_every_steps.map(NonZeroUsize::get);
     let include_optional_inputs = !args.snapshot.no_snapshot_optional_inputs;
     let include_queue_usage = !args.snapshot.no_snapshot_queue_usage;
     let mut step = 0;
     let values = fizz_buzz_application::record_simulation(
         &args.log_path,
+        format,
         !args.no_log_integer,
+        fizz_buzz_application::LOG_PERIOD,
         args.count,
         |simulation| {
             step += 1;
@@ -317,6 +370,23 @@ mod tests {
         assert!(args.snapshot.no_snapshot_optional_inputs);
         assert!(args.snapshot.no_snapshot_queue_usage);
         assert!(cli.no_color);
+    }
+
+    #[test]
+    fn parses_log_format_override_with_extension_default() {
+        let cli = Cli::try_parse_from([
+            "fizz-buzz",
+            "--log-format",
+            "postcard",
+            "live",
+            "--log-path",
+            "fizz.ndjson",
+        ])
+        .unwrap();
+        assert_eq!(cli.log_format, Some(LogFormatArg::Postcard));
+
+        let cli = Cli::try_parse_from(["fizz-buzz", "live", "--log-path", "fizz.ndjson"]).unwrap();
+        assert_eq!(cli.log_format, None);
     }
 
     #[test]

@@ -12,7 +12,7 @@
 //! let storage = plan.allocate()?;
 //! let bindings = storage.bind()?;
 //! let captures = captures.bind(&bindings)?;
-//! // Pass captures to LogSession; retain storage until execution and logging end.
+//! // Pass captures to LoggingScope; retain storage until execution and logging end.
 //! # Ok::<(), callback_graph::BuildError>(())
 //! ```
 use crate::Capture;

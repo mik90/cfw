@@ -1,6 +1,6 @@
 //! Live execution logging through the graph's pub/sub channels.
 //!
-//! Each recorded callback owns a publisher. `LogSession` consumes the matching
+//! Each recorded callback owns a publisher. A logging scope consumes the matching
 //! captures; there is no shared recorder queue or cross-thread drain.
 use crate::BuiltGraph;
 use callback::{
@@ -46,11 +46,14 @@ impl ExecutionLogMetadata {
 impl<'graph_storage> BuiltGraph<'graph_storage> {
     /// Wrap callbacks so their execution records are published instead of
     /// collected in a shared queue.
-    pub fn with_execution_log(
+    pub fn with_execution_log<'publishers>(
         self,
         modes: ExecutionLogModes,
-        mut publishers: ExecutionLogPublishers<'graph_storage>,
-    ) -> Result<(Self, ExecutionLogMetadata), String> {
+        mut publishers: ExecutionLogPublishers<'publishers>,
+    ) -> Result<(Self, ExecutionLogMetadata), String>
+    where
+        'publishers: 'graph_storage,
+    {
         for name in modes.callbacks.keys() {
             if self
                 .metadata()
@@ -81,6 +84,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
                 name: name.clone(),
                 mode,
                 endpoints: endpoints.clone(),
+                skip_replay: callback.skip_replay(),
             });
             if mode == ExecutionLogMode::Off {
                 return Ok(callback);
@@ -141,9 +145,9 @@ fn validate_record_capacity(name: &str, endpoints: &[EndpointDescriptor]) -> Res
     Ok(())
 }
 
-struct ExecutionLogRecorded<'graph_storage> {
+struct ExecutionLogRecorded<'graph_storage, 'publishers> {
     callback: Box<dyn Callback + 'graph_storage>,
-    record_publisher: Publisher<'graph_storage, ExecutionRecord>,
+    record_publisher: Publisher<'publishers, ExecutionRecord>,
     dropped_records: Arc<AtomicUsize>,
     callback_id: callback::string_interner::CallbackId,
     mode: ExecutionLogMode,
@@ -156,7 +160,7 @@ struct ActiveExecution {
     body_started: Option<Instant>,
 }
 
-impl ExecutionLogRecorded<'_> {
+impl ExecutionLogRecorded<'_, '_> {
     fn publish_record(&mut self, record: ExecutionRecord) {
         let mut header = MessageHeader::new(record.execution_time);
         header.publisher_index = self.record_publisher.publisher_index();
@@ -170,7 +174,7 @@ impl ExecutionLogRecorded<'_> {
     }
 }
 
-impl Callback for ExecutionLogRecorded<'_> {
+impl Callback for ExecutionLogRecorded<'_, '_> {
     fn outputs_are_local(&self) -> bool {
         self.callback.outputs_are_local()
     }
@@ -183,6 +187,10 @@ impl Callback for ExecutionLogRecorded<'_> {
         &self,
     ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
         self.callback.recording_endpoints()
+    }
+
+    fn skip_replay(&self) -> bool {
+        self.callback.skip_replay()
     }
 
     fn has_triggering_inputs(&self) -> bool {

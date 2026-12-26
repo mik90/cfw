@@ -35,6 +35,7 @@ fn event_reader(channel: &str, ordinal: usize) -> SortedLogStreamReader {
                 payload_type: std::any::type_name::<callback_iox2::EventRecord>().into(),
                 publisher_index: None,
             }],
+            skip_replay: false,
         }],
         logged_channels: vec![mirror.clone()],
     };
@@ -208,6 +209,7 @@ mod ipc {
                             publisher_index: None,
                         },
                     ],
+                    skip_replay: false,
                 })
                 .collect(),
             logged_channels: vec!["gate".into(), name.clone().into(), mirror.clone()],

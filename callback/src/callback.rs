@@ -37,6 +37,11 @@ pub trait Callback: Send {
     /// Number of native required inputs that gate scheduling.
     fn required_input_slots(&self) -> usize;
     fn recording_endpoints(&self) -> Option<Vec<crate::execution_log_schema::EndpointDescriptor>>;
+    /// Infrastructure callbacks (such as the log flusher itself) are present in
+    /// the execution log for timing, but exact replay skips their records.
+    fn skip_replay(&self) -> bool {
+        false
+    }
     fn visit_prepared_messages(
         &self,
         visit: &mut dyn FnMut(crate::execution_log_schema::LoggedMessage),

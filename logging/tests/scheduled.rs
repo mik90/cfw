@@ -285,6 +285,22 @@ fn invalid_schedule_trigger_count_and_duplicate_attachment_are_rejected() {
             .attach_periodic(GraphBuilder::new().build().unwrap(), Duration::ZERO)
             .is_err()
     );
+    #[cfg(feature = "serde")]
+    {
+        let graph = GraphBuilder::new().build().unwrap();
+        let plan =
+            logging::ExecutionLogPlan::for_graph(&graph, logging::ExecutionLogOptions::new(8))
+                .unwrap();
+        let storage = plan.allocate().unwrap();
+        let (graph, metadata, captures) = storage.attach(graph).unwrap();
+        let ordered = LoggingScope::new(Writer::default(), captures, 1);
+        ordered.attach_execution_log(metadata, vec![]).unwrap();
+        assert!(
+            ordered
+                .attach_periodic(graph, Duration::from_nanos(1))
+                .is_err()
+        );
+    }
     assert!(
         logger
             .attach_event(GraphBuilder::new().build().unwrap(), vec![])
@@ -349,7 +365,7 @@ fn logging_scope_uses_configured_serializer_for_serde_payloads() {
 
 #[cfg(feature = "serde")]
 #[test]
-fn shards_share_a_writer_and_record_only_workload_callbacks_once() {
+fn shards_share_a_writer_and_execution_log_records_logger_callbacks() {
     use callback::execution_log_schema::{
         EXECUTION_LOG_CHANNEL, EXECUTION_LOG_DESCRIPTOR_ARTIFACT, ExecutionDescriptor,
     };
@@ -367,21 +383,20 @@ fn shards_share_a_writer_and_record_only_workload_callbacks_once() {
     builder.add_scheduled_callback("a", schedule.clone(), || Ok(Source.bind(a_source, &a)?));
     builder.add_scheduled_callback("b", schedule, || Ok(Source.bind(b_source, &b)?));
     let graph = builder.build().unwrap();
+    let writer = Writer::default();
+    let captures = vec![a_log.bind(&a).unwrap(), b_log.bind(&b).unwrap()];
+    let log_storage;
+    let logger = LoggingScope::new(writer.clone(), captures, 2);
+    let graph = logger
+        .attach_periodic(graph, Duration::from_nanos(10))
+        .unwrap();
     let log_plan =
         logging::ExecutionLogPlan::for_graph(&graph, logging::ExecutionLogOptions::new(8)).unwrap();
-    let log_storage = log_plan.allocate().unwrap();
+    log_storage = log_plan.allocate().unwrap();
     let (graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
-    let writer = Writer::default();
-    let mut captures = vec![a_log.bind(&a).unwrap(), b_log.bind(&b).unwrap()];
-    captures.extend(log_captures);
-    let logger = LoggingScope::new(writer.clone(), captures, 2)
-        .with_execution_log(metadata)
-        .unwrap();
+    logger.attach_execution_log(metadata, log_captures).unwrap();
     let status = logger.status();
     {
-        let graph = logger
-            .attach_periodic(graph, Duration::from_nanos(10))
-            .unwrap();
         let mut sim = simulation_executor::SimulationState::with_config(
             graph,
             simulation_executor::SimulationConfig {
@@ -398,14 +413,12 @@ fn shards_share_a_writer_and_record_only_workload_callbacks_once() {
     logger.finish().unwrap();
     assert!(status.errors().is_empty());
     let state = writer.0.lock().unwrap();
-    assert_eq!(
-        state
-            .messages
-            .iter()
-            .filter(|(channel, _, _)| channel == EXECUTION_LOG_CHANNEL)
-            .count(),
-        2
-    );
+    let execution_records: Vec<_> = state
+        .messages
+        .iter()
+        .filter(|(channel, _, _)| channel == EXECUTION_LOG_CHANNEL)
+        .collect();
+    assert_eq!(execution_records.len(), 6);
     let descriptors: Vec<_> = state
         .artifacts
         .iter()
@@ -418,9 +431,14 @@ fn shards_share_a_writer_and_record_only_workload_callbacks_once() {
         descriptor
             .callbacks
             .iter()
-            .map(|callback| callback.name.as_str())
+            .map(|callback| (callback.name.as_str(), callback.skip_replay))
             .collect::<Vec<_>>(),
-        ["a", "b"]
+        [
+            ("a", false),
+            ("b", false),
+            ("LogCallback[0]", true),
+            ("LogCallback[1]", true),
+        ]
     );
 }
 

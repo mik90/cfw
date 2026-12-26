@@ -1,6 +1,6 @@
 #![cfg(feature = "serde")]
 use callback::{ChannelPlan, loggable::LogSerializer, message::MessageHeader, time::FrameworkTime};
-use logging::{CapturePlan, LogFileWriter, LogSession};
+use logging::{CapturePlan, LogFileWriter, LoggingScope};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -40,10 +40,9 @@ fn session_open_writes_and_replays_postcard_file_by_extension() {
         let bindings = storage.bind();
         let mut publisher = bindings.take_publisher(&publisher).unwrap();
         let capture = capture_plan.bind(&bindings).unwrap();
-        let mut session = LogSession::open(&path, vec![capture]).unwrap();
+        let session = LoggingScope::open(&path, vec![capture], 1).unwrap();
         publisher.publish(payload.clone()).unwrap();
         publisher.flush(FrameworkTime::from_nanos(7));
-        session.flush().unwrap();
         session.finish().unwrap();
     }
     let bytes = std::fs::read(&path).unwrap();
@@ -112,16 +111,14 @@ fn session_postcard_capture_uses_configured_serializer() {
     let mut publisher = bindings.take_publisher(&publisher).unwrap();
     let capture = capture_plan.bind(&bindings).unwrap();
     let writer = Writer::default();
-    let logging =
-        LogSession::new(writer.clone(), vec![capture]).with_serializer(LogSerializer::Postcard);
+    let logging = LoggingScope::new(writer.clone(), vec![capture], 1)
+        .with_serializer(LogSerializer::Postcard);
     let payload = Payload {
         number: 9,
         raw: vec![0, b'\n', 255],
     };
     publisher.publish(payload.clone()).unwrap();
     publisher.flush(FrameworkTime::from_nanos(1));
-    let mut logging = logging;
-    logging.flush().unwrap();
     logging.finish().unwrap();
     let messages = writer.0.lock().unwrap();
     assert_eq!(messages.len(), 1);

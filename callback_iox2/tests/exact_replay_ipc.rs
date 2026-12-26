@@ -9,7 +9,7 @@ use callback_iox2::{
 use exact_replay_executor::{ExactReplayExecutor, OutputCapture, ReplayBindings, ReplayLog};
 use iceoryx2::prelude::ZeroCopySend;
 use logging::{
-    Capture, CapturePlan, ExecutionLogOptions, ExecutionLogPlan, LogSession, ReplaySource,
+    Capture, CapturePlan, ExecutionLogOptions, ExecutionLogPlan, LoggingScope, ReplaySource,
 };
 use std::{
     io::Write,
@@ -197,9 +197,10 @@ fn ipc_inputs_are_endpoint_local_events_are_restored_once_and_outputs_stay_local
                 .unwrap(),
         ];
         captures.extend(log_captures);
-        let log = LogSession::new(
+        let log = LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();

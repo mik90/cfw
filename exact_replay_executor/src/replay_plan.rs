@@ -88,7 +88,12 @@ impl ExactReplayPlan {
         endpoints: &std::collections::BTreeSet<ExplicitReplayEndpoint>,
     ) -> Result<Self, ExactReplayStepError> {
         let descriptor = log.descriptor_ref();
-        if plan.callback_names().count() != descriptor.callbacks.len() {
+        let replayed = descriptor
+            .callbacks
+            .iter()
+            .filter(|callback| !callback.skip_replay)
+            .count();
+        if plan.callback_names().count() != replayed {
             return Err(ExactReplayStepError::Setup(
                 "replay callback count differs from descriptor".into(),
             ));
@@ -102,6 +107,9 @@ impl ExactReplayPlan {
                 return Err(ExactReplayStepError::Setup(
                     "duplicate recorded callback name".into(),
                 ));
+            }
+            if callback.skip_replay {
+                continue;
             }
             let actual = plan
                 .callback_endpoints(&callback.name)

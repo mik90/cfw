@@ -79,7 +79,7 @@ impl ReplayLog {
         let mut names = HashSet::new();
         let mut publishers = HashSet::new();
         for callback in &descriptor.callbacks {
-            if callback.mode != ExecutionLogMode::Full {
+            if callback.mode != ExecutionLogMode::Full && !callback.skip_replay {
                 return Err(ExactReplayStepError::InvalidLog(format!(
                     "callback '{}' was not fully recorded",
                     callback.name
@@ -148,6 +148,16 @@ impl ReplayLog {
                     return Err(ExactReplayStepError::InvalidLog(
                         "execution timestamp differs from header".into(),
                     ));
+                }
+                let callback = self
+                    .descriptor
+                    .callbacks
+                    .get(record.callback_id.index())
+                    .ok_or_else(|| {
+                        ExactReplayStepError::InvalidLog("unknown callback index".into())
+                    })?;
+                if callback.skip_replay {
+                    return Ok(());
                 }
                 self.executions.push(record);
             }
@@ -291,6 +301,7 @@ mod execution_log_mode_tests {
                     name: "work".into(),
                     mode,
                     endpoints: vec![],
+                    skip_replay: false,
                 }],
                 logged_channels: vec![],
             };

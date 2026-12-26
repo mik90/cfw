@@ -115,10 +115,17 @@ pub struct ExecutionLogStorage {
 }
 
 impl ExecutionLogStorage {
-    pub fn attach<'a>(
-        &'a self,
-        graph: BuiltGraph<'a>,
-    ) -> Result<(BuiltGraph<'a>, ExecutionLogMetadata, Vec<Capture<'a>>), BuildError> {
+    pub fn attach<'graph, 'storage: 'graph>(
+        &'storage self,
+        graph: BuiltGraph<'graph>,
+    ) -> Result<
+        (
+            BuiltGraph<'graph>,
+            ExecutionLogMetadata,
+            Vec<Capture<'storage>>,
+        ),
+        BuildError,
+    > {
         let records = self.records.bind();
         let mut record_publishers = BTreeMap::new();
         for (name, key) in &self.record_publishers {

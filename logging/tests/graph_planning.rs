@@ -433,7 +433,7 @@ fn serde_payloads_are_discovered_without_explicit_codec_registration() {
 #[cfg(feature = "serde")]
 #[test]
 fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
-    use logging::{ExecutionLogOptions, ExecutionLogPlan, LogFileWriter, LogSession};
+    use logging::{ExecutionLogOptions, ExecutionLogPlan, LogFileWriter, LoggingScope};
     use std::sync::{Arc, Mutex};
     type Messages = Arc<Mutex<Vec<(String, callback::message::MessageHeader, Vec<u8>)>>>;
     type Artifacts = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
@@ -488,7 +488,7 @@ fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
         let bytes = Bytes::default();
         let mut captures = captures.bind(&bindings).unwrap();
         captures.extend(log_captures);
-        let session = LogSession::new(bytes.clone(), captures)
+        let session = LoggingScope::new(bytes.clone(), captures, 1)
             .with_execution_log(metadata)
             .unwrap();
         graph.run_until_idle(8).unwrap();

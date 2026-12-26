@@ -4,7 +4,7 @@ use callback::{InputSpan, Output, OutputSpan, time::FrameworkTime};
 use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, OutputCapture, ReplayLog};
 use logging::{
-    CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LogSession,
+    CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LoggingScope,
 };
 use std::{
     io::Write,
@@ -96,9 +96,10 @@ fn recorded(logged: bool) -> ReplayLog {
         let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
         let mut captures = capture.bind(&bindings).unwrap();
         captures.extend(log_captures);
-        let session = LogSession::new(
+        let session = LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();
@@ -344,9 +345,10 @@ fn heterogeneous_bundles_replay_logged_and_reproduced_sources() {
             let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
             let mut captures = capture.bind(&bindings).unwrap();
             captures.extend(log_captures);
-            let session = LogSession::new(
+            let session = LoggingScope::new(
                 logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
                 captures,
+                1,
             )
             .with_execution_log(metadata)
             .unwrap();
@@ -524,9 +526,10 @@ fn borrowed_forwarding_replays_logged_and_reproduced_source_caches() {
             let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
             let mut captures = capture.bind(&bindings).unwrap();
             captures.extend(log_captures);
-            let log = LogSession::new(
+            let log = LoggingScope::new(
                 logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
                 captures,
+                1,
             )
             .with_execution_log(metadata)
             .unwrap();
@@ -646,9 +649,10 @@ fn contextual_output_capture_does_not_require_a_context_free_decoder() {
         let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
         let mut captures = capture.bind(&bindings).unwrap();
         captures.extend(log_captures);
-        let session = LogSession::new(
+        let session = LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();

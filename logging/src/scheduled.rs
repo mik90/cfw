@@ -1,14 +1,17 @@
 //! Scoped periodic and explicitly event-triggered logging, independent of callback macros.
 //!
 //! Declare captures and flush-event subscribers before allocating storage. Build
-//! the workload graph, attach execution-log publishers if needed, then create a
-//! LoggingScope and append periodic or event logger callbacks. Release the graph
-//! or executor before calling LoggingScope::finish. Keeping a LoggingStatus clone
-//! also makes final best-effort cleanup errors observable after scope destruction.
+//! the workload graph, create a LoggingScope, and append periodic or event logger
+//! callbacks before planning execution logging so the logger callbacks themselves
+//! are recorded and marked to be skipped by replay. Release the graph or executor
+//! before calling LoggingScope::finish. Keeping a LoggingStatus clone also makes
+//! final best-effort cleanup errors observable after scope destruction.
 //!
 //! Logger callbacks run in an ordinary pool with zero simulated occupancy.
 //! Periodic mode keeps a timer active until execution stops; it does not imply EOF.
-use crate::{BoxedLogError, Capture, LogFileWriter, LogSession, LogStatus, SharedLogFileWriter};
+use crate::diagnostics::LogStatus;
+use crate::session::LogSession;
+use crate::{BoxedLogError, Capture, LogFileWriter, SharedLogFileWriter};
 use callback::{
     Callback, ChannelBindings, ChannelPlan, Context, LoanError, Subscriber, SubscriberKey,
     SubscriberPolicy,
@@ -172,6 +175,7 @@ pub struct LoggingScope<'graph_storage> {
     channels: Vec<callback::ChannelName>,
     pool: PoolIndex,
     attached: AtomicBool,
+    execution_log_attached: AtomicBool,
 }
 impl<'graph_storage> LoggingScope<'graph_storage> {
     /// Compute before allocation when reserving FlushEventPlan subscribers.
@@ -213,6 +217,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
             channels,
             pool: PoolIndex::new(0),
             attached: AtomicBool::new(false),
+            execution_log_attached: AtomicBool::new(false),
         }
     }
     #[cfg(feature = "serde")]
@@ -262,18 +267,35 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
     /// Attach execution-log metadata to the first session. Other shards share
     /// the same registry and write through the same capture.
     #[cfg(feature = "serde")]
-    pub fn with_execution_log(
-        mut self,
-        metadata: ExecutionLogMetadata,
-    ) -> Result<Self, BoxedLogError> {
-        let mut slot = self.sessions[0].lock().unwrap_or_else(|p| p.into_inner());
-        let mut session = slot.take().expect("logging session must be present");
-        session.attach_execution_log_for(metadata, self.channels.clone())?;
-        self.status.shards[0] = session.status();
-        *slot = Some(session);
-        drop(slot);
+    pub fn with_execution_log(self, metadata: ExecutionLogMetadata) -> Result<Self, BoxedLogError> {
+        self.attach_execution_log(metadata, Vec::new())?;
         Ok(self)
     }
+    /// Attach execution-log metadata after logger callbacks are already in the graph.
+    /// Execution captures may be supplied separately when they were planned after
+    /// this scope was created. Logger callbacks are recorded like workload callbacks
+    /// and marked `skip_replay`.
+    #[cfg(feature = "serde")]
+    pub fn attach_execution_log(
+        &self,
+        metadata: ExecutionLogMetadata,
+        captures: Vec<Capture<'graph_storage>>,
+    ) -> Result<(), BoxedLogError> {
+        if self.execution_log_attached.load(Ordering::Acquire) {
+            return Err("execution log metadata is already attached".into());
+        }
+        let mut slot = self.sessions[0].lock().unwrap_or_else(|p| p.into_inner());
+        let mut session = slot.take().expect("logging session must be present");
+        session.add_captures(captures);
+        let result = session.attach_execution_log_for(metadata, self.channels.clone());
+        *slot = Some(session);
+        if result.is_ok() {
+            self.execution_log_attached.store(true, Ordering::Release);
+        }
+        result
+    }
+    /// Attach periodic logger callbacks before execution-log planning so the
+    /// logger callbacks themselves are recorded and marked to be skipped by replay.
     pub fn attach_periodic<'scope>(
         &'scope self,
         graph: BuiltGraph<'scope>,
@@ -325,6 +347,10 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         if self.attached.swap(true, Ordering::AcqRel) {
             return Err("logging scope is already attached".into());
         }
+        if self.execution_log_attached.load(Ordering::Acquire) {
+            self.attached.store(false, Ordering::Release);
+            return Err("attach logger callbacks before execution log metadata".into());
+        }
         let callbacks =
             self.sessions
                 .iter()
@@ -343,12 +369,6 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
             .map_err(|error| -> BoxedLogError { format!("logging attachment: {error:?}").into() })
             .and_then(|graph| {
                 self.registry.configure(graph.metadata().intern_tables())?;
-                self.sessions[0]
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .as_mut()
-                    .unwrap()
-                    .start()?;
                 Ok(graph)
             });
         if result.is_err() {
@@ -391,7 +411,10 @@ impl Callback for LogCallback<'_, '_> {
     fn recording_endpoints(
         &self,
     ) -> Option<Vec<callback::execution_log_schema::EndpointDescriptor>> {
-        None
+        Some(Vec::new())
+    }
+    fn skip_replay(&self) -> bool {
+        true
     }
     fn visit_prepared_messages(
         &self,

@@ -329,6 +329,13 @@ impl SortedLogStreamReader {
     pub fn from_path(path: &Path, sort_batch_size: usize) -> Result<Self, LogReadError> {
         let format = crate::log_file::LogFileFormat::from_path(path)
             .map_err(|error| LogReadError::Invalid(error.to_string()))?;
+        Self::from_path_with_format(path, format, sort_batch_size)
+    }
+    pub fn from_path_with_format(
+        path: &Path,
+        format: crate::log_file::LogFileFormat,
+        sort_batch_size: usize,
+    ) -> Result<Self, LogReadError> {
         Self::from_reader_with_serializer(
             BufReader::new(File::open(path)?),
             sort_batch_size,

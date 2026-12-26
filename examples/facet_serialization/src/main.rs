@@ -37,8 +37,9 @@ use callback_graph::{ApplicationBuilder, CallbackSchedule};
 use clap::{Parser, Subcommand};
 use facet::Facet;
 use live_executor::LiveExecutor;
-use logging::ExecutionLogOptions;
-use logging::{CaptureOptions, ExecutionLogPlan, GraphCapturePlan, LogSession};
+use logging::{
+    CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LoggingScope,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -177,24 +178,26 @@ fn run_live(
     let captures = GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(32))?;
     let storage = plan.allocate()?;
     let (graph, bindings) = storage.bind_and_build()?;
+    let captures = captures.bind(&bindings)?;
+    let log_storage;
+    let logger = LoggingScope::open(&log_path, captures, 1)?;
+    let graph = logger.attach_periodic(graph, Duration::from_millis(100))?;
     let execution_log = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(32))?;
-    let log_storage = execution_log.allocate()?;
+    log_storage = execution_log.allocate()?;
     let (graph, metadata, execution_captures) = log_storage.attach(graph)?;
-    let mut captures = captures.bind(&bindings)?;
-    captures.extend(execution_captures);
-    let mut session = LogSession::open(&log_path, captures)?.with_execution_log(metadata)?;
+    logger.attach_execution_log(metadata, execution_captures)?;
     LiveExecutor::new(
         callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
         graph,
     )?
     .run_with(|stop| -> Result<(), logging::BoxedLogError> {
         while !term.load(Ordering::Relaxed) && !stop.is_stopped() {
-            session.flush()?;
             std::thread::sleep(Duration::from_millis(100));
         }
         Ok(())
     })??;
-    session.finish()?;
+    logger.finish()?;
+    drop(log_storage);
     println!("Done");
     Ok(())
 }

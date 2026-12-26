@@ -5,7 +5,7 @@ use callback_graph::GraphBuilder;
 use exact_replay_executor::{
     ExactReplayExecutor, OutputCapture, ReplayBindings, ReplayInputPlan, ReplayLog, SourceCachePlan,
 };
-use logging::{CapturePlan, ExecutionLogOptions, ExecutionLogPlan, LogSession};
+use logging::{CapturePlan, ExecutionLogOptions, ExecutionLogPlan, LoggingScope};
 use std::{
     io::Write,
     sync::{Arc, Mutex},
@@ -178,13 +178,15 @@ fn replay_batches_with(logged_source: bool, logged_forward: bool, serializer: Lo
         }
         captures.extend(log_captures);
         let session = match serializer {
-            LogSerializer::Json => LogSession::new(
+            LogSerializer::Json => LoggingScope::new(
                 logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
                 captures,
+                1,
             ),
-            LogSerializer::Postcard => LogSession::new(
+            LogSerializer::Postcard => LoggingScope::new(
                 logging::log_file_postcard::PostcardLogFileWriter::new(bytes.clone()),
                 captures,
+                1,
             )
             .with_serializer(serializer),
         }

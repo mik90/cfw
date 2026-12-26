@@ -4,7 +4,7 @@ use callback_graph::{CallbackRegistration, CallbackSchedule, GraphPlan};
 use callback_iox2::{Iox2Event, Iox2NotifyOutput, Iox2Output, Iox2SpanInput};
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use logging::{
-    CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LogSession,
+    CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LoggingScope,
 };
 use std::{
     io::Write,
@@ -91,9 +91,10 @@ fn automatic_ipc_hydration_is_endpoint_local_and_preserves_event_ordinals() {
         let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
         let mut captures = capture.bind(&bindings).unwrap();
         captures.extend(log_captures);
-        let session = LogSession::new(
+        let session = LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();

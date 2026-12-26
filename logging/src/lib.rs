@@ -23,7 +23,7 @@ pub mod intern_tables;
 pub use intern_tables::read_intern_tables;
 pub use intern_tables::{INTERN_TABLES_ARTIFACT, InternTables};
 pub mod scheduled;
-pub mod session;
+mod session;
 pub use diagnostics::{DiagnosticKind, DiagnosticPolicy, LogDiagnostic};
 pub use scheduled::{FlushEventPlan, FlushTrigger, LoggingScope, LoggingStatus};
 #[cfg(feature = "serde")]
@@ -43,7 +43,6 @@ pub use capture::{Capture, CapturePlan};
 #[cfg(feature = "serde")]
 pub use execution_log::{ExecutionLogOptions, ExecutionLogPlan, ExecutionLogStorage};
 pub use replay_source::{ReplaySource, ReplaySourcePlan};
-pub use session::{LogSession, LogStatus};
 #[cfg(feature = "testing")]
 pub use testing::InMemoryWriter;
 

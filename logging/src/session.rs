@@ -1,4 +1,4 @@
-pub use crate::diagnostics::LogStatus;
+use crate::diagnostics::LogStatus;
 use crate::{
     BoxedLogError, Capture, DiagnosticKind, DiagnosticPolicy, LogDiagnostic, LogFileWriter,
 };
@@ -8,7 +8,7 @@ use callback_graph::execution_log::ExecutionLogMetadata;
 
 /// Storage must outlive the session. Known failures are sticky and, with serde,
 /// persisted best-effort. Final cleanup never propagates a diagnostic-policy panic.
-pub struct LogSession<'a> {
+pub(crate) struct LogSession<'a> {
     captures: Vec<Capture<'a>>,
     writer: Box<dyn LogFileWriter>,
     #[cfg(feature = "serde")]
@@ -19,7 +19,7 @@ pub struct LogSession<'a> {
     finished: bool,
 }
 impl<'a> LogSession<'a> {
-    pub fn new(writer: impl LogFileWriter + 'static, captures: Vec<Capture<'a>>) -> Self {
+    pub(crate) fn new(writer: impl LogFileWriter + 'static, captures: Vec<Capture<'a>>) -> Self {
         let registry = crate::intern_tables::Registry::new(captures.iter().map(Capture::channel));
         Self::with_registry(writer, captures, registry)
     }
@@ -40,14 +40,14 @@ impl<'a> LogSession<'a> {
         }
     }
     #[cfg(feature = "serde")]
-    pub fn open(
+    pub(crate) fn open(
         path: impl AsRef<std::path::Path>,
         captures: Vec<Capture<'a>>,
     ) -> Result<Self, BoxedLogError> {
         let (writer, serializer) = crate::create_log_writer(path.as_ref())?;
         Ok(Self::new(writer, captures).with_serializer(serializer))
     }
-    pub fn with_serializer(mut self, serializer: LogSerializer) -> Self {
+    pub(crate) fn with_serializer(mut self, serializer: LogSerializer) -> Self {
         self.set_serializer(serializer);
         self
     }
@@ -57,7 +57,7 @@ impl<'a> LogSession<'a> {
             capture.set_serializer(serializer);
         }
     }
-    pub fn with_diagnostic_policy(mut self, policy: DiagnosticPolicy) -> Self {
+    pub(crate) fn with_diagnostic_policy(mut self, policy: DiagnosticPolicy) -> Self {
         self.policy = policy;
         self
     }
@@ -100,22 +100,33 @@ impl<'a> LogSession<'a> {
     /// Attach execution-log metadata. Records arrive through captures; this only
     /// supplies the descriptor and drop counters.
     #[cfg(feature = "serde")]
-    pub fn with_execution_log(
+    pub(crate) fn with_execution_log(
         mut self,
         metadata: ExecutionLogMetadata,
     ) -> Result<Self, BoxedLogError> {
         self.attach_execution_log(metadata)?;
         Ok(self)
     }
+    /// Add captures to a session that has not started yet.
+    pub(crate) fn add_captures(&mut self, captures: impl IntoIterator<Item = Capture<'a>>) {
+        let serializer = self.serializer;
+        for mut capture in captures {
+            capture.set_serializer(serializer);
+            self.captures.push(capture);
+        }
+    }
     /// Supply graph tables before starting a standalone session.
-    pub fn with_intern_tables(self, tables: crate::InternTables) -> Result<Self, BoxedLogError> {
+    pub(crate) fn with_intern_tables(
+        self,
+        tables: crate::InternTables,
+    ) -> Result<Self, BoxedLogError> {
         self.status.registry.configure(tables)?;
         Ok(self)
     }
     /// Write intern tables first, then the execution descriptor when present.
     /// Idempotent. Capture-only sessions can call it explicitly or start on their
     /// first flush.
-    pub fn start(&mut self) -> Result<(), BoxedLogError> {
+    pub(crate) fn start(&mut self) -> Result<(), BoxedLogError> {
         if let Err(error) = self
             .status
             .registry
@@ -134,7 +145,7 @@ impl<'a> LogSession<'a> {
         }
         Ok(())
     }
-    pub fn status(&self) -> LogStatus {
+    pub(crate) fn status(&self) -> LogStatus {
         self.status.clone()
     }
     fn report(
@@ -230,10 +241,10 @@ impl<'a> LogSession<'a> {
             &self.serializer.to_vec(&snapshot)?,
         )
     }
-    pub fn flush(&mut self) -> Result<(), BoxedLogError> {
+    pub(crate) fn flush(&mut self) -> Result<(), BoxedLogError> {
         self.flush_impl(None, true)
     }
-    pub fn flush_at(&mut self, at: FrameworkTime) -> Result<(), BoxedLogError> {
+    pub(crate) fn flush_at(&mut self, at: FrameworkTime) -> Result<(), BoxedLogError> {
         self.flush_impl(Some(at), true)
     }
     fn flush_impl(
@@ -289,7 +300,7 @@ impl<'a> LogSession<'a> {
             _ => {}
         }
     }
-    pub fn finish(mut self) -> Result<(), BoxedLogError> {
+    pub(crate) fn finish(mut self) -> Result<(), BoxedLogError> {
         self.finished = true;
         self.flush()?;
         if let Some(error) = self.status.errors().first() {

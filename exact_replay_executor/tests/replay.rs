@@ -5,7 +5,7 @@ use exact_replay_executor::{
     DivergencePolicy, ExactReplayConfig, ExactReplayExecutor, ExactReplayStepError, OutputCapture,
     ReplayBindings, ReplayInputPlan, ReplayLog,
 };
-use logging::{CapturePlan, ExecutionLogOptions, ExecutionLogPlan, LogSession};
+use logging::{CapturePlan, ExecutionLogOptions, ExecutionLogPlan, LoggingScope};
 use std::{
     collections::HashMap,
     io::Write,
@@ -170,13 +170,15 @@ fn recorded_with_serializer(
         }
         captures.extend(log_captures);
         let log = match serializer {
-            LogSerializer::Json => LogSession::new(
+            LogSerializer::Json => LoggingScope::new(
                 logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
                 captures,
+                1,
             ),
-            LogSerializer::Postcard => LogSession::new(
+            LogSerializer::Postcard => LoggingScope::new(
                 logging::log_file_postcard::PostcardLogFileWriter::new(bytes.clone()),
                 captures,
+                1,
             )
             .with_serializer(serializer),
         }
@@ -713,9 +715,10 @@ fn subscribers_on_one_channel_restore_distinct_recorded_snapshots() {
         );
         let mut captures = vec![capture.bind(&shared).unwrap(), out.bind(&result).unwrap()];
         captures.extend(log_captures);
-        let log = LogSession::new(
+        let log = LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();
@@ -813,9 +816,10 @@ fn outputs_on_one_channel_are_attributed_to_the_actual_publisher() {
         let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
         let mut captures = vec![capture.bind(&bindings).unwrap()];
         captures.extend(log_captures);
-        let log = LogSession::new(
+        let log = LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();
@@ -962,9 +966,10 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
                     captures.push(capture.bind(&forward).unwrap());
                 }
                 captures.extend(log_captures);
-                let log = LogSession::new(
+                let log = LoggingScope::new(
                     logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
                     captures,
+                    1,
                 )
                 .with_execution_log(metadata)
                 .unwrap();
@@ -1187,9 +1192,10 @@ fn recorded_loopback(logged: bool) -> ReplayLog {
         if let Some(capture) = capture {
             captures.push(capture.bind(&bindings).unwrap());
         }
-        let session = LogSession::new(
+        let session = LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();

@@ -171,6 +171,7 @@ mod tests {
                 name: "other".into(),
                 mode: ExecutionLogMode::Full,
                 endpoints: vec![],
+                skip_replay: false,
             }],
             logged_channels: vec![],
         };

@@ -4,7 +4,7 @@ use callback_graph::{ApplicationBuilder, BuiltGraph};
 use exact_replay_executor::{ExactReplayConfig, ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use logging::{
     CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, GraphReplayPlan,
-    LogSession, ReplayOptions, ReplaySource,
+    LogFileFormat, LoggingScope, ReplayOptions, ReplaySource,
 };
 use test_callbacks::{
     FIZZ_BUZZ_STRING_CHANNEL, FizzBuzzCalculator, INTEGER_CHANNEL, IncrementingIntegerPublisher,
@@ -43,12 +43,16 @@ pub fn replay_denylist(strings_only: bool) -> std::collections::HashSet<callback
     .into()
 }
 
+pub const LOG_PERIOD: std::time::Duration = std::time::Duration::from_millis(100);
+
 /// Storage belongs to this application scope; callbacks and log captures borrow it.
-/// The caller flushes periodically and finishes the session after workers join.
+/// A scheduled logger callback flushes captures for the duration of the run.
 pub fn with_recording<R>(
     path: &Path,
+    format: LogFileFormat,
     log_integer: bool,
-    run: impl for<'s> FnOnce(BuiltGraph<'s>, LogSession<'s>, StringCollector) -> Result<R, BuildError>,
+    log_period: std::time::Duration,
+    run: impl for<'s> FnOnce(BuiltGraph<'s>, StringCollector) -> Result<R, BuildError>,
 ) -> Result<R, BuildError> {
     let collected = StringCollector::default();
     let mut plan = application(true, true, &collected).plan()?;
@@ -59,40 +63,48 @@ pub fn with_recording<R>(
     let captures = GraphCapturePlan::declare(&mut plan, &options)?;
     let storage = plan.allocate()?;
     let (graph, bindings) = storage.bind_and_build()?;
+    let captures = captures.bind(&bindings)?;
+    let log_storage;
+    let (writer, serializer) = format.create_writer(path)?;
+    let logger = LoggingScope::new(writer, captures, 1).with_serializer(serializer);
+    let graph = logger.attach_periodic(graph, log_period)?;
     let execution_log = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(CAPACITY))?;
-    let log_storage = execution_log.allocate()?;
+    log_storage = execution_log.allocate()?;
     let (graph, metadata, execution_captures) = log_storage.attach(graph)?;
-    let mut captures = captures.bind(&bindings)?;
-    captures.extend(execution_captures);
-    let session = LogSession::open(path, captures)?.with_execution_log(metadata)?;
-    run(graph, session, collected)
+    logger.attach_execution_log(metadata, execution_captures)?;
+    let result = run(graph, collected);
+    logger.finish()?;
+    result
 }
 
 /// Record a bounded simulation, including explicit modeled callback durations.
 pub fn record_simulation(
     path: &Path,
+    format: LogFileFormat,
     log_integer: bool,
+    log_period: std::time::Duration,
     count: usize,
     mut on_step: impl FnMut(&simulation_executor::SimulationState<'_>),
 ) -> Result<Vec<String>, BuildError> {
-    with_recording(path, log_integer, |graph, mut session, collected| {
+    with_recording(path, format, log_integer, log_period, |graph, collected| {
         let mut simulation = simulation_executor::SimulationState::new(graph)?;
         while collected.len() < count {
             simulation.step()?;
-            session.flush()?;
             on_step(&simulation);
         }
-        session.finish()?;
         Ok(collected.stored_strings())
     })
 }
 
 pub fn with_exact_replay<R>(
     path: &Path,
+    format: LogFileFormat,
     config: ExactReplayConfig,
     run: impl for<'s> FnOnce(ExactReplayExecutor<'s>, StringCollector) -> Result<R, BuildError>,
 ) -> Result<R, BuildError> {
-    let log = ReplayLog::from_sorted(logging::SortedLogStreamReader::from_path(path, 1024)?)?;
+    let log = ReplayLog::from_sorted(logging::SortedLogStreamReader::from_path_with_format(
+        path, format, 1024,
+    )?)?;
     with_exact_replay_log(log, config, run)
 }
 

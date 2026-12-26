@@ -2,7 +2,8 @@ use callback::callback;
 use callback::{ChannelPlan, OutputDefault};
 use callback_graph::{CallbackSchedule, GraphBuilder};
 use logging::{
-    CapturePlan, ExecutionLogOptions, ExecutionLogPlan, ExecutionRecord, InMemoryWriter, LogSession,
+    CapturePlan, ExecutionLogOptions, ExecutionLogPlan, ExecutionRecord, InMemoryWriter,
+    LoggingScope,
 };
 use simulation_executor::{SimulationConfig, SimulationState};
 use std::time::Duration;
@@ -45,7 +46,7 @@ fn selected_payloads_and_execution_snapshots_survive_simulation_shutdown() {
                 .into_iter()
                 .collect();
             captures.extend(log_captures);
-            let mut session = LogSession::new(writer, captures)
+            let session = LoggingScope::new(writer, captures, 1)
                 .with_execution_log(metadata)
                 .unwrap();
             let mut simulation = SimulationState::with_config(
@@ -59,7 +60,6 @@ fn selected_payloads_and_execution_snapshots_survive_simulation_shutdown() {
             let mut executions = 0;
             for _ in 0..16 {
                 executions += simulation.step().unwrap().executed.len();
-                session.flush().unwrap();
                 if executions == 4 {
                     break;
                 }

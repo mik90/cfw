@@ -12,7 +12,7 @@ use callback::{
 use callback_graph::{
     CallbackRegistration, CallbackSchedule, GraphBuilder, GraphPlan, ThreadPoolConfigList,
 };
-use logging::{ExecutionLogOptions, ExecutionLogPlan, InMemoryWriter, LogSession};
+use logging::{ExecutionLogOptions, ExecutionLogPlan, InMemoryWriter, LoggingScope};
 use simulation_executor::{SimulationConfig, SimulationState};
 use std::time::Duration;
 
@@ -53,7 +53,7 @@ fn run(plan: GraphPlan, options: ExecutionLogOptions) -> Run {
 
     let writer = InMemoryWriter::new();
     let data = writer.logged_data();
-    let session = LogSession::new(writer, captures)
+    let session = LoggingScope::new(writer, captures, 1)
         .with_execution_log(metadata.clone())
         .unwrap();
     let mut simulation = SimulationState::with_config(

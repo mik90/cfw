@@ -6,7 +6,7 @@ use callback_graph::{
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
 use live_executor::{LiveExecutor, clock::WallClock};
 use logging::{
-    CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LogSession,
+    CaptureOptions, ExecutionLogOptions, ExecutionLogPlan, GraphCapturePlan, LoggingScope,
     testing::InMemoryWriter,
 };
 use std::{
@@ -221,7 +221,7 @@ fn run_live() -> (ReplayLog, Vec<u64>) {
 
     let writer = InMemoryWriter::new();
     let logged_data = writer.logged_data();
-    let session = LogSession::new(writer, captures)
+    let session = LoggingScope::new(writer, captures, 1)
         .with_execution_log(metadata)
         .unwrap();
 

@@ -347,9 +347,10 @@ fn record_sort_and_simulate_current_format_end_to_end() {
         let (graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
         let mut captures = vec![input_capture, output_capture];
         captures.extend(log_captures);
-        let log = logging::LogSession::new(
+        let log = logging::LoggingScope::new(
             logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
             captures,
+            1,
         )
         .with_execution_log(metadata)
         .unwrap();
