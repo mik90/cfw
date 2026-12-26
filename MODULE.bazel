@@ -32,12 +32,6 @@ single_version_override(
 
 # ---------------------------------------------------------------------------
 # Rust toolchains.
-#
-# Pin the Bazel Rust toolchain to Rust 1.100.0 with edition 2024. The Bazel
-# toolchain is deliberately kept separate from Cargo (Cargo has no pinned
-# toolchain). The rules_rs toolchain extension provisions the full supported
-# matrix; unused archives are only fetched lazily. aarch64-unknown-linux-musl
-# is used for the QEMU-run arm examples and tests.
 # ---------------------------------------------------------------------------
 toolchains = use_extension("@rules_rs//rs/toolchains:module_extension.bzl", "toolchains")
 toolchains.toolchain(
@@ -48,7 +42,7 @@ toolchains.toolchain(
 # Experimental Miri toolchain, pinned to a dated nightly.
 toolchains.experimental_miri(
     exec_triples = ["x86_64-unknown-linux-gnu"],
-    version = "nightly/2026-12-14",
+    version = "nightly/2026-12-26",
 )
 use_repo(
     toolchains,
