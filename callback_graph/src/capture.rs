@@ -2,7 +2,11 @@
 pub mod output;
 
 use crate::{BuildError, GraphBindings, GraphPlan};
-use callback::{Subscriber, SubscriberPolicy, loggable::Loggable, message::MessageHeader};
+use callback::{
+    Subscriber, SubscriberPolicy,
+    loggable::{LogSerializer, Loggable},
+    message::MessageHeader,
+};
 use std::{collections::BTreeSet, marker::PhantomData};
 
 pub use output::{OutputBinding, OutputSink};
@@ -45,6 +49,7 @@ pub fn failure(
 pub trait SerializedCapture: Send {
     fn channel(&self) -> &str;
     fn drain(&mut self, visit: &mut CaptureVisitor<'_>) -> Result<(), CaptureError>;
+    fn set_serializer(&mut self, _serializer: LogSerializer) {}
     /// Cumulative writer drops, reader drops and transport receive errors.
     fn loss_counts(&self) -> (usize, usize, usize);
 }
@@ -52,18 +57,23 @@ pub trait SerializedCapture: Send {
 pub struct NativeCapture<'a, T> {
     subscriber: Subscriber<'a, T>,
     scratch: Vec<u8>,
+    serializer: LogSerializer,
 }
 impl<'a, T> NativeCapture<'a, T> {
     pub fn new(subscriber: Subscriber<'a, T>) -> Self {
         Self {
             subscriber,
             scratch: Vec::new(),
+            serializer: LogSerializer::default(),
         }
     }
 }
 impl<T: Loggable + Send + Sync> SerializedCapture for NativeCapture<'_, T> {
     fn channel(&self) -> &str {
         self.subscriber.channel_name()
+    }
+    fn set_serializer(&mut self, serializer: LogSerializer) {
+        self.serializer = serializer;
     }
     fn loss_counts(&self) -> (usize, usize, usize) {
         (
@@ -90,7 +100,7 @@ impl<T: Loggable + Send + Sync> SerializedCapture for NativeCapture<'_, T> {
             self.scratch.clear();
             message
                 .message
-                .serialize(&mut self.scratch)
+                .serialize(&self.serializer, &mut self.scratch)
                 .map_err(|e| failure(CaptureFailureKind::Serialization, Some(message.header), e))?;
             visit(message.header, &self.scratch)
                 .map_err(|e| failure(CaptureFailureKind::Write, Some(message.header), e))?;

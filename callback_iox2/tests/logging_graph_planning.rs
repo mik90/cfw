@@ -52,11 +52,19 @@ fn automatic_ipc_replay_injects_full_headers_without_notifications() {
 struct Wire(u64);
 impl Loggable for Wire {
     type Context<'a> = ();
-    fn serialize(&self, writer: &mut dyn std::io::Write) -> Result<(), SerializeError> {
+    fn serialize(
+        &self,
+        _serializer: &callback::loggable::LogSerializer,
+        writer: &mut dyn std::io::Write,
+    ) -> Result<(), SerializeError> {
         writer.write_all(&self.0.to_le_bytes())?;
         Ok(())
     }
-    fn deserialize_with_ctx<'a>(bytes: &[u8], _: ()) -> Result<Self, DeserializeError>
+    fn deserialize_with_ctx<'a>(
+        _serializer: &callback::loggable::LogSerializer,
+        bytes: &[u8],
+        _: (),
+    ) -> Result<Self, DeserializeError>
     where
         Self: 'a,
     {
@@ -116,7 +124,12 @@ fn ipc_data_is_discovered_and_captured_without_capturing_notifier_endpoints() {
     graph.run_until_idle(8).unwrap();
     let messages = captures[0].drain_to_vec().unwrap();
     assert_eq!(messages.len(), 1);
-    assert_eq!(Wire::deserialize(&messages[0].1).unwrap().0, 42);
+    assert_eq!(
+        Wire::deserialize(&callback::loggable::LogSerializer::Json, &messages[0].1)
+            .unwrap()
+            .0,
+        42
+    );
     assert_eq!(messages[0].0.published_at, FrameworkTime::from_nanos(9));
     assert_eq!(
         (messages[0].0.publisher_index, messages[0].0.batch_index),

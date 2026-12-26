@@ -1,5 +1,7 @@
 use crate::ExactReplayStepError;
-use callback::{execution_log_schema::*, message::MessageHeader, time::FrameworkTime};
+use callback::{
+    execution_log_schema::*, loggable::LogSerializer, message::MessageHeader, time::FrameworkTime,
+};
 use logging::{LogFileReader, SortedLogStreamReader};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -11,14 +13,19 @@ pub struct ReplayLog {
     pub(crate) executions: Vec<ExecutionRecord>,
     pub(crate) payloads: BTreeMap<Identity, Vec<u8>>,
     pub(crate) logged: HashSet<callback::ChannelName>,
+    serializer: LogSerializer,
 }
 impl ReplayLog {
     pub fn from_reader(reader: &dyn LogFileReader) -> Result<Self, ExactReplayStepError> {
+        let serializer = reader.serializer();
         logging::incompleteness::reject_incomplete_recording(
             reader.artifact(logging::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT),
         )
         .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
-        let mut log = Self::descriptor(reader.artifact(EXECUTION_LOG_DESCRIPTOR_ARTIFACT))?;
+        let mut log = Self::descriptor(
+            serializer,
+            reader.artifact(EXECUTION_LOG_DESCRIPTOR_ARTIFACT),
+        )?;
         let tables = logging::read_intern_tables(reader)
             .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
         logging::intern_tables::validate_descriptor_tables(&tables, &log.descriptor)
@@ -34,14 +41,20 @@ impl ReplayLog {
         Ok(log)
     }
     pub fn from_sorted(mut reader: SortedLogStreamReader) -> Result<Self, ExactReplayStepError> {
+        let serializer = reader.serializer();
         logging::incompleteness::reject_incomplete_recording(
             reader.artifact(logging::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT),
         )
         .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
-        let mut log = Self::descriptor(reader.artifact(EXECUTION_LOG_DESCRIPTOR_ARTIFACT))?;
-        let tables =
-            logging::intern_tables::decode_intern_tables(reader.artifact(INTERN_TABLES_ARTIFACT))
-                .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
+        let mut log = Self::descriptor(
+            serializer,
+            reader.artifact(EXECUTION_LOG_DESCRIPTOR_ARTIFACT),
+        )?;
+        let tables = logging::intern_tables::decode_intern_tables(
+            &serializer,
+            reader.artifact(INTERN_TABLES_ARTIFACT),
+        )
+        .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
         logging::intern_tables::validate_descriptor_tables(&tables, &log.descriptor)
             .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
         log.intern_tables = tables;
@@ -54,11 +67,15 @@ impl ReplayLog {
         log.finish()?;
         Ok(log)
     }
-    fn descriptor(bytes: Option<&[u8]>) -> Result<Self, ExactReplayStepError> {
-        let descriptor: ExecutionDescriptor = serde_json::from_slice(bytes.ok_or_else(|| {
-            ExactReplayStepError::InvalidLog("execution descriptor is required".into())
-        })?)
-        .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
+    fn descriptor(
+        serializer: LogSerializer,
+        bytes: Option<&[u8]>,
+    ) -> Result<Self, ExactReplayStepError> {
+        let descriptor: ExecutionDescriptor = serializer
+            .deserialize(bytes.ok_or_else(|| {
+                ExactReplayStepError::InvalidLog("execution descriptor is required".into())
+            })?)
+            .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
         let mut names = HashSet::new();
         let mut publishers = HashSet::new();
         for callback in &descriptor.callbacks {
@@ -106,7 +123,11 @@ impl ReplayLog {
             executions: vec![],
             payloads: BTreeMap::new(),
             logged,
+            serializer,
         })
+    }
+    pub fn serializer(&self) -> LogSerializer {
+        self.serializer
     }
     fn push(
         &mut self,
@@ -119,7 +140,9 @@ impl ReplayLog {
         }
         match channel {
             EXECUTION_LOG_CHANNEL => {
-                let record: ExecutionRecord = serde_json::from_slice(bytes)
+                let record: ExecutionRecord = self
+                    .serializer
+                    .deserialize(bytes)
                     .map_err(|e| ExactReplayStepError::InvalidLog(e.to_string()))?;
                 if record.execution_time != header.published_at {
                     return Err(ExactReplayStepError::InvalidLog(
@@ -272,7 +295,7 @@ mod execution_log_mode_tests {
                 logged_channels: vec![],
             };
             let bytes = serde_json::to_vec(&descriptor).unwrap();
-            let result = ReplayLog::descriptor(Some(&bytes));
+            let result = ReplayLog::descriptor(LogSerializer::Json, Some(&bytes));
             assert_eq!(result.is_ok(), mode == ExecutionLogMode::Full);
             if let Err(error) = result {
                 assert!(error.to_string().contains("not fully recorded"));

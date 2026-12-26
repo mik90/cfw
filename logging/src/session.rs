@@ -2,7 +2,7 @@ pub use crate::diagnostics::LogStatus;
 use crate::{
     BoxedLogError, Capture, DiagnosticKind, DiagnosticPolicy, LogDiagnostic, LogFileWriter,
 };
-use callback::time::FrameworkTime;
+use callback::{loggable::LogSerializer, time::FrameworkTime};
 #[cfg(feature = "serde")]
 use callback_graph::execution_log::ExecutionLogMetadata;
 
@@ -15,6 +15,7 @@ pub struct LogSession<'a> {
     execution_log: Option<ExecutionLogMetadata>,
     status: LogStatus,
     policy: DiagnosticPolicy,
+    serializer: LogSerializer,
     finished: bool,
 }
 impl<'a> LogSession<'a> {
@@ -34,7 +35,26 @@ impl<'a> LogSession<'a> {
             execution_log: None,
             status: LogStatus::new(registry),
             policy: DiagnosticPolicy::Silent,
+            serializer: LogSerializer::default(),
             finished: false,
+        }
+    }
+    #[cfg(feature = "serde")]
+    pub fn open(
+        path: impl AsRef<std::path::Path>,
+        captures: Vec<Capture<'a>>,
+    ) -> Result<Self, BoxedLogError> {
+        let (writer, serializer) = crate::create_log_writer(path.as_ref())?;
+        Ok(Self::new(writer, captures).with_serializer(serializer))
+    }
+    pub fn with_serializer(mut self, serializer: LogSerializer) -> Self {
+        self.set_serializer(serializer);
+        self
+    }
+    pub(crate) fn set_serializer(&mut self, serializer: LogSerializer) {
+        self.serializer = serializer;
+        for capture in &mut self.captures {
+            capture.set_serializer(serializer);
         }
     }
     pub fn with_diagnostic_policy(mut self, policy: DiagnosticPolicy) -> Self {
@@ -85,7 +105,6 @@ impl<'a> LogSession<'a> {
         metadata: ExecutionLogMetadata,
     ) -> Result<Self, BoxedLogError> {
         self.attach_execution_log(metadata)?;
-        self.start()?;
         Ok(self)
     }
     /// Supply graph tables before starting a standalone session.
@@ -97,7 +116,11 @@ impl<'a> LogSession<'a> {
     /// Idempotent. Capture-only sessions can call it explicitly or start on their
     /// first flush.
     pub fn start(&mut self) -> Result<(), BoxedLogError> {
-        if let Err(error) = self.status.registry.start(self.writer.as_mut()) {
+        if let Err(error) = self
+            .status
+            .registry
+            .start(self.writer.as_mut(), &self.serializer)
+        {
             let start = self.status.diagnostics().len();
             self.report(
                 DiagnosticKind::Artifact,
@@ -132,7 +155,7 @@ impl<'a> LogSession<'a> {
     fn flush_inner(&mut self, at: Option<FrameworkTime>) -> Result<(), BoxedLogError> {
         self.status
             .registry
-            .start(self.writer.as_mut())
+            .start(self.writer.as_mut(), &self.serializer)
             .inspect_err(|error| self.report(DiagnosticKind::Artifact, at, None, error))?;
         let mut first = None;
         for capture in &mut self.captures {
@@ -190,7 +213,9 @@ impl<'a> LogSession<'a> {
         if errors.is_empty() {
             return Ok(());
         }
-        self.status.registry.start(self.writer.as_mut())?;
+        self.status
+            .registry
+            .start(self.writer.as_mut(), &self.serializer)?;
         let snapshot = crate::incompleteness::RecordingIncompleteness {
             captures: self.captures.iter().map(Capture::loss).collect(),
             execution_log_entries_dropped: self
@@ -202,7 +227,7 @@ impl<'a> LogSession<'a> {
         };
         self.writer.write_artifact(
             crate::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT,
-            &serde_json::to_vec(&snapshot)?,
+            &self.serializer.to_vec(&snapshot)?,
         )
     }
     pub fn flush(&mut self) -> Result<(), BoxedLogError> {

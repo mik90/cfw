@@ -35,26 +35,28 @@ impl callback::loggable::Loggable for Vec3 {
 
     fn serialize(
         &self,
+        serializer: &callback::loggable::LogSerializer,
         writer: &mut dyn std::io::Write,
     ) -> Result<(), callback::loggable::SerializeError> {
-        serde_json::to_writer(writer, &(self.x, self.y, self.z)).map_err(Into::into)
+        serializer.serialize(&(self.x, self.y, self.z), writer)
     }
 
     fn deserialize_with_ctx<'a>(
+        serializer: &callback::loggable::LogSerializer,
         bytes: &[u8],
         _: (),
     ) -> Result<Self, callback::loggable::DeserializeError>
     where
         Self: 'a,
     {
-        let (x, y, z): (f64, f64, f64) = serde_json::from_slice(bytes)?;
+        let (x, y, z): (f64, f64, f64) = serializer.deserialize(bytes)?;
         Ok(Self { x, y, z })
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use callback::loggable::Loggable;
+    use callback::loggable::{LogSerializer, Loggable};
 
     use super::Vec3;
 
@@ -66,8 +68,10 @@ mod tests {
             z: 0.25,
         };
         let mut bytes = Vec::new();
-        value.serialize(&mut bytes).unwrap();
-        let decoded = Vec3::deserialize(&bytes).unwrap();
+        value
+            .serialize(&LogSerializer::Json, &mut bytes)
+            .unwrap();
+        let decoded = Vec3::deserialize(&LogSerializer::Json, &bytes).unwrap();
         assert_eq!(decoded, value);
     }
 }

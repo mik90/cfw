@@ -39,20 +39,25 @@ impl Write for Bytes {
 struct Value(u64);
 impl callback::loggable::Loggable for Value {
     type Context<'a> = ();
-    fn serialize(&self, writer: &mut dyn Write) -> Result<(), callback::loggable::SerializeError> {
+    fn serialize(
+        &self,
+        serializer: &callback::loggable::LogSerializer,
+        writer: &mut dyn Write,
+    ) -> Result<(), callback::loggable::SerializeError> {
         if self.0 == u64::MAX {
             return Err("deliberate codec error".into());
         }
-        serde_json::to_writer(writer, &self.0).map_err(Into::into)
+        serializer.serialize(&self.0, writer)
     }
     fn deserialize_with_ctx<'a>(
+        serializer: &callback::loggable::LogSerializer,
         bytes: &[u8],
         _: (),
     ) -> Result<Self, callback::loggable::DeserializeError>
     where
         Self: 'a,
     {
-        serde_json::from_slice(bytes).map(Self).map_err(Into::into)
+        serializer.deserialize(bytes).map(Self)
     }
 }
 fn source_body<'a>(mode: u8) -> callback::testing::FakePublisherBody<'a, Value> {
@@ -124,6 +129,13 @@ impl Transform {
     }
 }
 fn recorded(log_source: bool) -> ReplayLog {
+    recorded_with_serializer(log_source, callback::loggable::LogSerializer::Json)
+}
+fn recorded_with_serializer(
+    log_source: bool,
+    serializer: callback::loggable::LogSerializer,
+) -> ReplayLog {
+    use callback::loggable::LogSerializer;
     let bytes = Bytes::default();
     {
         let mut source = ChannelPlan::new("source");
@@ -157,19 +169,33 @@ fn recorded(log_source: bool) -> ReplayLog {
             captures.push(capture.bind(&source).unwrap());
         }
         captures.extend(log_captures);
-        let log = LogSession::new(
-            logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
-            captures,
-        )
+        let log = match serializer {
+            LogSerializer::Json => LogSession::new(
+                logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
+                captures,
+            ),
+            LogSerializer::Postcard => LogSession::new(
+                logging::log_file_postcard::PostcardLogFileWriter::new(bytes.clone()),
+                captures,
+            )
+            .with_serializer(serializer),
+        }
         .with_execution_log(metadata)
         .unwrap();
         graph.run_until(at(11), 32).unwrap();
         log.finish().unwrap();
     }
-    let reader =
-        logging::log_file_json::JsonLogFileReader::from_reader(bytes.0.lock().unwrap().as_slice())
-            .unwrap();
-    ReplayLog::from_reader(&reader).unwrap()
+    let bytes_guard = bytes.0.lock().unwrap();
+    let reader: Box<dyn logging::LogFileReader> = match serializer {
+        LogSerializer::Json => Box::new(
+            logging::log_file_json::JsonLogFileReader::from_reader(bytes_guard.as_slice()).unwrap(),
+        ),
+        LogSerializer::Postcard => Box::new(
+            logging::log_file_postcard::PostcardLogFileReader::from_reader(bytes_guard.as_slice())
+                .unwrap(),
+        ),
+    };
+    ReplayLog::from_reader(reader.as_ref()).unwrap()
 }
 fn replay<R>(
     log: ReplayLog,
@@ -230,21 +256,27 @@ fn replay<R>(
 #[test]
 fn logged_and_reproduced_channels_replay_nonclone_payloads() {
     for logged in [true, false] {
-        replay(
-            recorded(logged),
-            2,
-            0,
-            DivergencePolicy::Strict,
-            |mut replay| {
-                let report =
-                    std::thread::scope(|scope| scope.spawn(move || replay.run()).join().unwrap())
-                        .unwrap();
-                assert!(report.is_exact(), "{report:?}");
-                assert_eq!(report.consumed_executions(), 4);
-                assert_eq!(report.logged_count(), if logged { 6 } else { 2 });
-                assert_eq!(report.reproduced_count(), if logged { 0 } else { 4 });
-            },
-        );
+        for serializer in [
+            callback::loggable::LogSerializer::Json,
+            callback::loggable::LogSerializer::Postcard,
+        ] {
+            replay(
+                recorded_with_serializer(logged, serializer),
+                2,
+                0,
+                DivergencePolicy::Strict,
+                |mut replay| {
+                    let report = std::thread::scope(|scope| {
+                        scope.spawn(move || replay.run()).join().unwrap()
+                    })
+                    .unwrap();
+                    assert!(report.is_exact(), "{report:?}");
+                    assert_eq!(report.consumed_executions(), 4);
+                    assert_eq!(report.logged_count(), if logged { 6 } else { 2 });
+                    assert_eq!(report.reproduced_count(), if logged { 0 } else { 4 });
+                },
+            );
+        }
     }
 }
 
@@ -971,7 +1003,9 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
             let mut endpoints = ReplayBindings::new();
             let loader = cache.clone();
             endpoints
-                .add_cache("source", move |h, b| loader.load(h, b))
+                .add_cache("source", move |serializer, h, b| {
+                    loader.load(serializer, h, b)
+                })
                 .unwrap();
             endpoints
                 .add_input("forward", 0, hydrate_b.bind(&source).unwrap())
@@ -982,7 +1016,7 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
                     0,
                     hydrate_c
                         .bind_with_decoder(&forward, move |bytes| {
-                            <callback::Forwarded<bool,SourcePtr<'_>> as callback::loggable::Loggable>::deserialize_with_ctx(bytes,&cache)
+                            <callback::Forwarded<bool,SourcePtr<'_>> as callback::loggable::Loggable>::deserialize_with_ctx(&callback::loggable::LogSerializer::Json, bytes, &cache)
                         })
                         .unwrap(),
                 )

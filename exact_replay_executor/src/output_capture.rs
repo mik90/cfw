@@ -1,7 +1,7 @@
 //! Exact-replay output capture implementing publisher observation.
 use callback::{
     Publisher,
-    loggable::{Loggable, SerializeError},
+    loggable::{LogSerializer, Loggable, SerializeError},
     message::MessageHeader,
 };
 use callback_graph::capture::{OutputSink, output::observe_native};
@@ -12,6 +12,7 @@ struct State {
     messages: Vec<(MessageHeader, Vec<u8>)>,
     error: Option<String>,
     capacity: usize,
+    serializer: LogSerializer,
 }
 
 /// Buffers serialized outputs observed at one publisher endpoint.
@@ -35,8 +36,13 @@ impl OutputCapture {
                 messages: Vec::new(),
                 error: None,
                 capacity,
+                serializer: LogSerializer::default(),
             })),
         }
+    }
+
+    pub fn set_serializer(&mut self, serializer: LogSerializer) {
+        self.state.lock().unwrap().serializer = serializer;
     }
 
     pub fn native<'a, T: Loggable + Send + Sync + 'a>(
@@ -87,6 +93,14 @@ struct CaptureSink {
 }
 
 impl OutputSink for CaptureSink {
+    fn serializer(&self) -> LogSerializer {
+        self.state.lock().unwrap().serializer
+    }
+
+    fn set_serializer(&mut self, serializer: LogSerializer) {
+        self.state.lock().unwrap().serializer = serializer;
+    }
+
     fn captured(&mut self, header: MessageHeader, payload: Vec<u8>) {
         let mut state = self.state.lock().unwrap();
         if state.messages.len() >= state.capacity {

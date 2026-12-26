@@ -9,6 +9,8 @@ pub mod log_file;
 #[cfg(feature = "serde")]
 pub mod log_file_json;
 #[cfg(feature = "serde")]
+pub mod log_file_postcard;
+#[cfg(feature = "serde")]
 pub mod replay_feed;
 pub mod replay_source;
 #[cfg(feature = "serde")]
@@ -34,6 +36,7 @@ pub mod testing;
 pub use callback::execution_log_schema::{
     ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes, ExecutionRecord,
 };
+pub use callback::loggable::LogSerializer;
 #[cfg(feature = "serde")]
 pub use callback_graph::execution_log::ExecutionLogMetadata;
 pub use capture::{Capture, CapturePlan};
@@ -47,3 +50,5 @@ pub use testing::InMemoryWriter;
 pub use log_file::{
     BoxedLogError, LogEntry, LogEntryIter, LogFileReader, LogFileWriter, SharedLogFileWriter,
 };
+#[cfg(feature = "serde")]
+pub use log_file::{LogFileFormat, create_log_reader, create_log_writer};

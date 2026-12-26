@@ -229,9 +229,11 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                 "extra or event-only data bindings".into(),
             ));
         }
+        bindings.set_serializer(log.serializer());
+        let serializer = log.serializer();
         for ((channel, header), bytes) in &log.payloads {
             if let Some(load) = bindings.caches.get_mut(channel) {
-                load(*header, bytes).map_err(|e| {
+                load(serializer, *header, bytes).map_err(|e| {
                     ExactReplayStepError::Setup(format!("source cache '{channel}': {e}"))
                 })?;
             }
@@ -554,9 +556,11 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                         });
                     }
                     if let Some(load) = self.bindings.caches.get_mut(&endpoint.channel) {
-                        load(header, &body).map_err(|e| ExactReplayStepError::Callback {
-                            callback: name.clone(),
-                            reason: format!("source cache: {e}"),
+                        load(self.log.serializer(), header, &body).map_err(|e| {
+                            ExactReplayStepError::Callback {
+                                callback: name.clone(),
+                                reason: format!("source cache: {e}"),
+                            }
                         })?;
                     }
                 }

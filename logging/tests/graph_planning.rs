@@ -11,11 +11,19 @@ use logging::{GraphReplayPlan, ReplayOptions};
 struct Value(u64);
 impl Loggable for Value {
     type Context<'a> = ();
-    fn serialize(&self, writer: &mut dyn std::io::Write) -> Result<(), SerializeError> {
+    fn serialize(
+        &self,
+        _serializer: &callback::loggable::LogSerializer,
+        writer: &mut dyn std::io::Write,
+    ) -> Result<(), SerializeError> {
         writer.write_all(&self.0.to_le_bytes())?;
         Ok(())
     }
-    fn deserialize_with_ctx<'a>(bytes: &[u8], _: ()) -> Result<Self, DeserializeError>
+    fn deserialize_with_ctx<'a>(
+        _serializer: &callback::loggable::LogSerializer,
+        bytes: &[u8],
+        _: (),
+    ) -> Result<Self, DeserializeError>
     where
         Self: 'a,
     {
@@ -26,11 +34,19 @@ struct Hidden;
 struct Contextual;
 impl Loggable for Contextual {
     type Context<'a> = &'a u64;
-    fn serialize(&self, writer: &mut dyn std::io::Write) -> Result<(), SerializeError> {
+    fn serialize(
+        &self,
+        _serializer: &callback::loggable::LogSerializer,
+        writer: &mut dyn std::io::Write,
+    ) -> Result<(), SerializeError> {
         writer.write_all(b"contextual")?;
         Ok(())
     }
-    fn deserialize_with_ctx<'a>(_: &[u8], _: &'a u64) -> Result<Self, DeserializeError>
+    fn deserialize_with_ctx<'a>(
+        _serializer: &callback::loggable::LogSerializer,
+        _: &[u8],
+        _: &'a u64,
+    ) -> Result<Self, DeserializeError>
     where
         Self: 'a,
     {
@@ -112,7 +128,11 @@ fn discovers_custom_loggable_channels_deduplicates_and_applies_resolved_exclusio
     assert_eq!(
         messages
             .iter()
-            .map(|(_, bytes)| Value::deserialize(bytes).unwrap().0)
+            .map(
+                |(_, bytes)| Value::deserialize(&callback::loggable::LogSerializer::Json, bytes)
+                    .unwrap()
+                    .0
+            )
             .collect::<Vec<_>>(),
         [11, 10, 21, 20]
     );
@@ -252,7 +272,12 @@ fn automatic_replay_preserves_headers_fanout_and_callback_publisher_accounting()
             assert_eq!(messages[0].0, header);
             assert_eq!(messages[1].0.batch_index, 4);
         } else {
-            assert_eq!(Value::deserialize(&messages[0].1).unwrap().0, 30);
+            assert_eq!(
+                Value::deserialize(&callback::loggable::LogSerializer::Json, &messages[0].1)
+                    .unwrap()
+                    .0,
+                30
+            );
         }
     }
 }
@@ -408,19 +433,37 @@ fn serde_payloads_are_discovered_without_explicit_codec_registration() {
 #[cfg(feature = "serde")]
 #[test]
 fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
-    use logging::{ExecutionLogOptions, ExecutionLogPlan, LogFileReader, LogSession};
-    use std::{
-        io::Write,
-        sync::{Arc, Mutex},
-    };
+    use logging::{ExecutionLogOptions, ExecutionLogPlan, LogFileWriter, LogSession};
+    use std::sync::{Arc, Mutex};
+    type Messages = Arc<Mutex<Vec<(String, callback::message::MessageHeader, Vec<u8>)>>>;
+    type Artifacts = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
     #[derive(Clone, Default)]
-    struct Bytes(Arc<Mutex<Vec<u8>>>);
-    impl Write for Bytes {
-        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(bytes);
-            Ok(bytes.len())
+    struct Bytes {
+        messages: Messages,
+        artifacts: Artifacts,
+    }
+    impl LogFileWriter for Bytes {
+        fn store_message(
+            &mut self,
+            channel_name: &str,
+            header: &callback::message::MessageHeader,
+            body: &[u8],
+        ) -> Result<(), logging::BoxedLogError> {
+            self.messages
+                .lock()
+                .unwrap()
+                .push((channel_name.into(), *header, body.to_vec()));
+            Ok(())
         }
-        fn flush(&mut self) -> std::io::Result<()> {
+        fn write_artifact(
+            &mut self,
+            name: &str,
+            body: &[u8],
+        ) -> Result<(), logging::BoxedLogError> {
+            self.artifacts
+                .lock()
+                .unwrap()
+                .push((name.into(), body.to_vec()));
             Ok(())
         }
     }
@@ -445,30 +488,27 @@ fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
         let bytes = Bytes::default();
         let mut captures = captures.bind(&bindings).unwrap();
         captures.extend(log_captures);
-        let session = LogSession::new(
-            logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
-            captures,
-        )
-        .with_execution_log(metadata)
-        .unwrap();
+        let session = LogSession::new(bytes.clone(), captures)
+            .with_execution_log(metadata)
+            .unwrap();
         graph.run_until_idle(8).unwrap();
         assert_eq!(session.finish().is_ok(), capacity == 2);
-        let reader = logging::log_file_json::JsonLogFileReader::from_reader(
-            bytes.0.lock().unwrap().as_slice(),
-        )
-        .unwrap();
-        let descriptor: callback::execution_log_schema::ExecutionDescriptor =
-            serde_json::from_slice(
-                reader
-                    .artifact(callback::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT)
-                    .unwrap(),
-            )
+        let artifacts = bytes.artifacts.lock().unwrap();
+        let descriptor_bytes = artifacts
+            .iter()
+            .find(|(name, _)| {
+                name == callback::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT
+            })
+            .map(|(_, body)| body.as_slice())
             .unwrap();
+        let descriptor: callback::execution_log_schema::ExecutionDescriptor =
+            serde_json::from_slice(descriptor_bytes).unwrap();
         assert_eq!(descriptor.logged_channels, ["output"]);
         assert_eq!(
-            reader
-                .artifact(logging::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT)
-                .is_some(),
+            artifacts
+                .iter()
+                .any(|(name, _)| name
+                    == logging::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT),
             capacity == 1
         );
     }

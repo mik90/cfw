@@ -1,15 +1,21 @@
 //! Replay decoding capabilities and preallocated injection endpoints.
 use crate::{BuildError, GraphBindings, GraphPlan, endpoints::PlannedEndpoint};
-use callback::{Publisher, loggable::Loggable, message::MessageHeader};
+use callback::{
+    Publisher,
+    loggable::{LogSerializer, Loggable},
+    message::MessageHeader,
+};
 use std::{collections::BTreeSet, marker::PhantomData};
 
 pub type ReplayError = Box<dyn std::error::Error + Send + Sync>;
-type Inject<'a> = Box<dyn FnMut(MessageHeader, &[u8]) -> Result<(), ReplayError> + Send + 'a>;
+type Inject<'a> =
+    Box<dyn FnMut(LogSerializer, MessageHeader, &[u8]) -> Result<(), ReplayError> + Send + 'a>;
 
 /// A decoded publication capability retaining its graph-storage lifetime.
 pub struct ReplaySource<'a> {
     pub(crate) channel: callback::ChannelName,
     pub(crate) payload_type: &'static str,
+    pub(crate) serializer: LogSerializer,
     pub(crate) inject: Inject<'a>,
 }
 impl<'a> ReplaySource<'a> {
@@ -21,11 +27,12 @@ impl<'a> ReplaySource<'a> {
         Self {
             channel: publisher.channel_name().into(),
             payload_type: std::any::type_name::<T>(),
-            inject: Box::new(move |header, bytes| {
+            serializer: LogSerializer::default(),
+            inject: Box::new(move |serializer, header, bytes| {
                 let mut output = publisher
                     .loan_uninit()
                     .map_err(|error| format!("replay loan failed: {error:?}"))?;
-                T::deserialize_into(bytes, output.payload_uninit(), ())
+                T::deserialize_into(&serializer, bytes, output.payload_uninit(), ())
                     .map_err(|error| format!("replay decode failed: {error}"))?;
                 // SAFETY: `deserialize_into` initialized the loan payload.
                 unsafe { output.assume_init() }.send();
@@ -41,7 +48,8 @@ impl<'a> ReplaySource<'a> {
         Self {
             channel: publisher.channel_name().into(),
             payload_type: std::any::type_name::<T>(),
-            inject: Box::new(move |header, bytes| {
+            serializer: LogSerializer::default(),
+            inject: Box::new(move |_serializer, header, bytes| {
                 publisher
                     .publish_with_header(header, decode(bytes)?)
                     .map_err(|e| format!("replay publication failed: {e:?}").into())
@@ -51,13 +59,29 @@ impl<'a> ReplaySource<'a> {
     pub fn from_injection(
         channel: callback::ChannelName,
         payload_type: &'static str,
-        inject: impl FnMut(MessageHeader, &[u8]) -> Result<(), ReplayError> + Send + 'a,
+        mut inject: impl FnMut(MessageHeader, &[u8]) -> Result<(), ReplayError> + Send + 'a,
     ) -> Self {
         Self {
             channel,
             payload_type,
+            serializer: LogSerializer::default(),
+            inject: Box::new(move |_serializer, header, bytes| inject(header, bytes)),
+        }
+    }
+    pub fn from_injection_with_serializer(
+        channel: callback::ChannelName,
+        payload_type: &'static str,
+        inject: impl FnMut(LogSerializer, MessageHeader, &[u8]) -> Result<(), ReplayError> + Send + 'a,
+    ) -> Self {
+        Self {
+            channel,
+            payload_type,
+            serializer: LogSerializer::default(),
             inject: Box::new(inject),
         }
+    }
+    pub fn set_serializer(&mut self, serializer: LogSerializer) {
+        self.serializer = serializer;
     }
     pub fn channel(&self) -> &str {
         &self.channel
@@ -66,7 +90,7 @@ impl<'a> ReplaySource<'a> {
         self.payload_type
     }
     pub fn inject(&mut self, header: MessageHeader, bytes: &[u8]) -> Result<(), ReplayError> {
-        (self.inject)(header, bytes)
+        (self.inject)(self.serializer, header, bytes)
     }
 }
 

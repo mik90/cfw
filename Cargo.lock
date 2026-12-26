@@ -177,6 +177,7 @@ dependencies = [
  "googletest",
  "libc",
  "pinned-init",
+ "postcard",
  "serde",
  "serde_json",
 ]

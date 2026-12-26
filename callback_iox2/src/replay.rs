@@ -56,11 +56,15 @@ where
 {
     let channel = publisher.channel_name().into();
     let payload_type = std::any::type_name::<T>();
-    ReplaySource::from_injection(channel, payload_type, move |header, bytes| {
-        publisher
-            .publish_with_header(header, T::deserialize(bytes)?)
-            .map_err(|e| format!("iox2 replay publication failed: {e:?}").into())
-    })
+    ReplaySource::from_injection_with_serializer(
+        channel,
+        payload_type,
+        move |serializer, header, bytes| {
+            publisher
+                .publish_with_header(header, T::deserialize(&serializer, bytes)?)
+                .map_err(|e| format!("iox2 replay publication failed: {e:?}").into())
+        },
+    )
 }
 
 fn i_iox2_input_source<'a, T>(mut input: Iox2ReplayInput<T>) -> ReplaySource<'a>
@@ -70,11 +74,15 @@ where
 {
     let channel = input.channel_name().into();
     let payload_type = std::any::type_name::<T>();
-    ReplaySource::from_injection(channel, payload_type, move |header, bytes| {
-        input
-            .inject(header, T::deserialize(bytes)?)
-            .map_err(|e| format!("iox2 replay input failed: {e:?}").into())
-    })
+    ReplaySource::from_injection_with_serializer(
+        channel,
+        payload_type,
+        move |serializer, header, bytes| {
+            input
+                .inject(header, T::deserialize(&serializer, bytes)?)
+                .map_err(|e| format!("iox2 replay input failed: {e:?}").into())
+        },
+    )
 }
 
 pub trait Iox2ReplayPlanExt {

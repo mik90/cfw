@@ -9,7 +9,7 @@ use super::runtime::{Iox2Runtime, transport};
 use callback::{
     ChannelName, Endpoint, InputEndpoint, Publisher, ReadinessSnapshot, StorageError, Subscriber,
     execution_log_schema::TransportId,
-    loggable::{DeserializeError, Loggable, SerializeError, Write},
+    loggable::{DeserializeError, LogSerializer, Loggable, SerializeError, Write},
     wake::{Wake, WakeHandle},
 };
 use iceoryx2::{
@@ -46,21 +46,23 @@ pub struct EventRecord {
 impl Loggable for EventRecord {
     type Context<'a> = ();
 
-    fn serialize(&self, writer: &mut dyn Write) -> Result<(), SerializeError> {
-        writer.write_all(&(self.event_id.as_value() as u64).to_le_bytes())?;
-        writer.write_all(&self.count.to_le_bytes())?;
-        Ok(())
+    fn serialize(
+        &self,
+        serializer: &LogSerializer,
+        writer: &mut dyn Write,
+    ) -> Result<(), SerializeError> {
+        serializer.serialize(&(self.event_id.as_value() as u64, self.count), writer)
     }
 
-    fn deserialize_with_ctx<'a>(bytes: &[u8], _: ()) -> Result<Self, DeserializeError>
+    fn deserialize_with_ctx<'a>(
+        serializer: &LogSerializer,
+        bytes: &[u8],
+        _: (),
+    ) -> Result<Self, DeserializeError>
     where
         Self: 'a,
     {
-        if bytes.len() != 16 {
-            return Err(format!("event record must be 16 bytes, got {}", bytes.len()).into());
-        }
-        let event_id = u64::from_le_bytes(bytes[..8].try_into().expect("slice length checked"));
-        let count = u64::from_le_bytes(bytes[8..].try_into().expect("slice length checked"));
+        let (event_id, count): (u64, u64) = serializer.deserialize(bytes)?;
         Ok(Self {
             event_id: EventId::new(event_id as usize),
             count,

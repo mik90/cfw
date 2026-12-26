@@ -1,32 +1,57 @@
 use std::collections::HashMap;
 use std::io::{BufRead, Write};
 
+use callback::loggable::LogSerializer;
 use callback::message::MessageHeader;
+use serde_json::value::RawValue;
 
 use crate::log_file::{LogEntry, LogFileReader, LogFileWriter};
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct JsonLogEntry {
+#[derive(serde::Serialize)]
+struct JsonLogEntry<'a> {
+    header: MessageHeader,
+    channel_name: &'a str,
+    body: &'a RawValue,
+}
+
+#[derive(serde::Serialize)]
+struct JsonLogArtifact<'a> {
+    artifact: &'a str,
+    body: &'a RawValue,
+}
+
+#[derive(serde::Deserialize)]
+struct OwnedJsonLogEntry {
     header: MessageHeader,
     channel_name: callback::ChannelName,
-    body: Vec<u8>,
+    body: Box<RawValue>,
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
-struct JsonLogArtifact {
-    artifact: String,
-    body: serde_json::Value,
+fn parse_line(line: &str) -> Result<JsonLogFileLine, serde_json::Error> {
+    let value: serde_json::Value = serde_json::from_str(line)?;
+    if value.get("artifact").is_some() {
+        let artifact: JsonLogArtifactLine = serde_json::from_str(line)?;
+        Ok(JsonLogFileLine::Artifact {
+            artifact: artifact.artifact,
+            body: artifact.body,
+        })
+    } else {
+        Ok(JsonLogFileLine::Message(serde_json::from_str(line)?))
+    }
 }
 
-/// Discriminated line from the log file: either an artifact or a message.
 #[derive(serde::Deserialize)]
-#[serde(untagged)]
+struct JsonLogArtifactLine {
+    artifact: String,
+    body: Box<RawValue>,
+}
+
 enum JsonLogFileLine {
     Artifact {
         artifact: String,
-        body: serde_json::Value,
+        body: Box<RawValue>,
     },
-    Message(JsonLogEntry),
+    Message(OwnedJsonLogEntry),
 }
 
 pub struct JsonLogFileWriter<W> {
@@ -46,10 +71,12 @@ impl<W: Write + Send> LogFileWriter for JsonLogFileWriter<W> {
         header: &MessageHeader,
         body: &[u8],
     ) -> Result<(), crate::log_file::BoxedLogError> {
+        let raw: Box<RawValue> = serde_json::from_slice(body)
+            .map_err(|e| -> crate::log_file::BoxedLogError { Box::new(e) })?;
         let entry = JsonLogEntry {
             header: *header,
-            channel_name: channel_name.into(),
-            body: body.to_vec(),
+            channel_name,
+            body: &raw,
         };
         serde_json::to_writer(&mut self.writer, &entry)
             .map_err(|e| -> crate::log_file::BoxedLogError { Box::new(e) })?;
@@ -64,11 +91,11 @@ impl<W: Write + Send> LogFileWriter for JsonLogFileWriter<W> {
         name: &str,
         body: &[u8],
     ) -> Result<(), crate::log_file::BoxedLogError> {
-        let value: serde_json::Value = serde_json::from_slice(body)
+        let raw: Box<RawValue> = serde_json::from_slice(body)
             .map_err(|e| -> crate::log_file::BoxedLogError { Box::new(e) })?;
         let artifact = JsonLogArtifact {
-            artifact: name.to_owned(),
-            body: value,
+            artifact: name,
+            body: &raw,
         };
         serde_json::to_writer(&mut self.writer, &artifact)
             .map_err(|e| -> crate::log_file::BoxedLogError { Box::new(e) })?;
@@ -85,8 +112,14 @@ impl<W: Write + Send> LogFileWriter for JsonLogFileWriter<W> {
     }
 }
 
+struct StoredEntry {
+    header: MessageHeader,
+    channel_name: callback::ChannelName,
+    body: Vec<u8>,
+}
+
 pub struct JsonLogFileReader {
-    entries: Vec<JsonLogEntry>,
+    entries: Vec<StoredEntry>,
     artifacts: HashMap<String, Vec<u8>>,
 }
 
@@ -99,13 +132,16 @@ impl JsonLogFileReader {
             if line.is_empty() {
                 continue;
             }
-            match serde_json::from_str::<JsonLogFileLine>(&line)? {
+            match parse_line(&line)? {
                 JsonLogFileLine::Artifact { artifact, body } => {
-                    let bytes = serde_json::to_vec(&body)?;
-                    artifacts.insert(artifact, bytes);
+                    artifacts.insert(artifact, body.get().as_bytes().to_vec());
                 }
                 JsonLogFileLine::Message(entry) => {
-                    entries.push(entry);
+                    entries.push(StoredEntry {
+                        header: entry.header,
+                        channel_name: entry.channel_name,
+                        body: entry.body.get().as_bytes().to_vec(),
+                    });
                 }
             }
         }
@@ -114,6 +150,10 @@ impl JsonLogFileReader {
 }
 
 impl LogFileReader for JsonLogFileReader {
+    fn serializer(&self) -> LogSerializer {
+        LogSerializer::Json
+    }
+
     fn sort_by_time(&mut self) {
         self.entries.sort_by_key(|e| e.header.published_at);
     }
@@ -151,13 +191,13 @@ mod tests {
         {
             let mut writer = JsonLogFileWriter::new(&mut buf);
             writer
-                .store_message("prices", &make_header(100), b"hello")
+                .store_message("prices", &make_header(100), b"\"hello\"")
                 .unwrap();
             writer
-                .store_message("orders", &make_header(50), b"world")
+                .store_message("orders", &make_header(50), b"\"world\"")
                 .unwrap();
             writer
-                .store_message("prices", &make_header(200), b"!")
+                .store_message("prices", &make_header(200), b"\"!\"")
                 .unwrap();
         }
 
@@ -166,17 +206,17 @@ mod tests {
 
         let entries: Vec<_> = reader.iter().collect();
         assert_eq!(entries[0].channel_name, "prices");
-        assert_eq!(entries[0].serialized_body, b"hello");
+        assert_eq!(entries[0].serialized_body, b"\"hello\"");
         assert_eq!(
             entries[0].header.published_at,
             FrameworkTime::from_nanos(100)
         );
 
         assert_eq!(entries[1].channel_name, "orders");
-        assert_eq!(entries[1].serialized_body, b"world");
+        assert_eq!(entries[1].serialized_body, b"\"world\"");
 
         assert_eq!(entries[2].channel_name, "prices");
-        assert_eq!(entries[2].serialized_body, b"!");
+        assert_eq!(entries[2].serialized_body, b"\"!\"");
     }
 
     #[test]
@@ -184,15 +224,9 @@ mod tests {
         let mut buf = Vec::new();
         {
             let mut writer = JsonLogFileWriter::new(&mut buf);
-            writer
-                .store_message("b", &make_header(300), b"third")
-                .unwrap();
-            writer
-                .store_message("a", &make_header(100), b"first")
-                .unwrap();
-            writer
-                .store_message("c", &make_header(200), b"second")
-                .unwrap();
+            writer.store_message("b", &make_header(300), b"3").unwrap();
+            writer.store_message("a", &make_header(100), b"1").unwrap();
+            writer.store_message("c", &make_header(200), b"2").unwrap();
         }
 
         let mut reader = JsonLogFileReader::from_reader(buf.as_slice()).unwrap();
@@ -210,6 +244,31 @@ mod tests {
         assert_eq!(
             entries[2].header.published_at,
             FrameworkTime::from_nanos(300)
+        );
+    }
+
+    #[test]
+    fn message_body_is_embedded_as_json_and_rejects_invalid_json() {
+        let mut buf = Vec::new();
+        {
+            let mut writer = JsonLogFileWriter::new(&mut buf);
+            writer
+                .store_message("data", &make_header(1), br#"{"a":1}"#)
+                .unwrap();
+        }
+        assert_eq!(
+            String::from_utf8(buf).unwrap(),
+            format!(
+                "{{\"header\":{},\"channel_name\":\"data\",\"body\":{{\"a\":1}}}}\n",
+                serde_json::to_string(&make_header(1)).unwrap()
+            )
+        );
+        let mut buf = Vec::new();
+        let mut writer = JsonLogFileWriter::new(&mut buf);
+        assert!(
+            writer
+                .store_message("data", &make_header(2), b"not json")
+                .is_err()
         );
     }
 

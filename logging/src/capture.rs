@@ -1,6 +1,7 @@
 use crate::BoxedLogError;
 use callback::{
-    ChannelBindings, ChannelPlan, Subscriber, SubscriberKey, SubscriberPolicy, loggable::Loggable,
+    ChannelBindings, ChannelPlan, Subscriber, SubscriberKey, SubscriberPolicy,
+    loggable::{LogSerializer, Loggable},
     message::MessageHeader,
 };
 
@@ -47,6 +48,9 @@ impl<'a> Capture<'a> {
     }
     pub fn channel(&self) -> &str {
         self.drain.channel()
+    }
+    pub fn set_serializer(&mut self, serializer: LogSerializer) {
+        self.drain.set_serializer(serializer);
     }
     #[cfg(feature = "serde")]
     pub(crate) fn loss(&self) -> crate::incompleteness::CaptureLoss {

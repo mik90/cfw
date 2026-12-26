@@ -10,7 +10,7 @@ fn entry(time: i64, value: u8) -> OwnedLogEntry {
     OwnedLogEntry {
         header: MessageHeader::new(FrameworkTime::from_nanos(time)),
         channel_name: "input".into(),
-        serialized_body: vec![value],
+        serialized_body: value.to_string().into_bytes(),
     }
 }
 #[test]
@@ -30,12 +30,12 @@ fn memory_reader_is_stable_and_preserves_artifacts() {
     assert_eq!(
         batch
             .iter()
-            .map(|e| e.serialized_body[0])
+            .map(|e| e.serialized_body[0] - b'0')
             .collect::<Vec<_>>(),
         [1, 2]
     );
     assert_eq!(next, Some(FrameworkTime::from_nanos(30)));
-    assert_eq!(reader.next_entry().unwrap().unwrap().serialized_body, [3]);
+    assert_eq!(reader.next_entry().unwrap().unwrap().serialized_body, b"3");
     assert!(reader.next_entry().unwrap().is_none());
 }
 
@@ -63,7 +63,7 @@ fn external_sort_handles_artifacts_and_stable_ties_across_many_runs() {
         assert_eq!(
             batch
                 .iter()
-                .map(|e| e.serialized_body[0])
+                .map(|e| e.serialized_body[0] - b'0')
                 .collect::<Vec<_>>(),
             [5, 1, 3, 4, 7, 2, 6, 0, 8]
         );
@@ -131,6 +131,38 @@ fn malformed_input_and_io_failure_are_errors_not_eof() {
         ),
         Err(LogReadError::Io(_))
     ));
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires filesystem")]
+fn postcard_sorted_reader_preserves_binary_bodies_ties_and_artifacts() {
+    use callback::loggable::LogSerializer;
+    let mut bytes = Vec::new();
+    let mut writer = logging::log_file_postcard::PostcardLogFileWriter::new(&mut bytes);
+    let artifact = LogSerializer::Postcard.to_vec(&(1_u64, "meta")).unwrap();
+    writer.write_artifact("metadata", &artifact).unwrap();
+    let rows: [(i64, u8); 4] = [(30, 3), (10, 1), (10, 2), (20, 0)];
+    for (time, value) in rows {
+        let body = LogSerializer::Postcard.to_vec(&value).unwrap();
+        writer
+            .store_message("input", &entry(time, 0).header, &body)
+            .unwrap();
+    }
+    writer.flush().unwrap();
+    let mut reader = SortedLogStreamReader::from_postcard_reader(Cursor::new(&bytes), 1).unwrap();
+    assert_eq!(reader.serializer(), LogSerializer::Postcard);
+    assert_eq!(reader.artifact("metadata"), Some(artifact.as_slice()));
+    let (batch, next) = reader.read_until(FrameworkTime::from_nanos(100)).unwrap();
+    assert_eq!(next, None);
+    assert_eq!(
+        batch
+            .iter()
+            .map(|e| LogSerializer::Postcard
+                .deserialize::<u8>(&e.serialized_body)
+                .unwrap())
+            .collect::<Vec<_>>(),
+        [1, 2, 0, 3]
+    );
 }
 
 #[test]

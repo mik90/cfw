@@ -1,7 +1,7 @@
 use callback::callback;
 use callback::{
     Output, RequiredInput,
-    loggable::{DeserializeError, Loggable, SerializeError},
+    loggable::{DeserializeError, LogSerializer, Loggable, SerializeError},
 };
 use callback_graph::{ApplicationBuilder, CallbackSchedule, GraphPlan, PoolIndex};
 use exact_replay_executor::{ExactReplayExecutor, ExactReplayPlan, ReplayLog};
@@ -40,7 +40,11 @@ impl Loggable for LargeMessage {
     where
         Self: 'a;
 
-    fn serialize(&self, writer: &mut dyn Write) -> Result<(), SerializeError> {
+    fn serialize(
+        &self,
+        _serializer: &LogSerializer,
+        writer: &mut dyn Write,
+    ) -> Result<(), SerializeError> {
         for value in &self.big_array {
             writer.write_all(&value.to_le_bytes())?;
         }
@@ -51,7 +55,11 @@ impl Loggable for LargeMessage {
         clippy::large_stack_frames,
         reason = "by-value deserialization of the large inline payload is unsupported"
     )]
-    fn deserialize_with_ctx<'a>(_: &[u8], _: ()) -> Result<Self, DeserializeError>
+    fn deserialize_with_ctx<'a>(
+        _serializer: &LogSerializer,
+        _: &[u8],
+        _: (),
+    ) -> Result<Self, DeserializeError>
     where
         Self: 'a,
     {
@@ -65,6 +73,7 @@ impl Loggable for LargeMessage {
     }
 
     fn deserialize_into<'a>(
+        _serializer: &LogSerializer,
         bytes: &[u8],
         slot: &mut std::mem::MaybeUninit<Self>,
         _: (),

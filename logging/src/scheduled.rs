@@ -215,6 +215,15 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
             attached: AtomicBool::new(false),
         }
     }
+    #[cfg(feature = "serde")]
+    pub fn open(
+        path: impl AsRef<std::path::Path>,
+        captures: Vec<Capture<'graph_storage>>,
+        shards: usize,
+    ) -> Result<Self, BoxedLogError> {
+        let (writer, serializer) = crate::create_log_writer(path.as_ref())?;
+        Ok(Self::new(writer, captures, shards).with_serializer(serializer))
+    }
     pub fn shard_count(&self) -> usize {
         self.sessions.len()
     }
@@ -236,6 +245,17 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
                 .as_mut()
                 .unwrap()
                 .set_diagnostic_policy(policy);
+        }
+        self
+    }
+    pub fn with_serializer(mut self, serializer: callback::loggable::LogSerializer) -> Self {
+        for session in &mut self.sessions {
+            session
+                .get_mut()
+                .unwrap_or_else(|p| p.into_inner())
+                .as_mut()
+                .unwrap()
+                .set_serializer(serializer);
         }
         self
     }

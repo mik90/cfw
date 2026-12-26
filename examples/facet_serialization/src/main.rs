@@ -6,16 +6,16 @@
 //! library produces the bytes.
 //!
 //! Serde is the framework's built-in default: a blanket `impl` covers every
-//! `Serialize + DeserializeOwned` type, and the framework's own log-file
-//! *container* (file envelope, message headers, execution-log descriptor) is
-//! serde-json. This example shows the other half of the story — logging a
-//! payload type with a completely different backend, [facet], from the
-//! application crate, with zero changes to the framework.
+//! `Serialize + DeserializeOwned` type, and the selected serializer handles
+//! both the log container and payload encoding. This example shows the other
+//! half of the story — logging a payload type with a completely different
+//! backend, [facet], from the application crate, with zero changes to the
+//! framework.
 //!
 //! What a custom backend needs from you:
 //!
-//! 1. Implement [`Loggable`] with `Context<'a> = ()`, `serialize` writing
-//!    through your backend, and `deserialize_with_ctx` reading it back.
+//! 1. Implement [`Loggable`] with `Context<'a> = ()`, selecting the supported
+//!    serializer in `serialize` and `deserialize_with_ctx`.
 //! 2. Declare a typed capture before allocating graph storage; bind it to a
 //!    log session. A typed replay source uses the same codec when replaying.
 //! 3. Don't also derive serde on the type — the blanket impl would claim it
@@ -32,7 +32,7 @@
 
 use callback::OutputDefault;
 use callback::callback;
-use callback::loggable::Loggable;
+use callback::loggable::{LogSerializer, Loggable};
 use callback_graph::{ApplicationBuilder, CallbackSchedule};
 use clap::{Parser, Subcommand};
 use facet::Facet;
@@ -95,19 +95,27 @@ macro_rules! facet_loggable {
 
             fn serialize(
                 &self,
-                w: &mut dyn std::io::Write,
+                serializer: &LogSerializer,
+                writer: &mut dyn std::io::Write,
             ) -> Result<(), callback::loggable::SerializeError> {
-                facet_json::to_writer_std(w, self)?;
+                if *serializer != LogSerializer::Json {
+                    return Err("facet backend only supports JSON".into());
+                }
+                facet_json::to_writer_std(writer, self)?;
                 Ok(())
             }
 
             fn deserialize_with_ctx<'a>(
+                serializer: &LogSerializer,
                 bytes: &[u8],
                 _ctx: Self::Context<'a>,
             ) -> Result<Self, callback::loggable::DeserializeError>
             where
                 Self: 'a,
             {
+                if *serializer != LogSerializer::Json {
+                    return Err("facet backend only supports JSON".into());
+                }
                 facet_json::from_slice(bytes).map_err(Into::into)
             }
         }
@@ -174,10 +182,7 @@ fn run_live(
     let (graph, metadata, execution_captures) = log_storage.attach(graph)?;
     let mut captures = captures.bind(&bindings)?;
     captures.extend(execution_captures);
-    let writer = logging::log_file_json::JsonLogFileWriter::new(std::io::BufWriter::new(
-        std::fs::File::create(log_path)?,
-    ));
-    let mut session = LogSession::new(writer, captures).with_execution_log(metadata)?;
+    let mut session = LogSession::open(&log_path, captures)?.with_execution_log(metadata)?;
     LiveExecutor::new(
         callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
         graph,
@@ -197,18 +202,16 @@ fn run_live(
 /// Read a recorded log back and deserialize every `custom_data` payload with
 /// facet, printing the reconstructed values.
 fn verify(log_path: &Path) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    use logging::log_file::LogFileReader;
-
-    let file = std::fs::File::open(log_path)?;
-    let reader =
-        logging::log_file_json::JsonLogFileReader::from_reader(std::io::BufReader::new(file))?;
+    let reader = logging::create_log_reader(log_path)?;
+    let serializer = reader.serializer();
 
     let mut count = 0;
-    for entry in reader.iter() {
+    for index in 0..reader.len() {
+        let entry = reader.entry(index).expect("matching entry");
         if entry.channel_name != "custom_data" {
             continue;
         }
-        let value = MyCustomData::deserialize(entry.serialized_body)
+        let value = MyCustomData::deserialize(&serializer, entry.serialized_body)
             .map_err(|e| format!("failed to facet-deserialize custom_data entry: {e}"))?;
         println!("{value:?}");
         count += 1;
@@ -248,7 +251,8 @@ mod tests {
             let mut writer =
                 logging::log_file_json::JsonLogFileWriter::new(std::io::BufWriter::new(file));
             let mut bytes = Vec::new();
-            Loggable::serialize(&payload, &mut bytes).expect("facet serialize");
+            Loggable::serialize(&payload, &LogSerializer::Json, &mut bytes)
+                .expect("facet serialize");
             writer
                 .store_message(
                     "custom_data",
@@ -268,8 +272,8 @@ mod tests {
         assert_eq!(entries.len(), 1, "one logged message expected");
         assert_eq!(entries[0].channel_name, "custom_data");
 
-        let decoded =
-            MyCustomData::deserialize(entries[0].serialized_body).expect("facet deserialize");
+        let decoded = MyCustomData::deserialize(&LogSerializer::Json, entries[0].serialized_body)
+            .expect("facet deserialize");
         assert_eq!(
             decoded, payload,
             "facet round-trip must preserve the payload"

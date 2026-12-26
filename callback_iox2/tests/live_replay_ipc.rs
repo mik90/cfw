@@ -45,7 +45,7 @@ fn row(time: i64, channel: &str, bytes: &[u8]) -> OwnedLogEntry {
     }
 }
 fn event_bytes(id: u64, count: u64) -> Vec<u8> {
-    [id.to_le_bytes(), count.to_le_bytes()].concat()
+    serde_json::to_vec(&(id, count)).unwrap()
 }
 
 #[test]

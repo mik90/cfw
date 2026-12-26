@@ -1,5 +1,5 @@
 use callback::callback;
-use callback::loggable::Loggable;
+use callback::loggable::{LogSerializer, Loggable};
 use callback::{ChannelPlan, Forwarded, Input, InputSpan, Output, OutputSpan, time::FrameworkTime};
 use callback_graph::GraphBuilder;
 use exact_replay_executor::{
@@ -95,6 +95,11 @@ impl Consume {
 }
 
 fn replay_batches(logged_source: bool, logged_forward: bool) {
+    replay_batches_with(logged_source, logged_forward, LogSerializer::Json);
+    replay_batches_with(logged_source, logged_forward, LogSerializer::Postcard);
+}
+
+fn replay_batches_with(logged_source: bool, logged_forward: bool, serializer: LogSerializer) {
     let bytes = Bytes::default();
     {
         let mut source = ChannelPlan::new("source");
@@ -172,10 +177,17 @@ fn replay_batches(logged_source: bool, logged_forward: bool) {
             captures.push(log.bind(&forward).unwrap());
         }
         captures.extend(log_captures);
-        let session = LogSession::new(
-            logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
-            captures,
-        )
+        let session = match serializer {
+            LogSerializer::Json => LogSession::new(
+                logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
+                captures,
+            ),
+            LogSerializer::Postcard => LogSession::new(
+                logging::log_file_postcard::PostcardLogFileWriter::new(bytes.clone()),
+                captures,
+            )
+            .with_serializer(serializer),
+        }
         .with_execution_log(metadata)
         .unwrap();
         graph.run_until(FrameworkTime::from_nanos(11), 32).unwrap();
@@ -189,10 +201,18 @@ fn replay_batches(logged_source: bool, logged_forward: bool) {
         );
         session.finish().unwrap();
     }
-    let reader =
-        logging::log_file_json::JsonLogFileReader::from_reader(bytes.0.lock().unwrap().as_slice())
-            .unwrap();
-    let log = ReplayLog::from_reader(&reader).unwrap();
+    let bytes_guard = bytes.0.lock().unwrap();
+    let reader: Box<dyn logging::LogFileReader> = match serializer {
+        LogSerializer::Json => Box::new(
+            logging::log_file_json::JsonLogFileReader::from_reader(bytes_guard.as_slice()).unwrap(),
+        ),
+        LogSerializer::Postcard => Box::new(
+            logging::log_file_postcard::PostcardLogFileReader::from_reader(bytes_guard.as_slice())
+                .unwrap(),
+        ),
+    };
+    let log = ReplayLog::from_reader(reader.as_ref()).unwrap();
+    drop(bytes_guard);
     assert_eq!(log.source_capacity("source"), 8);
     assert_eq!(log.source_capacity("forward"), 8);
 
@@ -201,6 +221,7 @@ fn replay_batches(logged_source: bool, logged_forward: bool) {
     let mut observed = ChannelPlan::new("observed");
     let mut result = ChannelPlan::new("result");
     // Extra replay-only publishers and reversed declarations change storage indices.
+    let reader_serializer = log.serializer();
     let cache = SourceCachePlan::declare(&mut source, log.source_capacity("source")).unwrap();
     let b = Source::declare(&mut source).unwrap();
     let a = Source::declare(&mut source).unwrap();
@@ -225,7 +246,9 @@ fn replay_batches(logged_source: bool, logged_forward: bool) {
     let mut endpoints = ReplayBindings::new();
     let loader = cache.clone();
     endpoints
-        .add_cache("source", move |h, b| loader.load(h, b))
+        .add_cache("source", move |serializer, h, b| {
+            loader.load(serializer, h, b)
+        })
         .unwrap();
     endpoints
         .add_input("forward", 0, hydrate_f.bind(&source).unwrap())
@@ -239,7 +262,11 @@ fn replay_batches(logged_source: bool, logged_forward: bool) {
             0,
             hydrate_c
                 .bind_with_decoder(&forward, move |bytes| {
-                    Forwarded::<bool, SourcePtr<'_>>::deserialize_with_ctx(bytes, &cache)
+                    Forwarded::<bool, SourcePtr<'_>>::deserialize_with_ctx(
+                        &reader_serializer,
+                        bytes,
+                        &cache,
+                    )
                 })
                 .unwrap(),
         )

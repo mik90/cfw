@@ -107,12 +107,13 @@ where
         Self: 'a;
     fn serialize(
         &self,
+        serializer: &crate::loggable::LogSerializer,
         writer: &mut dyn crate::loggable::Write,
     ) -> Result<(), crate::loggable::SerializeError> {
-        serde_json::to_writer(writer, &(&self.message, self.forwarded_messages.headers()))
-            .map_err(Into::into)
+        serializer.serialize(&(&self.message, self.forwarded_messages.headers()), writer)
     }
     fn deserialize_with_ctx<'a>(
+        serializer: &crate::loggable::LogSerializer,
         bytes: &[u8],
         context: Self::Context<'a>,
     ) -> Result<Self, crate::loggable::DeserializeError>
@@ -120,7 +121,7 @@ where
         Self: 'a,
     {
         let (message, headers): (MessageType, Vec<(String, crate::message::MessageHeader)>) =
-            serde_json::from_slice(bytes)?;
+            serializer.deserialize(bytes)?;
         Ok(Self::new(
             message,
             SerializableType::resolve(&headers, context)?,

@@ -323,8 +323,8 @@ where
             )
             .map_err(|error| ExactReplayStepError::Setup(error.to_string()))?;
         let loader = cache.clone();
-        replay.add_cache(self.channel, move |header, bytes| {
-            loader.load(header, bytes)
+        replay.add_cache(self.channel, move |serializer, header, bytes| {
+            loader.load(serializer, header, bytes)
         })?;
         Ok(cache)
     }

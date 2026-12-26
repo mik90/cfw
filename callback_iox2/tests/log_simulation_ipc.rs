@@ -42,7 +42,7 @@ fn event_reader(channel: &str, ordinal: usize) -> SortedLogStreamReader {
         event_id: callback_iox2::EventId::new(10),
         count: 1,
     };
-    let bytes = [10_u64.to_le_bytes(), 1_u64.to_le_bytes()].concat();
+    let bytes = serde_json::to_vec(&(10_u64, 1_u64)).unwrap();
     let _ = event;
     SortedLogStreamReader::from_entries(
         vec![entry(10, mirror.as_str(), &bytes)],
@@ -212,7 +212,7 @@ mod ipc {
                 .collect(),
             logged_channels: vec!["gate".into(), name.clone().into(), mirror.clone()],
         };
-        let event_bytes = [0_u64.to_le_bytes(), 3_u64.to_le_bytes()].concat();
+        let event_bytes = serde_json::to_vec(&(0_u64, 3_u64)).unwrap();
         let rows = vec![
             entry(10, &name, b"42"),
             entry(10, &mirror, &event_bytes),

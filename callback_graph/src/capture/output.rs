@@ -2,12 +2,16 @@
 use crate::{BuildError, GraphBindings};
 use callback::{
     Publisher,
-    loggable::{Loggable, SerializeError},
+    loggable::{LogSerializer, Loggable, SerializeError},
     message::{Message, MessageHeader},
 };
 
 /// Receives serialized outputs observed at a publisher before fan-out.
 pub trait OutputSink: Send + 'static {
+    fn serializer(&self) -> LogSerializer {
+        LogSerializer::default()
+    }
+    fn set_serializer(&mut self, _serializer: LogSerializer) {}
     fn captured(&mut self, header: MessageHeader, payload: Vec<u8>);
     fn failed(&mut self, error: SerializeError);
 }
@@ -48,7 +52,7 @@ pub fn observe_native<'a, T: Loggable + Send + Sync + 'a>(
 
 pub fn forward<T: Loggable>(sink: &mut dyn OutputSink, message: &Message<T>) {
     let mut payload = Vec::new();
-    match message.message.serialize(&mut payload) {
+    match message.message.serialize(&sink.serializer(), &mut payload) {
         Ok(()) => sink.captured(message.header, payload),
         Err(error) => sink.failed(error),
     }

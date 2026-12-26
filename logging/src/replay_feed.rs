@@ -21,12 +21,14 @@ impl<'a> ReplayFeed<'a> {
         crate::incompleteness::reject_incomplete_recording(
             reader.artifact(crate::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT),
         )?;
+        let serializer = reader.serializer();
         let mut map = BTreeMap::new();
-        for source in sources {
+        for mut source in sources {
             let name = ChannelName::new(source.channel());
             if name.as_str() == EXECUTION_LOG_CHANNEL {
                 return Err(format!("reserved replay source channel '{name}'").into());
             }
+            source.set_serializer(serializer);
             if map.insert(name.clone(), source).is_some() {
                 return Err(format!("duplicate replay source for '{name}'").into());
             }
@@ -44,10 +46,11 @@ impl<'a> ReplayFeed<'a> {
         }
         let descriptor = reader
             .artifact(EXECUTION_LOG_DESCRIPTOR_ARTIFACT)
-            .map(serde_json::from_slice::<ExecutionDescriptor>)
+            .map(|bytes| serializer.deserialize::<ExecutionDescriptor>(bytes))
             .transpose()?;
         if let Some(descriptor) = &descriptor {
             let tables = crate::intern_tables::decode_intern_tables(
+                &serializer,
                 reader.artifact(crate::INTERN_TABLES_ARTIFACT),
             )?;
             crate::intern_tables::validate_descriptor_tables(&tables, descriptor)?;
@@ -104,7 +107,10 @@ impl<'a> ReplayFeed<'a> {
                 continue;
             }
             if entry.channel_name.as_str() == EXECUTION_LOG_CHANNEL {
-                let record: ExecutionRecord = serde_json::from_slice(&entry.serialized_body)?;
+                let record: ExecutionRecord = self
+                    .reader
+                    .serializer()
+                    .deserialize(&entry.serialized_body)?;
                 let descriptor = self
                     .descriptor
                     .as_ref()

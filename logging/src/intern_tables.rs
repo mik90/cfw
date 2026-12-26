@@ -1,20 +1,24 @@
 //! Name tables are the first artifact in a logging stream. Array positions are IDs.
 use crate::{BoxedLogError, LogFileWriter};
-use callback::execution_log_schema::EXECUTION_LOG_CHANNEL;
 pub use callback::execution_log_schema::{INTERN_TABLES_ARTIFACT, InternTables};
+use callback::{execution_log_schema::EXECUTION_LOG_CHANNEL, loggable::LogSerializer};
 use std::sync::{Arc, Mutex};
 
 #[cfg(feature = "serde")]
 pub fn read_intern_tables(
     reader: &dyn crate::LogFileReader,
 ) -> Result<InternTables, BoxedLogError> {
-    decode_intern_tables(reader.artifact(INTERN_TABLES_ARTIFACT))
+    decode_intern_tables(
+        &reader.serializer(),
+        reader.artifact(INTERN_TABLES_ARTIFACT),
+    )
 }
 #[cfg(feature = "serde")]
-pub fn decode_intern_tables(bytes: Option<&[u8]>) -> Result<InternTables, BoxedLogError> {
-    Ok(serde_json::from_slice(
-        bytes.ok_or("missing intern_tables artifact")?,
-    )?)
+pub fn decode_intern_tables(
+    serializer: &LogSerializer,
+    bytes: Option<&[u8]>,
+) -> Result<InternTables, BoxedLogError> {
+    serializer.deserialize(bytes.ok_or("missing intern_tables artifact")?)
 }
 
 #[cfg(feature = "serde")]
@@ -103,7 +107,11 @@ impl Registry {
         state.descriptor = Some(descriptor);
         Ok(())
     }
-    pub fn start(&self, writer: &mut dyn LogFileWriter) -> Result<(), BoxedLogError> {
+    pub fn start(
+        &self,
+        writer: &mut dyn LogFileWriter,
+        serializer: &LogSerializer,
+    ) -> Result<(), BoxedLogError> {
         let mut state = self.state();
         if state.started {
             return Ok(());
@@ -113,16 +121,16 @@ impl Registry {
             if let Some(descriptor) = &state.descriptor {
                 validate_descriptor_tables(&state.tables, descriptor)?;
             }
-            writer.write_artifact(INTERN_TABLES_ARTIFACT, &serde_json::to_vec(&state.tables)?)?;
+            writer.write_artifact(INTERN_TABLES_ARTIFACT, &serializer.to_vec(&state.tables)?)?;
             if let Some(descriptor) = &state.descriptor {
                 writer.write_artifact(
                     callback::execution_log_schema::EXECUTION_LOG_DESCRIPTOR_ARTIFACT,
-                    &serde_json::to_vec(descriptor)?,
+                    &serializer.to_vec(descriptor)?,
                 )?;
             }
         }
         #[cfg(not(feature = "serde"))]
-        let _ = writer;
+        let _ = (writer, serializer);
         state.started = true;
         Ok(())
     }
@@ -141,7 +149,7 @@ mod tests {
         assert_eq!(serde_json::to_string(&z).unwrap(), "0");
         assert_eq!(serde_json::to_string(&a).unwrap(), "1");
         let bytes = serde_json::to_vec(&tables).unwrap();
-        let restored = decode_intern_tables(Some(&bytes)).unwrap();
+        let restored = decode_intern_tables(&LogSerializer::Json, Some(&bytes)).unwrap();
         assert_eq!(restored.channels.lookup_by_id(z), "z");
         assert_eq!(restored.channels.lookup_by_id(a), "a");
         assert!(
@@ -150,8 +158,14 @@ mod tests {
                 .try_lookup_by_id(ChannelId::from_index(99).unwrap())
                 .is_none()
         );
-        assert!(decode_intern_tables(None).is_err());
-        assert!(decode_intern_tables(Some(br#"{"channels":["z","z"],"callbacks":[]}"#)).is_err());
+        assert!(decode_intern_tables(&LogSerializer::Json, None).is_err());
+        assert!(
+            decode_intern_tables(
+                &LogSerializer::Json,
+                Some(br#"{"channels":["z","z"],"callbacks":[]}"#)
+            )
+            .is_err()
+        );
         let mut descriptor = ExecutionDescriptor {
             callbacks: vec![CallbackDescriptor {
                 name: "other".into(),

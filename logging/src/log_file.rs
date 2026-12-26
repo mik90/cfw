@@ -1,7 +1,7 @@
 use std::fmt;
 use std::sync::{Arc, Mutex};
 
-use callback::message::MessageHeader;
+use callback::{loggable::LogSerializer, message::MessageHeader};
 
 /// Error type used by all `LogFileWriter` implementations. Anything that can
 /// fail during logging ultimately surfaces as one of these so the writer can
@@ -21,10 +21,8 @@ pub trait LogFileWriter: Send {
         body: &[u8],
     ) -> Result<(), BoxedLogError>;
 
-    /// Write a single artifact line: `{"artifact":"<name>","body":<json>}`.
-    /// Called once per artifact (e.g. the execution-log descriptor), except for
-    /// sticky recording-incompleteness snapshots which may repeat. The `body`
-    /// must be valid JSON; the implementation embeds it as a JSON value.
+    /// Write a serialized artifact. The bytes use the session serializer's
+    /// encoding; the writer only frames them for its container format.
     fn write_artifact(&mut self, name: &str, body: &[u8]) -> Result<(), BoxedLogError>;
 
     /// Flush any buffered writes to the underlying sink. The default no-op
@@ -32,6 +30,94 @@ pub trait LogFileWriter: Send {
     /// `JsonLogFileWriter<BufWriter<_>>` should override to flush.
     fn flush(&mut self) -> Result<(), BoxedLogError> {
         Ok(())
+    }
+}
+
+/// File container format selected by path extension.
+#[cfg(feature = "serde")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogFileFormat {
+    Ndjson,
+    Postcard,
+}
+#[cfg(feature = "serde")]
+impl LogFileFormat {
+    pub fn from_path(path: &std::path::Path) -> Result<Self, BoxedLogError> {
+        match path.extension().and_then(|extension| extension.to_str()) {
+            Some("ndjson") => Ok(Self::Ndjson),
+            Some("postcard") => Ok(Self::Postcard),
+            other => Err(format!(
+                "unsupported log file extension {other:?}; expected .ndjson or .postcard"
+            )
+            .into()),
+        }
+    }
+    pub fn serializer(self) -> LogSerializer {
+        match self {
+            Self::Ndjson => LogSerializer::Json,
+            Self::Postcard => LogSerializer::Postcard,
+        }
+    }
+    pub fn create_writer(
+        self,
+        path: &std::path::Path,
+    ) -> Result<(Box<dyn LogFileWriter>, LogSerializer), BoxedLogError> {
+        let file = std::fs::File::create(path)?;
+        let writer = std::io::BufWriter::new(file);
+        let writer: Box<dyn LogFileWriter> = match self {
+            Self::Ndjson => Box::new(crate::log_file_json::JsonLogFileWriter::new(writer)),
+            Self::Postcard => {
+                Box::new(crate::log_file_postcard::PostcardLogFileWriter::new(writer))
+            }
+        };
+        Ok((writer, self.serializer()))
+    }
+    pub fn create_reader(
+        self,
+        path: &std::path::Path,
+    ) -> Result<Box<dyn LogFileReader>, BoxedLogError> {
+        let reader = std::io::BufReader::new(std::fs::File::open(path)?);
+        match self {
+            Self::Ndjson => Ok(Box::new(
+                crate::log_file_json::JsonLogFileReader::from_reader(reader)?,
+            )),
+            Self::Postcard => Ok(Box::new(
+                crate::log_file_postcard::PostcardLogFileReader::from_reader(reader)?,
+            )),
+        }
+    }
+}
+
+/// Open a log writer and matching serializer from the path extension.
+#[cfg(feature = "serde")]
+pub fn create_log_writer(
+    path: &std::path::Path,
+) -> Result<(Box<dyn LogFileWriter>, LogSerializer), BoxedLogError> {
+    LogFileFormat::from_path(path)?.create_writer(path)
+}
+
+/// Open a log reader from the path extension; the reader exposes its serializer.
+#[cfg(feature = "serde")]
+pub fn create_log_reader(path: &std::path::Path) -> Result<Box<dyn LogFileReader>, BoxedLogError> {
+    LogFileFormat::from_path(path)?.create_reader(path)
+}
+
+impl<T: LogFileWriter + ?Sized> LogFileWriter for Box<T> {
+    fn store_message(
+        &mut self,
+        channel_name: &str,
+        header: &MessageHeader,
+        body: &[u8],
+    ) -> Result<(), BoxedLogError> {
+        (**self).store_message(channel_name, header, body)
+    }
+
+    fn write_artifact(&mut self, name: &str, body: &[u8]) -> Result<(), BoxedLogError> {
+        (**self).write_artifact(name, body)
+    }
+
+    fn flush(&mut self) -> Result<(), BoxedLogError> {
+        (**self).flush()
     }
 }
 
@@ -90,6 +176,11 @@ pub struct LogEntry<'a> {
 }
 
 pub trait LogFileReader {
+    /// Serializer used for payload and artifact bodies in this file.
+    fn serializer(&self) -> LogSerializer {
+        LogSerializer::Json
+    }
+
     /// Sorts all log entries by time, regardless of channel.
     fn sort_by_time(&mut self);
 
@@ -102,14 +193,17 @@ pub trait LogFileReader {
 
     fn entry(&self, index: usize) -> Option<LogEntry<'_>>;
 
-    /// Look up an artifact by name. Returns the raw JSON bytes of the artifact
-    /// value, or `None` if no artifact with that name exists.
+    /// Look up an artifact by name. Returns the bytes in the file's serializer
+    /// encoding, or `None` if no artifact with that name exists.
     fn artifact(&self, _name: &str) -> Option<&[u8]> {
         None
     }
     #[cfg(feature = "serde")]
     fn intern_tables(&self) -> Result<crate::InternTables, BoxedLogError> {
-        crate::intern_tables::decode_intern_tables(self.artifact(crate::INTERN_TABLES_ARTIFACT))
+        crate::intern_tables::decode_intern_tables(
+            &self.serializer(),
+            self.artifact(crate::INTERN_TABLES_ARTIFACT),
+        )
     }
 
     fn iter(&self) -> LogEntryIter<'_>

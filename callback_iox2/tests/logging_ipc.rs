@@ -1,6 +1,7 @@
 use callback::callback;
 use callback::{
-    RequiredInput, execution_log_schema::Outcome, message::MessageHeader, time::FrameworkTime,
+    RequiredInput, execution_log_schema::Outcome, loggable::LogSerializer, message::MessageHeader,
+    time::FrameworkTime,
 };
 use callback_graph::{CallbackSchedule, GraphBuilder, GraphPlan, ThreadPoolConfigList};
 use callback_iox2::*;
@@ -101,8 +102,10 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
             .take_publisher(&data_injection)
             .unwrap(),
     );
+    replay.set_serializer(LogSerializer::Postcard);
+    let injected = LogSerializer::Postcard.to_vec(&42_u64).unwrap();
     replay
-        .inject(MessageHeader::new(FrameworkTime::from_nanos(7)), b"42")
+        .inject(MessageHeader::new(FrameworkTime::from_nanos(7)), &injected)
         .unwrap();
     simulation
         .schedule_event(FrameworkTime::from_nanos(10), &name, EventId::new(9), 5)
@@ -153,17 +156,18 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
         metadata.descriptor.callbacks[0].endpoints[1].transport,
         callback::TransportId::NATIVE
     );
-    let messages = Capture::ipc(
+    let mut capture = Capture::ipc(
         bindings
             .ipc::<Payload>(&output_channel)
             .unwrap()
             .take_subscriber(&capture_key)
             .unwrap(),
-    )
-    .drain_to_vec()
-    .unwrap();
+    );
+    capture.set_serializer(LogSerializer::Postcard);
+    let messages = capture.drain_to_vec().unwrap();
     assert_eq!(
-        serde_json::from_slice::<Payload>(&messages[0].1)
+        LogSerializer::Postcard
+            .deserialize::<Payload>(&messages[0].1)
             .unwrap()
             .value,
         45
@@ -281,20 +285,14 @@ fn live_readiness_records_arrivals_using_the_injected_clock() {
         .map(|(_, body)| serde_json::from_slice(body).unwrap())
         .collect();
     assert_eq!(records[0].outcome, Outcome::Committed);
-    let arrivals = mirror_capture
+    let mut mirror_capture = mirror_capture
         .bind(bindings.native::<EventRecord>(mirror.as_str()).unwrap())
-        .unwrap()
-        .drain_to_vec()
         .unwrap();
+    mirror_capture.set_serializer(LogSerializer::Postcard);
+    let arrivals = mirror_capture.drain_to_vec().unwrap();
     assert_eq!(arrivals.len(), 1);
     assert_eq!(arrivals[0].0.published_at, FrameworkTime::from_nanos(100));
-    assert_eq!(arrivals[0].1.len(), 16);
-    assert_eq!(
-        u64::from_le_bytes(arrivals[0].1[..8].try_into().unwrap()),
-        9
-    );
-    assert_eq!(
-        u64::from_le_bytes(arrivals[0].1[8..].try_into().unwrap()),
-        5
-    );
+    let (event_id, count): (u64, u64) =
+        LogSerializer::Postcard.deserialize(&arrivals[0].1).unwrap();
+    assert_eq!((event_id, count), (9, 5));
 }

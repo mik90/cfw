@@ -13,12 +13,14 @@ impl callback::loggable::Loggable for Wire {
     type Context<'a> = ();
     fn serialize(
         &self,
+        _serializer: &callback::loggable::LogSerializer,
         writer: &mut dyn std::io::Write,
     ) -> Result<(), callback::loggable::SerializeError> {
         writer.write_all(&self.0.to_le_bytes())?;
         Ok(())
     }
     fn deserialize_with_ctx<'a>(
+        _serializer: &callback::loggable::LogSerializer,
         bytes: &[u8],
         _: (),
     ) -> Result<Self, callback::loggable::DeserializeError>
@@ -304,6 +306,45 @@ fn invalid_schedule_trigger_count_and_duplicate_attachment_are_rejected() {
             .is_err()
     );
     logger.finish().unwrap();
+}
+
+#[cfg(feature = "serde")]
+#[test]
+fn logging_scope_uses_configured_serializer_for_serde_payloads() {
+    use callback::loggable::LogSerializer;
+    let mut plan = ChannelPlan::<u64>::new("data");
+    let publisher = plan.publisher(1);
+    let capture = CapturePlan::declare(&mut plan, 1);
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind();
+    let mut publisher = bindings.take_publisher(&publisher).unwrap();
+    let writer = Writer::default();
+    let logger = LoggingScope::new(writer.clone(), vec![capture.bind(&bindings).unwrap()], 1)
+        .with_serializer(LogSerializer::Postcard);
+    {
+        let graph = logger
+            .attach_periodic(
+                GraphBuilder::with_channel_names([storage.name()])
+                    .build()
+                    .unwrap(),
+                Duration::from_nanos(10),
+            )
+            .unwrap();
+        let mut simulation = simulation_executor::SimulationState::new(graph).unwrap();
+        publisher.publish(42).unwrap();
+        publisher.flush(at(0));
+        assert!(simulation.step().unwrap().executed.is_empty());
+        assert_eq!(simulation.step().unwrap().executed, [0]);
+    }
+    logger.finish().unwrap();
+    let state = writer.0.lock().unwrap();
+    assert_eq!(state.messages.len(), 1);
+    assert_eq!(
+        LogSerializer::Postcard
+            .deserialize::<u64>(&state.messages[0].2)
+            .unwrap(),
+        42
+    );
 }
 
 #[cfg(feature = "serde")]

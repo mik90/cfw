@@ -1,9 +1,10 @@
-//! Strict, stable external sorting of the current JSON-lines log format.
-use callback::{message::MessageHeader, time::FrameworkTime};
+//! Strict, stable external sorting of log files.
+use callback::{loggable::LogSerializer, message::MessageHeader, time::FrameworkTime};
+use serde_json::value::RawValue;
 use std::{
     collections::{HashMap, HashSet},
     fs::{File, OpenOptions},
-    io::{BufRead, BufReader, BufWriter, Write},
+    io::{BufRead, BufReader, BufWriter, Read, Write},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -15,7 +16,7 @@ pub enum LogReadError {
         line: usize,
         source: serde_json::Error,
     },
-    CorruptRun(serde_json::Error),
+    CorruptRun(String),
     Invalid(String),
     Poisoned,
 }
@@ -34,7 +35,7 @@ impl std::error::Error for LogReadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(e) => Some(e),
-            Self::Json { source, .. } | Self::CorruptRun(source) => Some(source),
+            Self::Json { source, .. } => Some(source),
             _ => None,
         }
     }
@@ -55,15 +56,110 @@ pub struct OwnedLogEntry {
 }
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Artifact {
+struct JsonArtifact {
     artifact: String,
-    body: serde_json::Value,
+    body: Box<RawValue>,
 }
 #[derive(serde::Deserialize)]
-#[serde(untagged)]
-enum Row {
-    Artifact(Artifact),
+#[serde(deny_unknown_fields)]
+struct JsonMessage {
+    header: MessageHeader,
+    channel_name: callback::ChannelName,
+    body: Box<RawValue>,
+}
+enum JsonRow {
+    Artifact(JsonArtifact),
+    Message(JsonMessage),
+}
+fn parse_json_row(line: &str) -> Result<JsonRow, serde_json::Error> {
+    let value: serde_json::Value = serde_json::from_str(line)?;
+    if value.get("artifact").is_some() {
+        Ok(JsonRow::Artifact(serde_json::from_str(line)?))
+    } else {
+        Ok(JsonRow::Message(serde_json::from_str(line)?))
+    }
+}
+
+enum InputRecord {
+    Artifact { name: String, body: Vec<u8> },
     Message(OwnedLogEntry),
+}
+
+struct JsonInput<R> {
+    reader: R,
+    line_number: usize,
+}
+impl<R: BufRead> JsonInput<R> {
+    fn next(&mut self) -> Result<Option<InputRecord>, LogReadError> {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if self.reader.read_line(&mut line)? == 0 {
+                return Ok(None);
+            }
+            self.line_number += 1;
+            if line.trim().is_empty() {
+                continue;
+            }
+            return match parse_json_row(&line).map_err(|source| LogReadError::Json {
+                line: self.line_number,
+                source,
+            })? {
+                JsonRow::Artifact(artifact) => Ok(Some(InputRecord::Artifact {
+                    name: artifact.artifact,
+                    body: artifact.body.get().as_bytes().to_vec(),
+                })),
+                JsonRow::Message(message) => Ok(Some(InputRecord::Message(OwnedLogEntry {
+                    header: message.header,
+                    channel_name: message.channel_name,
+                    serialized_body: message.body.get().as_bytes().to_vec(),
+                }))),
+            };
+        }
+    }
+}
+
+enum Input<R> {
+    Json(JsonInput<R>),
+    Postcard(R),
+}
+impl<R: BufRead + Read> Input<R> {
+    fn new(mut reader: R, serializer: LogSerializer) -> Result<Self, LogReadError> {
+        match serializer {
+            LogSerializer::Json => Ok(Self::Json(JsonInput {
+                reader,
+                line_number: 0,
+            })),
+            LogSerializer::Postcard => {
+                crate::log_file_postcard::read_header(&mut reader)
+                    .map_err(|error| LogReadError::Invalid(error.to_string()))?;
+                Ok(Self::Postcard(reader))
+            }
+        }
+    }
+    fn next(&mut self) -> Result<Option<InputRecord>, LogReadError> {
+        match self {
+            Self::Json(input) => input.next(),
+            Self::Postcard(reader) => match crate::log_file_postcard::read_record(reader)
+                .map_err(|error| LogReadError::Invalid(error.to_string()))?
+            {
+                None => Ok(None),
+                Some(crate::log_file_postcard::Record::Artifact(artifact)) => {
+                    Ok(Some(InputRecord::Artifact {
+                        name: artifact.name,
+                        body: artifact.body,
+                    }))
+                }
+                Some(crate::log_file_postcard::Record::Message(message)) => {
+                    Ok(Some(InputRecord::Message(OwnedLogEntry {
+                        header: message.header,
+                        channel_name: message.channel_name,
+                        serialized_body: message.body,
+                    })))
+                }
+            },
+        }
+    }
 }
 #[derive(serde::Serialize, serde::Deserialize)]
 struct RunEntry {
@@ -104,18 +200,38 @@ fn temporary() -> Result<(TempRun, File), LogReadError> {
     }
 }
 fn write_entry(writer: &mut impl Write, entry: &RunEntry) -> Result<(), LogReadError> {
-    serde_json::to_writer(&mut *writer, entry).map_err(LogReadError::CorruptRun)?;
-    writer.write_all(b"\n")?;
+    let bytes = LogSerializer::Postcard
+        .to_vec(entry)
+        .map_err(|error| LogReadError::CorruptRun(error.to_string()))?;
+    let len = u32::try_from(bytes.len())
+        .map_err(|_| LogReadError::CorruptRun("sorted run entry is too large".into()))?;
+    writer.write_all(&len.to_le_bytes())?;
+    writer.write_all(&bytes)?;
     Ok(())
 }
-fn read_entry(reader: &mut impl BufRead) -> Result<Option<RunEntry>, LogReadError> {
-    let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
-        return Ok(None);
+fn read_entry(reader: &mut impl Read) -> Result<Option<RunEntry>, LogReadError> {
+    let mut len = [0_u8; 4];
+    let mut filled = 0;
+    while filled < len.len() {
+        let count = reader.read(&mut len[filled..])?;
+        if count == 0 {
+            if filled == 0 {
+                return Ok(None);
+            }
+            return Err(LogReadError::CorruptRun(
+                "truncated sorted run length".into(),
+            ));
+        }
+        filled += count;
     }
-    serde_json::from_str(&line)
+    let mut bytes = vec![0_u8; u32::from_le_bytes(len) as usize];
+    reader
+        .read_exact(&mut bytes)
+        .map_err(|error| LogReadError::CorruptRun(error.to_string()))?;
+    LogSerializer::Postcard
+        .deserialize(&bytes)
         .map(Some)
-        .map_err(LogReadError::CorruptRun)
+        .map_err(|error| LogReadError::CorruptRun(error.to_string()))
 }
 fn spill(chunk: &mut Vec<RunEntry>) -> Result<TempRun, LogReadError> {
     chunk.sort_by_key(RunEntry::key);
@@ -195,7 +311,7 @@ enum Source {
     },
 }
 
-/// Bounded-memory snapshot of a JSON-lines log. Sorting holds at most one chunk
+/// Bounded-memory snapshot of a log file. Sorting holds at most one chunk
 /// and two merge heads; a binary merge hierarchy bounds open file descriptors.
 /// Already sorted inputs use a single snapshot pass without merge sorting.
 /// Metadata/channel dictionaries are retained. Equal times preserve file order.
@@ -206,64 +322,59 @@ pub struct SortedLogStreamReader {
     entry_count: usize,
     first_time: Option<FrameworkTime>,
     peeked: Option<OwnedLogEntry>,
+    serializer: LogSerializer,
     failed: bool,
 }
 impl SortedLogStreamReader {
     pub fn from_path(path: &Path, sort_batch_size: usize) -> Result<Self, LogReadError> {
-        Self::from_reader(BufReader::new(File::open(path)?), sort_batch_size)
+        let format = crate::log_file::LogFileFormat::from_path(path)
+            .map_err(|error| LogReadError::Invalid(error.to_string()))?;
+        Self::from_reader_with_serializer(
+            BufReader::new(File::open(path)?),
+            sort_batch_size,
+            format.serializer(),
+        )
     }
-    pub fn from_reader(
-        mut input: impl BufRead,
+    pub fn from_reader(input: impl BufRead, sort_batch_size: usize) -> Result<Self, LogReadError> {
+        Self::from_reader_with_serializer(input, sort_batch_size, LogSerializer::Json)
+    }
+    pub fn from_postcard_reader(
+        input: impl BufRead,
         sort_batch_size: usize,
+    ) -> Result<Self, LogReadError> {
+        Self::from_reader_with_serializer(input, sort_batch_size, LogSerializer::Postcard)
+    }
+    pub fn from_reader_with_serializer(
+        input: impl BufRead,
+        sort_batch_size: usize,
+        serializer: LogSerializer,
     ) -> Result<Self, LogReadError> {
         if sort_batch_size == 0 {
             return Err(LogReadError::Invalid(
                 "sort batch size must be positive".into(),
             ));
         }
+        let mut input = Input::new(input, serializer)?;
         let mut channels = HashSet::new();
         let mut artifacts = HashMap::new();
         let mut count = 0_usize;
-        let mut line_number = 0;
-        let mut line = String::new();
         let (snapshot, file) = temporary()?;
         let mut writer = BufWriter::new(file);
         let mut sorted = true;
         let mut previous = None;
-        loop {
-            line.clear();
-            if input.read_line(&mut line)? == 0 {
-                break;
-            }
-            line_number += 1;
-            if line.trim().is_empty() {
-                continue;
-            }
-            match serde_json::from_str::<Row>(&line).map_err(|source| LogReadError::Json {
-                line: line_number,
-                source,
-            })? {
-                Row::Artifact(artifact) => {
-                    if artifacts.contains_key(&artifact.artifact)
-                        && artifact.artifact
-                            != crate::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT
+        while let Some(record) = input.next()? {
+            match record {
+                InputRecord::Artifact { name, body } => {
+                    if artifacts.contains_key(&name)
+                        && name != crate::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT
                     {
                         return Err(LogReadError::Invalid(format!(
-                            "duplicate artifact '{}' at line {line_number}",
-                            artifact.artifact
+                            "duplicate artifact '{name}'"
                         )));
                     }
-                    artifacts.insert(
-                        artifact.artifact,
-                        serde_json::to_vec(&artifact.body).map_err(|source| {
-                            LogReadError::Json {
-                                line: line_number,
-                                source,
-                            }
-                        })?,
-                    );
+                    artifacts.insert(name, body);
                 }
-                Row::Message(entry) => {
+                InputRecord::Message(entry) => {
                     validate(&entry)?;
                     channels.insert(entry.channel_name.clone());
                     let time = entry.header.published_at;
@@ -297,21 +408,30 @@ impl SortedLogStreamReader {
                 _run: run,
             }
         };
-        Self::initialize(source, channels, artifacts, count)
+        Self::initialize(source, channels, artifacts, count, serializer)
     }
     /// In-memory fixture alternative with the same stable ordering and validation.
     pub fn from_entries(
+        entries: Vec<OwnedLogEntry>,
+        artifacts: HashMap<String, Vec<u8>>,
+    ) -> Result<Self, LogReadError> {
+        Self::from_entries_with_serializer(entries, artifacts, LogSerializer::Json)
+    }
+    pub fn from_entries_with_serializer(
         mut entries: Vec<OwnedLogEntry>,
         artifacts: HashMap<String, Vec<u8>>,
+        serializer: LogSerializer,
     ) -> Result<Self, LogReadError> {
         let mut channels = HashSet::new();
         for entry in &entries {
             validate(entry)?;
             channels.insert(entry.channel_name.clone());
         }
-        for (name, body) in &artifacts {
-            serde_json::from_slice::<serde_json::Value>(body)
-                .map_err(|e| LogReadError::Invalid(format!("artifact '{name}': {e}")))?;
+        if serializer == LogSerializer::Json {
+            for (name, body) in &artifacts {
+                serde_json::from_slice::<serde_json::Value>(body)
+                    .map_err(|e| LogReadError::Invalid(format!("artifact '{name}': {e}")))?;
+            }
         }
         entries.sort_by_key(|entry| entry.header.published_at);
         let count = entries.len();
@@ -320,6 +440,7 @@ impl SortedLogStreamReader {
             channels,
             artifacts,
             count,
+            serializer,
         )
     }
     fn initialize(
@@ -327,6 +448,7 @@ impl SortedLogStreamReader {
         channels: HashSet<callback::ChannelName>,
         artifacts: HashMap<String, Vec<u8>>,
         entry_count: usize,
+        serializer: LogSerializer,
     ) -> Result<Self, LogReadError> {
         let mut reader = Self {
             source,
@@ -335,6 +457,7 @@ impl SortedLogStreamReader {
             entry_count,
             first_time: None,
             peeked: None,
+            serializer,
             failed: false,
         };
         reader.advance()?;
@@ -363,8 +486,14 @@ impl SortedLogStreamReader {
     pub fn channel_names(&self) -> &HashSet<callback::ChannelName> {
         &self.channels
     }
+    pub fn serializer(&self) -> LogSerializer {
+        self.serializer
+    }
     pub fn intern_tables(&self) -> Result<crate::InternTables, crate::BoxedLogError> {
-        crate::intern_tables::decode_intern_tables(self.artifact(crate::INTERN_TABLES_ARTIFACT))
+        crate::intern_tables::decode_intern_tables(
+            &self.serializer,
+            self.artifact(crate::INTERN_TABLES_ARTIFACT),
+        )
     }
     pub fn artifact(&self, name: &str) -> Option<&[u8]> {
         self.artifacts.get(name).map(Vec::as_slice)

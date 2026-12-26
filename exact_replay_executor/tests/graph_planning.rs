@@ -133,7 +133,7 @@ fn automatic_exact_bindings_restore_distinct_windows_and_reordered_publishers() 
             .unwrap();
         assert!(report.is_exact(), "{report:?}");
         assert_eq!(report.consumed_executions(), 6);
-        let forwarded = callback::Forwarded::<bool,SourcePtr<'_,Value>>::deserialize_with_ctx(&serde_json::to_vec(&serde_json::json!([
+        let forwarded = callback::Forwarded::<bool,SourcePtr<'_,Value>>::deserialize_with_ctx(&callback::loggable::LogSerializer::Json, &serde_json::to_vec(&serde_json::json!([
             true, [["source", { "published_at": { "nanoseconds": 0 }, "publisher_index": 0, "batch_index": 0 }]]
         ])).unwrap(), &cache).unwrap();
         assert_eq!(forwarded.forwarded_messages.message.0, 11);
@@ -394,6 +394,7 @@ fn heterogeneous_bundles_replay_logged_and_reproduced_sources() {
                             .unwrap(),
                         move |bytes| {
                             callback::Forwarded::<bool, PairSources<'_>>::deserialize_with_ctx(
+                                &callback::loggable::LogSerializer::Json,
                                 bytes,
                                 (&left, &right),
                             )
@@ -572,7 +573,9 @@ fn borrowed_forwarding_replays_logged_and_reproduced_source_caches() {
                             .unwrap(),
                         move |bytes| {
                             callback::Forwarded::<bool, SourcePtr<'_, u64>>::deserialize_with_ctx(
-                                bytes, &cache,
+                                &callback::loggable::LogSerializer::Json,
+                                bytes,
+                                &cache,
                             )
                         },
                     )
@@ -590,11 +593,16 @@ fn borrowed_forwarding_replays_logged_and_reproduced_source_caches() {
 }
 impl callback::loggable::Loggable for Contextual {
     type Context<'a> = &'a u64;
-    fn serialize(&self, writer: &mut dyn Write) -> Result<(), callback::loggable::SerializeError> {
+    fn serialize(
+        &self,
+        _serializer: &callback::loggable::LogSerializer,
+        writer: &mut dyn Write,
+    ) -> Result<(), callback::loggable::SerializeError> {
         write!(writer, "{}", self.0)?;
         Ok(())
     }
     fn deserialize_with_ctx<'a>(
+        _serializer: &callback::loggable::LogSerializer,
         _: &[u8],
         value: &'a u64,
     ) -> Result<Self, callback::loggable::DeserializeError>

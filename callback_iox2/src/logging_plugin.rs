@@ -16,7 +16,7 @@ impl<'a> Iox2LoggingCaptureExt<'a> for Capture<'a> {
     where
         T: Loggable + std::fmt::Debug + ZeroCopySend + Send + Sync + 'static,
     {
-        Capture::from_serialized(Box::new(IpcCapture(subscriber)))
+        Capture::from_serialized(Box::new(IpcCapture::new(subscriber)))
     }
 }
 

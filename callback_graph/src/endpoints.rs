@@ -249,11 +249,19 @@ mod tests {
     struct Value(u8);
     impl Loggable for Value {
         type Context<'a> = ();
-        fn serialize(&self, writer: &mut dyn std::io::Write) -> Result<(), SerializeError> {
+        fn serialize(
+            &self,
+            _serializer: &callback::loggable::LogSerializer,
+            writer: &mut dyn std::io::Write,
+        ) -> Result<(), SerializeError> {
             writer.write_all(&[self.0])?;
             Ok(())
         }
-        fn deserialize_with_ctx<'a>(bytes: &[u8], _: ()) -> Result<Self, DeserializeError>
+        fn deserialize_with_ctx<'a>(
+            _serializer: &callback::loggable::LogSerializer,
+            bytes: &[u8],
+            _: (),
+        ) -> Result<Self, DeserializeError>
         where
             Self: 'a,
         {

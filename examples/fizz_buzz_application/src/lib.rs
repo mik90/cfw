@@ -64,10 +64,7 @@ pub fn with_recording<R>(
     let (graph, metadata, execution_captures) = log_storage.attach(graph)?;
     let mut captures = captures.bind(&bindings)?;
     captures.extend(execution_captures);
-    let writer = logging::log_file_json::JsonLogFileWriter::new(std::io::BufWriter::new(
-        std::fs::File::create(path)?,
-    ));
-    let session = LogSession::new(writer, captures).with_execution_log(metadata)?;
+    let session = LogSession::open(path, captures)?.with_execution_log(metadata)?;
     run(graph, session, collected)
 }
 

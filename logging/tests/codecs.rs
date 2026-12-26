@@ -6,12 +6,14 @@ impl Loggable for Wire {
     type Context<'a> = ();
     fn serialize(
         &self,
+        _serializer: &callback::loggable::LogSerializer,
         writer: &mut dyn std::io::Write,
     ) -> Result<(), callback::loggable::SerializeError> {
         writer.write_all(&self.0.to_le_bytes())?;
         Ok(())
     }
     fn deserialize_with_ctx<'a>(
+        _serializer: &callback::loggable::LogSerializer,
         bytes: &[u8],
         _: (),
     ) -> Result<Self, callback::loggable::DeserializeError>
@@ -41,7 +43,12 @@ fn custom_codec_and_nonclone_payload_work_without_serde() {
     replay.inject(header, &42_u64.to_le_bytes()).unwrap();
     let messages = capture.drain_to_vec().unwrap();
     assert_eq!(messages[0].0, header);
-    assert_eq!(Wire::deserialize(&messages[0].1).unwrap().0, 42);
+    assert_eq!(
+        Wire::deserialize(&callback::loggable::LogSerializer::Json, &messages[0].1)
+            .unwrap()
+            .0,
+        42
+    );
 }
 
 #[cfg(feature = "serde")]
@@ -66,7 +73,9 @@ fn forwarded_decode_retains_source_arena_without_cloning_payload_or_owning_log()
     let source = tap.input_forwardable().pop().unwrap();
     let forward = Forwarded::new(true, source.clone());
     let mut encoded = Vec::new();
-    forward.serialize(&mut encoded).unwrap();
+    forward
+        .serialize(&callback::loggable::LogSerializer::Json, &mut encoded)
+        .unwrap();
     assert!(
         !String::from_utf8(encoded.clone())
             .unwrap()
@@ -87,7 +96,7 @@ fn forwarded_decode_retains_source_arena_without_cloning_payload_or_owning_log()
                 Forwarded::<
                         bool,
                         callback::ArenaReaderPtr<'_, callback::message::Message<Source>>,
-                    >::deserialize_with_ctx(bytes, &log)
+                    >::deserialize_with_ctx(&callback::loggable::LogSerializer::Json, bytes, &log)
             })
             .unwrap();
         replay

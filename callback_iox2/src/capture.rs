@@ -2,7 +2,10 @@
 use crate::plan::Iox2GraphBindingsExt;
 use crate::plan::Iox2GraphPlanExt;
 use crate::subscriber::Iox2Subscriber;
-use callback::{loggable::Loggable, message::MessageHeader};
+use callback::{
+    loggable::{LogSerializer, Loggable},
+    message::MessageHeader,
+};
 use callback_graph::capture::{
     CaptureBinding, CaptureDeclaration, CaptureError, CaptureFailureKind, CaptureVisitor,
     OutputBinding, OutputSink, SerializedCapture, failure,
@@ -12,19 +15,33 @@ use iceoryx2::prelude::ZeroCopySend;
 use std::fmt::Debug;
 use std::marker::PhantomData;
 
-pub struct IpcCapture<T: Debug + ZeroCopySend + Send + Sync + 'static>(pub Iox2Subscriber<T>);
+pub struct IpcCapture<T: Debug + ZeroCopySend + Send + Sync + 'static> {
+    pub subscriber: Iox2Subscriber<T>,
+    serializer: LogSerializer,
+}
+impl<T: Debug + ZeroCopySend + Send + Sync + 'static> IpcCapture<T> {
+    pub fn new(subscriber: Iox2Subscriber<T>) -> Self {
+        Self {
+            subscriber,
+            serializer: LogSerializer::default(),
+        }
+    }
+}
 impl<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static> SerializedCapture
     for IpcCapture<T>
 {
     fn channel(&self) -> &str {
-        self.0.channel_name()
+        self.subscriber.channel_name()
+    }
+    fn set_serializer(&mut self, serializer: LogSerializer) {
+        self.serializer = serializer;
     }
     fn loss_counts(&self) -> (usize, usize, usize) {
-        (0, 0, self.0.receive_errors())
+        (0, 0, self.subscriber.receive_errors())
     }
     fn drain(&mut self, visit: &mut CaptureVisitor<'_>) -> Result<(), CaptureError> {
-        self.0.update();
-        if self.0.receive_errors() != 0 {
+        self.subscriber.update();
+        if self.subscriber.receive_errors() != 0 {
             return Err(failure(
                 CaptureFailureKind::Receive,
                 None,
@@ -32,13 +49,16 @@ impl<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static> SerializedCaptu
             ));
         }
         let mut result = Ok(());
-        self.0.inspect_messages(|_, message| {
+        self.subscriber.inspect_messages(|_, message| {
             if result.is_ok() {
                 result = (|| {
                     let mut body = Vec::new();
-                    message.message.serialize(&mut body).map_err(|e| {
-                        failure(CaptureFailureKind::Serialization, Some(message.header), e)
-                    })?;
+                    message
+                        .message
+                        .serialize(&self.serializer, &mut body)
+                        .map_err(|e| {
+                            failure(CaptureFailureKind::Serialization, Some(message.header), e)
+                        })?;
                     visit(message.header, &body)
                         .map_err(|e| failure(CaptureFailureKind::Write, Some(message.header), e))
                 })();
@@ -73,7 +93,7 @@ fn declare<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static>(
     let subscriber = plan.iox2::<T>(channel)?.subscriber(capacity);
     let channel = channel.to_owned();
     Ok(Box::new(move |bindings| {
-        Ok(Box::new(IpcCapture(
+        Ok(Box::new(IpcCapture::new(
             bindings.ipc::<T>(&channel)?.take_subscriber(&subscriber)?,
         )))
     }))
@@ -129,7 +149,7 @@ where
 {
     publisher.observe(move |header: MessageHeader, payload: &T| {
         let mut body = Vec::new();
-        match payload.serialize(&mut body) {
+        match payload.serialize(&sink.serializer(), &mut body) {
             Ok(()) => sink.captured(header, body),
             Err(error) => sink.failed(error),
         }

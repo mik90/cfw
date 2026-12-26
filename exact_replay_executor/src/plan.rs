@@ -1,12 +1,14 @@
 use crate::{ExactReplayStepError, OutputCapture};
 use callback::{
-    ChannelBindings, ChannelPlan, PublisherKey, StorageError, SubscriberKey, loggable::Loggable,
+    ChannelBindings, ChannelPlan, PublisherKey, StorageError, SubscriberKey,
+    loggable::{LogSerializer, Loggable},
     message::MessageHeader,
 };
 use logging::{BoxedLogError, ReplaySource};
 use std::collections::BTreeMap;
 
-type Decoder<'a, T> = std::sync::Arc<dyn Fn(&[u8]) -> Result<T, BoxedLogError> + Send + Sync + 'a>;
+type Decoder<'a, T> =
+    std::sync::Arc<dyn Fn(LogSerializer, &[u8]) -> Result<T, BoxedLogError> + Send + Sync + 'a>;
 /// Bounded arena storage for forwarded-source resolution, declared in the same
 /// source channel plan before allocating the graph.
 pub struct SourceCachePlan<T> {
@@ -34,7 +36,17 @@ impl<T> SourceCachePlan<T> {
         T: Send + Sync + 'static,
         for<'ctx> T: Loggable<Context<'ctx> = ()>,
     {
-        self.bind_with_decoder(bindings, T::deserialize)
+        Ok(SourceCache {
+            data: std::sync::Arc::new(std::sync::Mutex::new(CacheData {
+                publisher: bindings.take_publisher(&self.publisher)?,
+                subscriber: bindings.take_subscriber(&self.subscriber)?,
+                messages: Vec::new(),
+                capacity: self.capacity,
+            })),
+            decode: std::sync::Arc::new(move |serializer, bytes| {
+                T::deserialize(&serializer, bytes)
+            }),
+        })
     }
     pub fn bind_with_decoder<'a>(
         self,
@@ -51,7 +63,7 @@ impl<T> SourceCachePlan<T> {
                 messages: Vec::new(),
                 capacity: self.capacity,
             })),
-            decode: std::sync::Arc::new(decode),
+            decode: std::sync::Arc::new(move |_, bytes| decode(bytes)),
         })
     }
 }
@@ -90,8 +102,13 @@ impl<T> Clone for SourceCache<'_, T> {
     }
 }
 impl<'a, T> SourceCache<'a, T> {
-    pub fn load(&self, header: MessageHeader, bytes: &[u8]) -> Result<(), BoxedLogError> {
-        let value = (self.decode)(bytes)?;
+    pub fn load(
+        &self,
+        serializer: LogSerializer,
+        header: MessageHeader,
+        bytes: &[u8],
+    ) -> Result<(), BoxedLogError> {
+        let value = (self.decode)(serializer, bytes)?;
         let mut data = self.data.lock().unwrap();
         if data.messages.iter().any(|m| m.header == header) {
             return Err("duplicate forwarded-source header".into());
@@ -181,7 +198,7 @@ impl<M: Send + Sync + 'static, S: callback::ForwardedSources> BundleReplayInputP
     }
 }
 pub(crate) type CacheLoader<'a> =
-    Box<dyn FnMut(MessageHeader, &[u8]) -> Result<(), BoxedLogError> + Send + 'a>;
+    Box<dyn FnMut(LogSerializer, MessageHeader, &[u8]) -> Result<(), BoxedLogError> + Send + 'a>;
 /// Bindings use callback names and callback endpoint ordinals, not channel indices.
 #[derive(Default)]
 pub struct ReplayBindings<'a> {
@@ -229,7 +246,7 @@ impl<'a> ReplayBindings<'a> {
     pub fn add_cache(
         &mut self,
         channel: impl Into<callback::ChannelName>,
-        load: impl FnMut(MessageHeader, &[u8]) -> Result<(), BoxedLogError> + Send + 'a,
+        load: impl FnMut(LogSerializer, MessageHeader, &[u8]) -> Result<(), BoxedLogError> + Send + 'a,
     ) -> Result<(), ExactReplayStepError> {
         let channel = channel.into();
         if self.caches.contains_key(&channel) {
@@ -239,5 +256,13 @@ impl<'a> ReplayBindings<'a> {
         }
         self.caches.insert(channel, Box::new(load));
         Ok(())
+    }
+    pub fn set_serializer(&mut self, serializer: LogSerializer) {
+        for source in self.inputs.values_mut() {
+            source.set_serializer(serializer);
+        }
+        for capture in self.outputs.values_mut() {
+            capture.set_serializer(serializer);
+        }
     }
 }
