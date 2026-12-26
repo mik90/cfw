@@ -4,7 +4,7 @@ use crate::time::FrameworkTime;
 /// Within a channel, publications are keyed by timestamp, publisher index and
 /// batch index. Separate batches from one publisher at an identical timestamp
 /// collide and are rejected by exact replay.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[repr(C)]
 pub struct MessageHeader {

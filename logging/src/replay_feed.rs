@@ -1,10 +1,10 @@
 //! Shared streaming input selection for simulated and wall-clock-paced replay.
 use crate::{BoxedLogError, OwnedLogEntry, ReplaySource, SortedLogStreamReader};
 use callback::{ChannelName, execution_log_schema::*, time::FrameworkTime};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{HashMap, HashSet};
 pub struct ReplayFeed<'a> {
     reader: SortedLogStreamReader,
-    sources: BTreeMap<ChannelName, ReplaySource<'a>>,
+    sources: HashMap<ChannelName, ReplaySource<'a>>,
     descriptor: Option<ExecutionDescriptor>,
     denied: HashSet<ChannelName>,
     pending: Option<OwnedLogEntry>,
@@ -22,7 +22,7 @@ impl<'a> ReplayFeed<'a> {
             reader.artifact(crate::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT),
         )?;
         let serializer = reader.serializer();
-        let mut map = BTreeMap::new();
+        let mut map = HashMap::new();
         for mut source in sources {
             let name = ChannelName::new(source.channel());
             if name.as_str() == EXECUTION_LOG_CHANNEL {

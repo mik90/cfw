@@ -1,17 +1,17 @@
 //! Channel-wide replay source planning.
 use callback_graph::{BuildError, GraphBindings, GraphPlan};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 #[derive(Clone, Debug)]
 pub struct ReplayOptions {
     pub capacity: usize,
-    pub excluded_channels: BTreeSet<callback::ChannelName>,
+    pub excluded_channels: HashSet<callback::ChannelName>,
 }
 impl ReplayOptions {
     pub fn new(capacity: usize) -> Self {
         Self {
             capacity,
-            excluded_channels: BTreeSet::new(),
+            excluded_channels: HashSet::new(),
         }
     }
     pub fn exclude(mut self, channel: impl Into<callback::ChannelName>) -> Self {
@@ -45,7 +45,7 @@ impl ReplayOptions {
 /// ```
 pub struct GraphReplayPlan {
     plan: callback_graph::replay::ReplayPlan,
-    excluded: BTreeSet<callback::ChannelName>,
+    excluded: HashSet<callback::ChannelName>,
 }
 impl GraphReplayPlan {
     pub fn declare(
@@ -92,7 +92,7 @@ impl GraphReplayPlan {
     pub fn channels(&self) -> &[callback::ChannelName] {
         self.plan.channels()
     }
-    pub fn excluded_channels(&self) -> &BTreeSet<callback::ChannelName> {
+    pub fn excluded_channels(&self) -> &HashSet<callback::ChannelName> {
         &self.excluded
     }
     pub fn bind<'a>(
@@ -108,7 +108,7 @@ impl GraphReplayPlan {
         bindings: &GraphBindings<'a>,
         reader: crate::SortedLogStreamReader,
     ) -> Result<crate::ReplayFeed<'a>, crate::BoxedLogError> {
-        let excluded = self.excluded.iter().cloned().collect();
-        crate::ReplayFeed::new(reader, self.bind(bindings)?, excluded)
+        let Self { plan, excluded } = self;
+        crate::ReplayFeed::new(reader, plan.bind(bindings)?, excluded)
     }
 }

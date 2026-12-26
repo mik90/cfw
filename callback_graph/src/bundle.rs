@@ -7,7 +7,7 @@ use callback::{Forwarded, ForwardedSources, PublisherKey, SubscriberKey};
 use std::marker::PhantomData;
 use std::{
     any::{Any, TypeId},
-    collections::BTreeMap,
+    collections::{HashMap, HashSet},
 };
 
 type Value<'a, M, S> = Forwarded<M, <S as ForwardedSources>::Bound<'a>>;
@@ -179,7 +179,7 @@ impl GraphPlan {
                 "output '{output}': every source field requires a forwarding mapping"
             )));
         }
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = HashSet::new();
         for &(field, input, _, ty) in fields {
             if !seen.insert(field)
                 || !expected
@@ -207,8 +207,8 @@ impl GraphPlan {
         fn budget(
             name: &str,
             plan: &mut GraphPlan,
-            visiting: &mut std::collections::BTreeSet<String>,
-            done: &mut BTreeMap<String, usize>,
+            visiting: &mut HashSet<String>,
+            done: &mut HashMap<String, usize>,
         ) -> Result<usize, BuildError> {
             if let Some(value) = done.get(name) {
                 return Ok(*value);
@@ -245,7 +245,7 @@ impl GraphPlan {
             .iter()
             .map(|edge| edge.source_channel.clone())
             .collect();
-        let mut done = BTreeMap::new();
+        let mut done = HashMap::new();
         for source in sources {
             budget(&source, self, &mut Default::default(), &mut done)?;
         }

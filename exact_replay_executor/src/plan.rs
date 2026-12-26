@@ -5,7 +5,7 @@ use callback::{
     message::MessageHeader,
 };
 use logging::{BoxedLogError, ReplaySource};
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 type Decoder<'a, T> =
     std::sync::Arc<dyn Fn(LogSerializer, &[u8]) -> Result<T, BoxedLogError> + Send + Sync + 'a>;
@@ -202,9 +202,9 @@ pub(crate) type CacheLoader<'a> =
 /// Bindings use callback names and callback endpoint ordinals, not channel indices.
 #[derive(Default)]
 pub struct ReplayBindings<'a> {
-    pub(crate) inputs: BTreeMap<Endpoint, ReplaySource<'a>>,
-    pub(crate) outputs: BTreeMap<Endpoint, OutputCapture>,
-    pub(crate) caches: BTreeMap<callback::ChannelName, CacheLoader<'a>>,
+    pub(crate) inputs: HashMap<Endpoint, ReplaySource<'a>>,
+    pub(crate) outputs: HashMap<Endpoint, OutputCapture>,
+    pub(crate) caches: HashMap<callback::ChannelName, CacheLoader<'a>>,
 }
 impl<'a> ReplayBindings<'a> {
     pub fn new() -> Self {

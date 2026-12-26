@@ -7,7 +7,7 @@ use callback::{
     loggable::{LogSerializer, Loggable},
     message::MessageHeader,
 };
-use std::{collections::BTreeSet, marker::PhantomData};
+use std::{collections::HashSet, marker::PhantomData};
 
 pub use output::{OutputBinding, OutputSink};
 
@@ -207,7 +207,7 @@ impl GraphPlan {
     pub fn declare_captures(
         &mut self,
         capacity: usize,
-        excluded: &BTreeSet<callback::ChannelName>,
+        excluded: &HashSet<callback::ChannelName>,
     ) -> Result<CapturePlan, BuildError> {
         if capacity == 0 {
             return Err(BuildError("capture capacity must be nonzero".into()));

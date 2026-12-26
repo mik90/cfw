@@ -11,7 +11,7 @@ use callback::{
 use callback_graph::{GraphBuilder, execution_log::ExecutionLogPublishers};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
-    collections::BTreeMap,
+    collections::HashMap,
     sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 };
 
@@ -158,7 +158,7 @@ fn execution_recording_is_allocation_free() {
         .with_execution_log(
             ExecutionLogModes::new(ExecutionLogMode::Full),
             ExecutionLogPublishers {
-                records: BTreeMap::from([
+                records: HashMap::from([
                     (
                         "ok".into(),
                         record_bindings

@@ -14,7 +14,7 @@ use callback::{
     time::FrameworkTime,
 };
 use std::{
-    collections::BTreeMap,
+    collections::HashMap,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -24,7 +24,7 @@ use std::{
 
 /// Publishers for every callback with execution logging enabled.
 pub struct ExecutionLogPublishers<'graph_storage> {
-    pub records: BTreeMap<CallbackName, Publisher<'graph_storage, ExecutionRecord>>,
+    pub records: HashMap<CallbackName, Publisher<'graph_storage, ExecutionRecord>>,
 }
 
 /// Persisted execution-log metadata. Contains no live records.

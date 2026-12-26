@@ -21,7 +21,7 @@ use crate::{
 };
 use callback::execution_log_schema::{Direction, TransportId, TransportKind};
 use callback_graph::{GraphBindings, GraphPlan, capture::OutputBinding, replay::SourceBinding};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 enum EndpointBinding {
     Input(SourceBinding),
@@ -103,7 +103,7 @@ impl ExactReplayPlan {
         let mut requests = Vec::new();
         let mut local_outputs = Vec::new();
         let mut remaining = endpoints.clone();
-        let mut names = BTreeSet::new();
+        let mut names = HashSet::new();
         for (index, callback) in descriptor.callbacks.iter().enumerate() {
             if !names.insert(&callback.name) {
                 return Err(ExactReplayStepError::Setup(
@@ -123,7 +123,7 @@ impl ExactReplayPlan {
                 )));
             }
             let mut ordinals = [0, 0];
-            let mut mapped = BTreeMap::new();
+            let mut mapped = HashMap::new();
             for endpoint in actual {
                 let direction = usize::from(endpoint.is_output());
                 mapped.insert((endpoint.is_output(), ordinals[direction]), endpoint);

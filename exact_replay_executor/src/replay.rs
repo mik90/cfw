@@ -11,7 +11,7 @@ use callback::{
 };
 use callback_graph::{BuiltGraph, GraphMetadata};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -90,11 +90,11 @@ pub struct ExactReplayExecutor<'graph_storage> {
     callbacks: Vec<Box<dyn Callback + 'graph_storage>>,
     callback_names: Vec<Arc<callback::CallbackName>>,
     mapping: Vec<Option<usize>>,
-    publishers: Vec<BTreeMap<usize, PublisherIndices>>,
+    publishers: Vec<HashMap<usize, PublisherIndices>>,
     metadata: GraphMetadata,
     log: ReplayLog,
     bindings: ReplayBindings<'graph_storage>,
-    reproduced: BTreeMap<Identity, Vec<u8>>,
+    reproduced: HashMap<Identity, Vec<u8>>,
     config: ExactReplayConfig,
     report: ReplayReport,
     cursor: usize,
@@ -153,7 +153,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         for (descriptor_index, descriptor) in log.descriptor.callbacks.iter().enumerate() {
             if log.is_skipped_index(descriptor_index) {
                 mapping.push(None);
-                publishers.push(BTreeMap::new());
+                publishers.push(HashMap::new());
                 continue;
             }
             let index = nodes
@@ -166,7 +166,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             let mut expected = descriptor.endpoints.clone();
             actual.sort_by_key(|p| (p.direction == Direction::Published, p.ordinal));
             expected.sort_by_key(|p| (p.direction == Direction::Published, p.ordinal));
-            let mut publisher_indices = BTreeMap::new();
+            let mut publisher_indices = HashMap::new();
             // Only publisher storage indices may differ between endpoint layouts.
             for (endpoint, recorded) in actual.iter_mut().zip(&expected) {
                 if let (Some(current), Some(index)) =
@@ -261,7 +261,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             metadata,
             log,
             bindings,
-            reproduced: BTreeMap::new(),
+            reproduced: HashMap::new(),
             config,
             report,
             cursor: 0,

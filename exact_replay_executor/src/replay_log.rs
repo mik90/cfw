@@ -4,7 +4,7 @@ use callback::{
     string_interner::CallbackId, time::FrameworkTime,
 };
 use logging::{LogFileReader, SortedLogStreamReader};
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{HashMap, HashSet};
 
 pub(crate) type Identity = (callback::ChannelName, MessageHeader);
 
@@ -12,7 +12,7 @@ pub struct ReplayLog {
     pub(crate) intern_tables: InternTables,
     pub(crate) descriptor: ExecutionDescriptor,
     pub(crate) executions: Vec<ExecutionRecord>,
-    pub(crate) payloads: BTreeMap<Identity, Vec<u8>>,
+    pub(crate) payloads: HashMap<Identity, Vec<u8>>,
     pub(crate) logged: HashSet<callback::ChannelName>,
     skipped_callbacks: HashSet<CallbackId>,
     serializer: LogSerializer,
@@ -124,7 +124,7 @@ impl ReplayLog {
             intern_tables: InternTables::default(),
             descriptor,
             executions: vec![],
-            payloads: BTreeMap::new(),
+            payloads: HashMap::new(),
             logged,
             skipped_callbacks,
             serializer,
@@ -171,12 +171,12 @@ impl ReplayLog {
         self.validate_replayed_executions()
     }
     fn validate_replayed_executions(&self) -> Result<(), ExactReplayStepError> {
-        let mut produced = BTreeSet::new();
+        let mut produced = HashSet::new();
         for record in &self.executions {
             if self.is_skipped_index(record.callback_id.index()) {
                 continue;
             }
-            let mut batch_indices = BTreeMap::<usize, u32>::new();
+            let mut batch_indices = HashMap::<usize, u32>::new();
             if record.outcome != Outcome::Committed {
                 return Err(ExactReplayStepError::InvalidLog(format!(
                     "cannot exactly replay {:?} execution",
@@ -309,7 +309,7 @@ impl ReplayLog {
     /// Upper bound for a source cache when reproducing this trace without extra
     /// publications. Includes logged source values and unlogged output identities.
     pub fn source_capacity(&self, channel: &str) -> usize {
-        let mut headers: BTreeSet<_> = self
+        let mut headers: HashSet<_> = self
             .payloads
             .keys()
             .filter(|(name, _)| name == channel)

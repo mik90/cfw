@@ -17,18 +17,18 @@
 //! ```
 use crate::Capture;
 use callback_graph::{BuildError, GraphBindings, GraphPlan, capture::CapturePlan};
-use std::collections::BTreeSet;
+use std::collections::HashSet;
 
 #[derive(Clone, Debug)]
 pub struct CaptureOptions {
     pub capacity: usize,
-    pub excluded_channels: BTreeSet<callback::ChannelName>,
+    pub excluded_channels: HashSet<callback::ChannelName>,
 }
 impl CaptureOptions {
     pub fn new(capacity: usize) -> Self {
         Self {
             capacity,
-            excluded_channels: BTreeSet::new(),
+            excluded_channels: HashSet::new(),
         }
     }
     /// Exclude a resolved channel name, including any callback-instance override.

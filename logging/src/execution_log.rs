@@ -10,7 +10,7 @@ use callback_graph::{
     BuildError, BuiltGraph,
     execution_log::{ExecutionLogMetadata, ExecutionLogPublishers},
 };
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 /// Configuration for execution logging.
 ///
@@ -48,7 +48,7 @@ impl ExecutionLogOptions {
 pub struct ExecutionLogPlan {
     modes: ExecutionLogModes,
     record_plan: ChannelPlan<ExecutionRecord>,
-    record_publishers: BTreeMap<String, PublisherKey<ExecutionRecord>>,
+    record_publishers: HashMap<String, PublisherKey<ExecutionRecord>>,
     record_capture: SubscriberKey<ExecutionRecord>,
 }
 
@@ -73,7 +73,7 @@ impl ExecutionLogPlan {
         }
 
         let mut record_plan = ChannelPlan::<ExecutionRecord>::new(EXECUTION_LOG_CHANNEL);
-        let mut record_publishers = BTreeMap::new();
+        let mut record_publishers = HashMap::new();
         for name in graph.metadata().callback_names.names() {
             if options.modes.mode_for(name) == ExecutionLogMode::Off {
                 continue;
@@ -110,7 +110,7 @@ impl ExecutionLogPlan {
 pub struct ExecutionLogStorage {
     records: ChannelStorage<ExecutionRecord>,
     modes: ExecutionLogModes,
-    record_publishers: BTreeMap<String, PublisherKey<ExecutionRecord>>,
+    record_publishers: HashMap<String, PublisherKey<ExecutionRecord>>,
     record_capture: SubscriberKey<ExecutionRecord>,
 }
 
@@ -127,7 +127,7 @@ impl ExecutionLogStorage {
         BuildError,
     > {
         let records = self.records.bind();
-        let mut record_publishers = BTreeMap::new();
+        let mut record_publishers = HashMap::new();
         for (name, key) in &self.record_publishers {
             record_publishers.insert(name.into(), records.take_publisher(key)?);
         }

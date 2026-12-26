@@ -10,7 +10,7 @@ use callback::{
 use std::{
     any::{Any, TypeId},
     cell::RefCell,
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     marker::PhantomData,
     ops::Range,
     sync::Arc,
@@ -871,7 +871,7 @@ impl GraphStorage {
     }
 }
 pub struct GraphBindings<'a> {
-    pub(crate) channels: BTreeMap<ChannelName, Box<dyn plugin::ChannelBindingExt + 'a>>,
+    pub(crate) channels: HashMap<ChannelName, Box<dyn plugin::ChannelBindingExt + 'a>>,
     pub(crate) plugins: Vec<Box<dyn plugin::PluginBindings>>,
 }
 impl<'a> GraphBindings<'a> {

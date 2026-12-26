@@ -8,7 +8,7 @@ use core::{
 #[cfg(feature = "std")]
 use libc::{self, CLOCK_MONOTONIC};
 /// Monotonic clock with fixed size
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[repr(C)]
 pub struct FrameworkTime {
