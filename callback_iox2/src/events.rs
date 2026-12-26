@@ -166,7 +166,7 @@ impl InputEndpoint for Iox2EventSubscriber<'_> {
         let pending_len = self.subscriber.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.subscriber.channel_name().as_str(),
+            channel: self.subscriber.channel_name(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,

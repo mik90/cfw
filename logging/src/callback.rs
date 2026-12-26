@@ -50,7 +50,7 @@ impl InputEndpointView for TriggerView<'_, '_> {
         let pending = self.0.pending();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel().as_str(),
+            channel: self.0.channel(),
             required: false,
             trigger: true,
             ready,

@@ -264,7 +264,7 @@ impl<T> InputEndpoint for Subscriber<'_, T> {
         let pending_len = self.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.channel_name().as_str(),
+            channel: self.channel_name(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,
@@ -329,7 +329,7 @@ impl<T> InputEndpoint for Optional<Subscriber<'_, T>> {
         let pending_len = self.0.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel_name().as_str(),
+            channel: self.0.channel_name(),
             required: false,
             trigger: self.triggers_execution(),
             ready: prepared_len > 0,
@@ -402,7 +402,7 @@ impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
         let pending_len = self.0.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.0.channel_name().as_str(),
+            channel: self.0.channel_name(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: self.required_ready(),
@@ -501,7 +501,7 @@ impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
         let pending_len = self.subscriber.pending_len();
         ReadinessSnapshot {
             input_index,
-            channel: self.subscriber.channel_name().as_str(),
+            channel: self.subscriber.channel_name(),
             required: self.is_required(),
             trigger: self.triggers_execution(),
             ready: self.required_ready(),

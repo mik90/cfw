@@ -1,14 +1,14 @@
 //! Human-readable snapshots of callback input state.
 use core::fmt;
 
-use crate::{Callback, visit_readiness_snapshots};
+use crate::{Callback, ChannelName, visit_readiness_snapshots};
 
 /// The observable state of one callback input.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadinessSnapshot<'a> {
     /// Position of the input in the callback's declaration order.
     pub input_index: usize,
-    pub channel: &'a str,
+    pub channel: &'a ChannelName,
     /// Whether this input gates the callback's scheduling readiness.
     pub required: bool,
     /// Whether this input's own trigger policy can request execution.
@@ -111,7 +111,7 @@ impl fmt::Display for CallbackReadinessSnapshot<'_> {
                 f.write_str("\n")?;
                 write_spaces(f, self.indent + 2)?;
                 write!(f, "[{}] channel=", snapshot.input_index)?;
-                style.write_channel_name(f, snapshot.channel)?;
+                style.write_channel_name(f, snapshot.channel.as_str())?;
                 f.write_str(" required=")?;
                 style.write_value(f, yes_no(snapshot.required))?;
                 f.write_str(" trigger=")?;
