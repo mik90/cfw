@@ -87,11 +87,13 @@ impl ExactReplayPlan {
         log: &ReplayLog,
         endpoints: &std::collections::BTreeSet<ExplicitReplayEndpoint>,
     ) -> Result<Self, ExactReplayStepError> {
+        log.validate_replayed()?;
         let descriptor = log.descriptor_ref();
         let replayed = descriptor
             .callbacks
             .iter()
-            .filter(|callback| !callback.skip_replay)
+            .enumerate()
+            .filter(|(index, _)| log.is_replayed_index(*index))
             .count();
         if plan.callback_names().count() != replayed {
             return Err(ExactReplayStepError::Setup(
@@ -102,13 +104,13 @@ impl ExactReplayPlan {
         let mut local_outputs = Vec::new();
         let mut remaining = endpoints.clone();
         let mut names = BTreeSet::new();
-        for callback in &descriptor.callbacks {
+        for (index, callback) in descriptor.callbacks.iter().enumerate() {
             if !names.insert(&callback.name) {
                 return Err(ExactReplayStepError::Setup(
                     "duplicate recorded callback name".into(),
                 ));
             }
-            if callback.skip_replay {
+            if log.is_skipped_index(index) {
                 continue;
             }
             let actual = plan

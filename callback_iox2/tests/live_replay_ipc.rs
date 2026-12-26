@@ -225,7 +225,6 @@ fn recorded_events_broadcast_on_the_mirror_channel() {
                         publisher_index: None,
                     },
                 ],
-                skip_replay: false,
             })
             .collect(),
         logged_channels: vec![channel.clone().into(), mirror.clone()],

@@ -3,7 +3,7 @@
 //! Declare captures and flush-event subscribers before allocating storage. Build
 //! the workload graph, create a LoggingScope, and append periodic or event logger
 //! callbacks before planning execution logging so the logger callbacks themselves
-//! are recorded and marked to be skipped by replay. Release the graph or executor
+//! are recorded. Release the graph or executor
 //! before calling LoggingScope::finish. Keeping a LoggingStatus clone also makes
 //! final best-effort cleanup errors observable after scope destruction.
 //!
@@ -25,6 +25,14 @@ use std::{
     },
     time::Duration,
 };
+
+/// Prefix of the logger callbacks appended by [`LoggingScope::attach_periodic`]
+/// and [`LoggingScope::attach_event`].
+pub const LOGGING_CALLBACK_PREFIX: &str = "LoggingCallback[";
+
+pub fn is_logging_callback(name: &str) -> bool {
+    name.starts_with(LOGGING_CALLBACK_PREFIX)
+}
 
 #[derive(Clone)]
 pub struct LoggingStatus {
@@ -181,8 +189,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
     }
     /// Attach execution-log metadata after logger callbacks are already in the graph.
     /// Execution captures may be supplied separately when they were planned after
-    /// this scope was created. Logger callbacks are recorded like workload callbacks
-    /// and marked `skip_replay`.
+    /// this scope was created. Logger callbacks are recorded like workload callbacks.
     #[cfg(feature = "serde")]
     pub fn attach_execution_log(
         &self,
@@ -265,16 +272,14 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
                 .zip(triggers)
                 .enumerate()
                 .map(|(index, (session, trigger))| {
-                    let mut callback = ScheduledCallback::new(
-                        std::sync::Arc::new(format!("LoggingCallback[{index}]").into()),
+                    ScheduledCallback::new(
+                        std::sync::Arc::new(format!("{LOGGING_CALLBACK_PREFIX}{index}]").into()),
                         Box::new(LoggingCallback::new(session, trigger)),
                         schedule
                             .clone()
                             .with_execution_duration(Duration::ZERO)
                             .in_pool(self.pool),
-                    );
-                    callback.info.skip_replay = true;
-                    callback
+                    )
                 });
         let result = graph
             .append_callbacks(callbacks)

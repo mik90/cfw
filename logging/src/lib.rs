@@ -28,7 +28,7 @@ pub mod scope;
 mod session;
 pub use diagnostics::{DiagnosticKind, DiagnosticPolicy, LogDiagnostic};
 pub use flush::{FlushEventPlan, FlushTrigger};
-pub use scope::{LoggingScope, LoggingStatus};
+pub use scope::{LOGGING_CALLBACK_PREFIX, LoggingScope, LoggingStatus, is_logging_callback};
 #[cfg(feature = "serde")]
 pub mod sorted_log_stream;
 #[cfg(feature = "serde")]

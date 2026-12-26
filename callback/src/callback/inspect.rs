@@ -8,8 +8,7 @@ use crate::readiness_snapshot::ReadinessSnapshot;
 
 /// Metadata captured once when a callback is bound into a graph.
 ///
-/// Endpoint fields come from [`Callback::visit_endpoints`]. `skip_replay` is
-/// graph configuration for infrastructure callbacks and starts as `false`.
+/// Endpoint fields come from [`Callback::visit_endpoints`].
 #[derive(Clone, Debug)]
 pub struct CallbackInfo {
     /// Channel names used by callback endpoints, in declaration order.
@@ -22,8 +21,6 @@ pub struct CallbackInfo {
     pub outputs_are_local: bool,
     /// Endpoint descriptors recorded for execution logging.
     pub recording_endpoints: Vec<EndpointDescriptor>,
-    /// Infrastructure callbacks are recorded for timing, but exact replay skips them.
-    pub skip_replay: bool,
 }
 
 impl Default for CallbackInfo {
@@ -34,7 +31,6 @@ impl Default for CallbackInfo {
             has_triggering_inputs: false,
             outputs_are_local: true,
             recording_endpoints: Vec::new(),
-            skip_replay: false,
         }
     }
 }

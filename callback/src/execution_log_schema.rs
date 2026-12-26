@@ -137,9 +137,6 @@ pub struct CallbackDescriptor {
     #[cfg_attr(feature = "serde", serde(default, alias = "recording_mode"))]
     pub mode: ExecutionLogMode,
     pub endpoints: Vec<EndpointDescriptor>,
-    /// Infrastructure callbacks are recorded for timing but skipped by replay.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub skip_replay: bool,
 }
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]

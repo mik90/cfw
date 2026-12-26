@@ -130,13 +130,13 @@ fn recorded_simulation_with_logger_callback_exact_replays_in_both_formats() {
             descriptor
                 .callbacks
                 .iter()
-                .any(|callback| callback.skip_replay)
+                .any(|callback| logging::is_logging_callback(callback.name.as_str()))
         );
         assert!(
             descriptor
                 .callbacks
                 .iter()
-                .any(|callback| !callback.skip_replay)
+                .any(|callback| !logging::is_logging_callback(callback.name.as_str()))
         );
         drop(reader);
 

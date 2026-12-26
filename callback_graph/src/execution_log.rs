@@ -77,7 +77,6 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
                 name: name.clone(),
                 mode,
                 endpoints,
-                skip_replay: info.skip_replay,
             });
             if mode == ExecutionLogMode::Off {
                 return Ok(callback);

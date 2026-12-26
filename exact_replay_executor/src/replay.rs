@@ -114,10 +114,11 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
     }
     pub fn with_config(
         graph: BuiltGraph<'graph_storage>,
-        log: ReplayLog,
+        mut log: ReplayLog,
         mut bindings: ReplayBindings<'graph_storage>,
         config: ExactReplayConfig,
     ) -> Result<Self, ExactReplayStepError> {
+        log.validate_replayed()?;
         let parts = graph.into_parts();
         if !parts.foreign_sources.is_empty() {
             return Err(ExactReplayStepError::Setup(
@@ -137,7 +138,8 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
             .descriptor
             .callbacks
             .iter()
-            .filter(|callback| !callback.skip_replay)
+            .enumerate()
+            .filter(|(index, _)| log.is_replayed_index(*index))
             .count();
         if nodes.len() != replayed {
             return Err(ExactReplayStepError::Setup(
@@ -148,8 +150,8 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         let mut publishers = Vec::new();
         let mut inputs = HashSet::new();
         let mut outputs = HashSet::new();
-        for descriptor in &log.descriptor.callbacks {
-            if descriptor.skip_replay {
+        for (descriptor_index, descriptor) in log.descriptor.callbacks.iter().enumerate() {
+            if log.is_skipped_index(descriptor_index) {
                 mapping.push(None);
                 publishers.push(BTreeMap::new());
                 continue;
@@ -245,6 +247,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                 })?;
             }
         }
+        log.retain_replayed_executions();
         let mut report = ReplayReport::new(log.executions.len(), config.max_mismatch_details);
         report.set_intern_tables(log.intern_tables.clone());
         let callback_names = nodes.iter().map(|node| Arc::clone(&node.name)).collect();

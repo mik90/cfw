@@ -431,14 +431,9 @@ fn shards_share_a_writer_and_execution_log_records_logger_callbacks() {
         descriptor
             .callbacks
             .iter()
-            .map(|callback| (callback.name.as_str(), callback.skip_replay))
+            .map(|callback| callback.name.as_str())
             .collect::<Vec<_>>(),
-        [
-            ("a", false),
-            ("b", false),
-            ("LoggingCallback[0]", true),
-            ("LoggingCallback[1]", true),
-        ]
+        ["a", "b", "LoggingCallback[0]", "LoggingCallback[1]"]
     );
 }
 
