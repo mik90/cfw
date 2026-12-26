@@ -1,6 +1,5 @@
 use alloc::collections::BTreeMap;
 use alloc::string::String;
-#[cfg(feature = "serde")]
 use alloc::vec::Vec;
 use core::cmp::Ordering;
 use core::hash::Hash;
@@ -95,6 +94,19 @@ impl<InternType> StringInterner<InternType> {
         id
     }
 
+    /// Append names from another table without changing existing IDs.
+    /// New names are appended in sorted order for a stable ID space.
+    pub fn extend_from(&mut self, other: &Self) {
+        let mut missing: Vec<&str> = other
+            .names()
+            .filter(|name| self.lookup_by_value(name).is_none())
+            .collect();
+        missing.sort_unstable();
+        for name in missing {
+            self.intern(name);
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.id_to_data.len()
     }
@@ -182,5 +194,29 @@ mod tests {
         assert_eq!(interner.lookup_by_value("hello").unwrap(), interned_hello);
         assert_eq!(interner.lookup_by_value("world").unwrap(), interned_world);
         assert!(interner.lookup_by_value("not-there").is_none());
+    }
+
+    #[test]
+    fn extend_from_preserves_ids_and_appends_sorted_new_names() {
+        let mut base = TestInterner::new();
+        let base_a = base.intern("a");
+        let base_c = base.intern("c");
+
+        let mut extra = TestInterner::new();
+        extra.intern("c");
+        extra.intern("b");
+        extra.intern("d");
+        extra.intern("a");
+
+        base.extend_from(&extra);
+
+        assert_eq!(base.lookup_by_id(base_a), "a");
+        assert_eq!(base.lookup_by_id(base_c), "c");
+        assert_eq!(base.lookup_by_value("a"), Some(base_a));
+        assert_eq!(base.lookup_by_value("c"), Some(base_c));
+        assert_eq!(
+            base.names().collect::<alloc::vec::Vec<_>>(),
+            ["a", "c", "b", "d"]
+        );
     }
 }

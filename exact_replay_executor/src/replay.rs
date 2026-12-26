@@ -127,11 +127,12 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         }
         let nodes = parts.callbacks;
         let mut metadata = parts.metadata;
-        let mut callback_names = callback::string_interner::CallbackNameInterner::new();
-        for callback in &log.descriptor.callbacks {
-            callback_names.intern(&callback.name);
-        }
-        metadata.callback_names = Arc::new(callback_names);
+        // Logged tables are authoritative for target IDs. Any names only present
+        // in the replay graph are appended so callback contexts see a superset.
+        let mut tables = log.intern_tables.clone();
+        tables.extend_from(&metadata.intern_tables());
+        metadata.channel_names = Arc::new(tables.channels);
+        metadata.callback_names = Arc::new(tables.callbacks);
         let replayed = log
             .descriptor
             .callbacks

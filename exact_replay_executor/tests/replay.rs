@@ -255,6 +255,124 @@ fn replay<R>(
     )
     .unwrap())
 }
+struct ObserveChannelId {
+    expect_extra: bool,
+}
+#[callback]
+impl ObserveChannelId {
+    fn run(
+        &self,
+        #[cfw(trigger = true)] input: RequiredInput<Value>,
+        output: Output<Value>,
+        context: &Context,
+    ) {
+        let names = context.channel_names();
+        let source_id = names.lookup_by_value("source").unwrap().index() as u64;
+        assert_eq!(
+            names.lookup_by_value("aaa_extra").is_some(),
+            self.expect_extra
+        );
+        output.write(Value(input.0 + source_id)).send();
+    }
+}
+
+fn recorded_channel_id() -> ReplayLog {
+    let bytes = Bytes::default();
+    {
+        let mut source = ChannelPlan::new("source");
+        let mut output = ChannelPlan::new("output");
+        let a = source.publisher(4);
+        let observer = ObserveChannelId::declare(&mut source, &mut output).unwrap();
+        let output_capture = CapturePlan::declare(&mut output, 4);
+        let storage = (source.allocate().unwrap(), output.allocate().unwrap());
+        let source = storage.0.bind();
+        let output = storage.1.bind();
+        let mut graph = GraphBuilder::with_channel_names([storage.0.name(), storage.1.name()]);
+        graph.add_callback("source", || Ok(source_callback(&source, &a, 0)?));
+        graph.add_callback("observer", || {
+            Ok(ObserveChannelId {
+                expect_extra: false,
+            }
+            .bind(observer, &source, &output)?)
+        });
+        let graph = graph.build().unwrap();
+        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(8)).unwrap();
+        let log_storage = log_plan.allocate().unwrap();
+        let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
+        graph.configure_schedules(|_, schedule| {
+            *schedule = callback_graph::CallbackSchedule {
+                run_on_start: true,
+                ..callback_graph::CallbackSchedule::periodic(std::time::Duration::from_nanos(10))
+                    .with_execution_duration(std::time::Duration::ZERO)
+            };
+        });
+        let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
+        let mut captures = vec![output_capture.bind(&output).unwrap()];
+        captures.extend(log_captures);
+        let log = LoggingScope::new(
+            logging::log_file_json::JsonLogFileWriter::new(bytes.clone()),
+            captures,
+            1,
+        )
+        .with_execution_log(metadata)
+        .unwrap();
+        graph.run_until(at(11), 32).unwrap();
+        log.finish().unwrap();
+    }
+    let bytes_guard = bytes.0.lock().unwrap();
+    let reader =
+        logging::log_file_json::JsonLogFileReader::from_reader(bytes_guard.as_slice()).unwrap();
+    ReplayLog::from_reader(&reader).unwrap()
+}
+
+#[test]
+fn replay_context_keeps_logged_channel_ids_and_appends_replay_names() {
+    let log = recorded_channel_id();
+    let mut source = ChannelPlan::new("source");
+    let mut output = ChannelPlan::new("output");
+    let a = source.publisher(4);
+    let observer = ObserveChannelId::declare(&mut source, &mut output).unwrap();
+    let hydration = ReplayInputPlan::declare(&mut source, observer.input_key()).unwrap();
+    let storage = (source.allocate().unwrap(), output.allocate().unwrap());
+    let source = storage.0.bind();
+    let output = storage.1.bind();
+    let mut bindings = ReplayBindings::new();
+    bindings
+        .add_input("observer", 0, hydration.bind(&source).unwrap())
+        .unwrap();
+    bindings
+        .add_output(
+            "source",
+            0,
+            source
+                .configure_publisher(&a, |publisher| OutputCapture::native(publisher, 4))
+                .unwrap(),
+        )
+        .unwrap();
+    bindings
+        .add_output(
+            "observer",
+            0,
+            output
+                .configure_publisher(observer.output_key(), |publisher| {
+                    OutputCapture::native(publisher, 4)
+                })
+                .unwrap(),
+        )
+        .unwrap();
+    let mut graph =
+        GraphBuilder::with_channel_names(["aaa_extra", storage.0.name(), storage.1.name()]);
+    graph.add_callback("observer", || {
+        Ok(ObserveChannelId { expect_extra: true }.bind(observer, &source, &output)?)
+    });
+    graph.add_callback("source", || Ok(source_callback(&source, &a, 0)?));
+    let report = ExactReplayExecutor::new(graph.build().unwrap(), log, bindings)
+        .unwrap()
+        .run()
+        .unwrap();
+    assert!(report.is_exact(), "{report:?}");
+}
+
 #[test]
 fn logged_and_reproduced_channels_replay_nonclone_payloads() {
     for logged in [true, false] {

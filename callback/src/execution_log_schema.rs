@@ -21,6 +21,14 @@ pub struct InternTables {
     pub callbacks: crate::string_interner::CallbackNameInterner,
 }
 
+impl InternTables {
+    /// Extend both tables additively, preserving existing IDs.
+    pub fn extend_from(&mut self, other: &Self) {
+        self.channels.extend_from(&other.channels);
+        self.callbacks.extend_from(&other.callbacks);
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ExecutionLogMode {
