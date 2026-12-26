@@ -18,7 +18,15 @@ miri *flags:
     #!/usr/bin/env bash
     set -euo pipefail
     export RUSTFLAGS="-D warnings"
+    # Won't work with cxx since miri can't handle ffi
     cargo +nightly miri nextest run --all-features "$@"
+
+miri-arm *flags:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    export RUSTFLAGS="-D warnings"
+    # Won't work with cxx since miri can't handle ffi
+    cargo +nightly miri nextest run --target aarch64-unknown-linux-gnu --all-features "$@"
 
 no-default-features:
     #!/usr/bin/env bash
