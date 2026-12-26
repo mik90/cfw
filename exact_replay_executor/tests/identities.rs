@@ -246,12 +246,7 @@ fn replay_batches_with(logged_source: bool, logged_forward: bool, serializer: Lo
     let cache = cache.bind(&source).unwrap();
     let captured_indices = Arc::new(Mutex::new(Vec::new()));
     let mut endpoints = ReplayBindings::new();
-    let loader = cache.clone();
-    endpoints
-        .add_cache("source", move |serializer, h, b| {
-            loader.load(serializer, h, b)
-        })
-        .unwrap();
+    endpoints.add_source_cache("source", &cache).unwrap();
     endpoints
         .add_input("forward", 0, hydrate_f.bind(&source).unwrap())
         .unwrap();

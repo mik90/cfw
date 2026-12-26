@@ -1121,12 +1121,7 @@ fn forwarded_inputs_resolve_logged_and_reproduced_nonclone_sources() {
             let result = storage.2.bind();
             let cache = cache.bind(&source).unwrap();
             let mut endpoints = ReplayBindings::new();
-            let loader = cache.clone();
-            endpoints
-                .add_cache("source", move |serializer, h, b| {
-                    loader.load(serializer, h, b)
-                })
-                .unwrap();
+            endpoints.add_source_cache("source", &cache).unwrap();
             endpoints
                 .add_input("forward", 0, hydrate_b.bind(&source).unwrap())
                 .unwrap();

@@ -1,6 +1,7 @@
 use crate::replay_log::Identity;
 use crate::{
     ReplayBindings, ReplayLog,
+    layout::{EndpointLayout, map_callback_endpoints},
     report::{DEFAULT_MAX_MISMATCH_DETAILS, ReplayReport},
 };
 use callback::{
@@ -136,14 +137,7 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
         tables.extend_from(&metadata.intern_tables());
         metadata.channel_names = Arc::new(tables.channels);
         metadata.callback_names = Arc::new(tables.callbacks);
-        let replayed = log
-            .descriptor
-            .callbacks
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| log.is_replayed_index(*index))
-            .count();
-        if nodes.len() != replayed {
+        if nodes.len() != log.replayed_callback_count() {
             return Err(ExactReplayStepError::Setup(
                 "callback count differs from descriptor".into(),
             ));
@@ -164,31 +158,37 @@ impl<'graph_storage> ExactReplayExecutor<'graph_storage> {
                 .ok_or_else(|| {
                     ExactReplayStepError::Setup(format!("missing callback '{}'", descriptor.name))
                 })?;
-            let mut actual = nodes[index].info.recording_endpoints.clone();
-            let mut expected = descriptor.endpoints.clone();
-            actual.sort_by_key(|p| (p.direction == Direction::Published, p.ordinal));
-            expected.sort_by_key(|p| (p.direction == Direction::Published, p.ordinal));
+            let actual = &nodes[index].info.recording_endpoints;
+            let layouts: Vec<_> = actual
+                .iter()
+                .map(|endpoint| EndpointLayout {
+                    direction: endpoint.direction,
+                    ordinal: endpoint.ordinal,
+                    channel: &endpoint.channel,
+                    payload_type: endpoint.payload_type.as_str(),
+                    transport: &endpoint.transport,
+                    kind: endpoint.kind,
+                })
+                .collect();
+            let endpoint_mapping =
+                map_callback_endpoints(&descriptor.name, &descriptor.endpoints, &layouts)?;
             let mut publisher_indices = HashMap::new();
             // Only publisher storage indices may differ between endpoint layouts.
-            for (endpoint, recorded) in actual.iter_mut().zip(&expected) {
-                if let (Some(current), Some(index)) =
-                    (endpoint.publisher_index, recorded.publisher_index)
-                {
-                    publisher_indices.insert(
-                        recorded.ordinal,
-                        PublisherIndices {
-                            current,
-                            recorded: index,
-                        },
-                    );
-                    endpoint.publisher_index = Some(index);
+            for (expected, actual_index) in descriptor.endpoints.iter().zip(endpoint_mapping) {
+                let endpoint = &actual[actual_index];
+                match (endpoint.publisher_index, expected.publisher_index) {
+                    (Some(current), Some(recorded)) => {
+                        publisher_indices
+                            .insert(expected.ordinal, PublisherIndices { current, recorded });
+                    }
+                    (None, None) => {}
+                    _ => {
+                        return Err(ExactReplayStepError::Setup(format!(
+                            "endpoint layout differs for '{}' ordinal {}",
+                            descriptor.name, expected.ordinal
+                        )));
+                    }
                 }
-            }
-            if actual != expected {
-                return Err(ExactReplayStepError::Setup(format!(
-                    "endpoint layout differs for '{}'",
-                    descriptor.name
-                )));
             }
             for endpoint in &descriptor.endpoints {
                 let key = (descriptor.name.clone(), endpoint.ordinal);

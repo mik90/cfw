@@ -1,268 +1,333 @@
-use crate::{ExactReplayStepError, OutputCapture};
-use callback::{
-    ChannelBindings, ChannelPlan, PublisherKey, StorageError, SubscriberKey,
-    loggable::{LogSerializer, Loggable},
-    message::MessageHeader,
+//! Exact per-endpoint bindings planned before allocating graph storage.
+//!
+//! ```no_run
+//! use exact_replay_executor::{ExactReplayPlan, ExactReplayExecutor, ReplayLog};
+//! use callback_graph::{GraphPlan, CallbackRegistration};
+//! fn replay(callbacks: Vec<CallbackRegistration>, log: ReplayLog) -> Result<(), Box<dyn std::error::Error>> {
+//!     let mut plan = GraphPlan::default();
+//!     for callback in callbacks { callback.register(&mut plan)?; }
+//!     let replay = ExactReplayPlan::declare(&mut plan, &log)?;
+//!     let storage = plan.allocate()?;
+//!     let bindings = storage.bind()?;
+//!     let replay = replay.bind(&bindings)?;
+//!     let graph = storage.build_with(&bindings)?;
+//!     let report = ExactReplayExecutor::new(graph, log, replay)?.run()?;
+//!     assert!(report.is_exact());
+//!     Ok(())
+//! }
+//! ```
+use crate::{
+    ExactReplayStepError, OutputCapture, ReplayBindings, ReplayLog, SourceCache, SourceCachePlan,
+    layout::{EndpointLayout, map_callback_endpoints},
 };
-use logging::{BoxedLogError, ReplaySource};
-use std::collections::HashMap;
+use callback::execution_log_schema::{Direction, TransportId, TransportKind};
+use callback_graph::{GraphBindings, GraphPlan, capture::OutputBinding, replay::SourceBinding};
+use std::collections::BTreeSet;
 
-type Decoder<'a, T> =
-    std::sync::Arc<dyn Fn(LogSerializer, &[u8]) -> Result<T, BoxedLogError> + Send + Sync + 'a>;
-/// Bounded arena storage for forwarded-source resolution, declared in the same
-/// source channel plan before allocating the graph.
-pub struct SourceCachePlan<T> {
-    publisher: PublisherKey<T>,
-    subscriber: SubscriberKey<T>,
-    capacity: usize,
+enum EndpointBinding {
+    Input(SourceBinding),
+    Output {
+        binding: OutputBinding,
+        channel: callback::ChannelName,
+        payload_type: String,
+        capacity: usize,
+    },
 }
-impl<T> SourceCachePlan<T> {
-    pub fn declare(plan: &mut ChannelPlan<T>, capacity: usize) -> Result<Self, StorageError> {
-        let publisher = plan.publisher(1);
-        plan.reserve_retained(&publisher, capacity)?;
-        let subscriber = plan.subscriber(1);
-        plan.restrict_subscriber_sources(&subscriber, std::slice::from_ref(&publisher))?;
-        Ok(Self {
-            publisher,
-            subscriber,
-            capacity,
-        })
-    }
-    pub fn bind<'a>(
-        self,
-        bindings: &ChannelBindings<'a, T>,
-    ) -> Result<SourceCache<'a, T>, callback::EndpointError>
-    where
-        T: Send + Sync + 'static,
-        for<'ctx> T: Loggable<Context<'ctx> = ()>,
-    {
-        Ok(SourceCache {
-            data: std::sync::Arc::new(std::sync::Mutex::new(CacheData {
-                publisher: bindings.take_publisher(&self.publisher)?,
-                subscriber: bindings.take_subscriber(&self.subscriber)?,
-                messages: Vec::new(),
-                capacity: self.capacity,
-            })),
-            decode: std::sync::Arc::new(move |serializer, bytes| {
-                T::deserialize(&serializer, bytes)
-            }),
-        })
-    }
-    pub fn bind_with_decoder<'a>(
-        self,
-        bindings: &ChannelBindings<'a, T>,
-        decode: impl Fn(&[u8]) -> Result<T, BoxedLogError> + Send + Sync + 'a,
-    ) -> Result<SourceCache<'a, T>, callback::EndpointError>
-    where
-        T: Send + Sync + 'a,
-    {
-        Ok(SourceCache {
-            data: std::sync::Arc::new(std::sync::Mutex::new(CacheData {
-                publisher: bindings.take_publisher(&self.publisher)?,
-                subscriber: bindings.take_subscriber(&self.subscriber)?,
-                messages: Vec::new(),
-                capacity: self.capacity,
-            })),
-            decode: std::sync::Arc::new(move |_, bytes| decode(bytes)),
-        })
-    }
+
+struct PlannedEndpoint {
+    name: callback::CallbackName,
+    ordinal: usize,
+    binding: EndpointBinding,
 }
-struct CacheData<'a, T> {
-    publisher: callback::Publisher<'a, T>,
-    subscriber: callback::Subscriber<'a, T>,
-    messages: Vec<base::arena::ArenaReaderPtr<'a, callback::message::Message<T>>>,
-    capacity: usize,
+
+enum Request {
+    Input {
+        name: callback::CallbackName,
+        ordinal: usize,
+    },
+    Output {
+        name: callback::CallbackName,
+        ordinal: usize,
+        channel: callback::ChannelName,
+        payload_type: String,
+        capacity: usize,
+    },
 }
-impl<'a, T> callback::loggable::MessageLog<'a, T> for CacheData<'a, T> {
-    fn lookup(
-        &self,
-        header: &MessageHeader,
-    ) -> Option<base::arena::ArenaReaderPtr<'a, callback::message::Message<T>>> {
-        self.messages.iter().find(|m| m.header == *header).cloned()
-    }
+
+/// A caller-supplied endpoint binding, omitted from inferred wiring.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ExplicitReplayEndpoint {
+    callback: callback::CallbackName,
+    direction: Direction,
+    ordinal: usize,
 }
-pub struct SourceCache<'a, T> {
-    data: std::sync::Arc<std::sync::Mutex<CacheData<'a, T>>>,
-    decode: Decoder<'a, T>,
-}
-impl<'a, T> callback::loggable::MessageLog<'a, T> for SourceCache<'a, T> {
-    fn lookup(
-        &self,
-        header: &MessageHeader,
-    ) -> Option<base::arena::ArenaReaderPtr<'a, callback::message::Message<T>>> {
-        callback::loggable::MessageLog::lookup(&*self.data.lock().ok()?, header)
-    }
-}
-impl<T> Clone for SourceCache<'_, T> {
-    fn clone(&self) -> Self {
+impl ExplicitReplayEndpoint {
+    pub fn input(callback: impl Into<callback::CallbackName>, ordinal: usize) -> Self {
         Self {
-            data: self.data.clone(),
-            decode: self.decode.clone(),
+            callback: callback.into(),
+            direction: Direction::Received,
+            ordinal,
         }
     }
-}
-impl<'a, T> SourceCache<'a, T> {
-    pub fn load(
-        &self,
-        serializer: LogSerializer,
-        header: MessageHeader,
-        bytes: &[u8],
-    ) -> Result<(), BoxedLogError> {
-        let value = (self.decode)(serializer, bytes)?;
-        let mut data = self.data.lock().unwrap();
-        if data.messages.iter().any(|m| m.header == header) {
-            return Err("duplicate forwarded-source header".into());
+    pub fn output(callback: impl Into<callback::CallbackName>, ordinal: usize) -> Self {
+        Self {
+            callback: callback.into(),
+            direction: Direction::Published,
+            ordinal,
         }
-        if data.messages.len() >= data.capacity {
-            return Err("forwarded-source cache capacity exceeded".into());
-        }
-        data.publisher
-            .publish_with_header(header, value)
-            .map_err(|e| -> BoxedLogError { format!("{e:?}").into() })?;
-        data.subscriber.update();
-        let message = data
-            .subscriber
-            .input_forwardable()
-            .pop()
-            .ok_or("source cache did not receive its message")?;
-        data.messages.push(message);
-        Ok(())
     }
 }
 
-/// Each input has its own hydration publisher, including multiple inputs of one
-/// callback on the same logical channel. Declare before storage allocation.
-pub struct ReplayInputPlan<T> {
-    publisher: PublisherKey<T>,
+/// Validates a recorded callback layout and prepares isolated per-endpoint replay wiring.
+pub struct ExactReplayPlan {
+    endpoints: Vec<PlannedEndpoint>,
+    local_outputs: Vec<(callback::ChannelName, usize, bool)>,
 }
-impl<T> ReplayInputPlan<T> {
-    pub fn declare(
-        plan: &mut ChannelPlan<T>,
-        subscriber: &SubscriberKey<T>,
-    ) -> Result<Self, StorageError> {
-        let publisher = plan.publisher(1);
-        plan.restrict_subscriber_sources(subscriber, std::slice::from_ref(&publisher))?;
-        Ok(Self { publisher })
+impl ExactReplayPlan {
+    pub fn declare(plan: &mut GraphPlan, log: &ReplayLog) -> Result<Self, ExactReplayStepError> {
+        Self::declare_with_explicit(plan, log, &BTreeSet::new())
     }
-    pub fn bind<'a>(
-        self,
-        bindings: &ChannelBindings<'a, T>,
-    ) -> Result<ReplaySource<'a>, callback::EndpointError>
-    where
-        T: Send + Sync + 'static,
-        for<'ctx> T: Loggable<Context<'ctx> = ()>,
-    {
-        Ok(ReplaySource::native(
-            bindings.take_publisher(&self.publisher)?,
-        ))
-    }
-    pub fn bind_with_decoder<'a>(
-        self,
-        bindings: &ChannelBindings<'a, T>,
-        decode: impl FnMut(&[u8]) -> Result<T, BoxedLogError> + Send + 'a,
-    ) -> Result<ReplaySource<'a>, callback::EndpointError>
-    where
-        T: Send + Sync + 'a,
-    {
-        Ok(ReplaySource::with_decoder(
-            bindings.take_publisher(&self.publisher)?,
-            decode,
-        ))
-    }
-}
-pub(crate) type Endpoint = (callback::CallbackName, usize);
-/// Isolated contextual hydration for a heterogeneous source bundle.
-pub struct BundleReplayInputPlan<M, S: callback::ForwardedSources> {
-    plan: ReplayInputPlan<callback::Forwarded<M, S::Bound<'static>>>,
-}
-impl<M: Send + Sync + 'static, S: callback::ForwardedSources> BundleReplayInputPlan<M, S> {
-    pub fn declare(
-        plan: &mut ChannelPlan<callback::Forwarded<M, S::Bound<'static>>>,
-        subscriber: &SubscriberKey<callback::Forwarded<M, S::Bound<'static>>>,
-    ) -> Result<Self, StorageError> {
+    /// Keep selected endpoints explicit for custom/contextual decoders. Add their
+    /// bindings to the returned ReplayBindings before constructing the executor.
+    pub fn declare_with_explicit(
+        plan: &mut GraphPlan,
+        log: &ReplayLog,
+        endpoints: &std::collections::BTreeSet<ExplicitReplayEndpoint>,
+    ) -> Result<Self, ExactReplayStepError> {
+        log.validate_replayed()?;
+        let descriptor = log.descriptor_ref();
+        if plan.callback_names().count() != log.replayed_callback_count() {
+            return Err(ExactReplayStepError::Setup(
+                "replay callback count differs from descriptor".into(),
+            ));
+        }
+        let mut requests = Vec::new();
+        let mut local_outputs = Vec::new();
+        let mut remaining = endpoints.clone();
+        for (index, callback) in descriptor.callbacks.iter().enumerate() {
+            if log.is_skipped_index(index) {
+                continue;
+            }
+            let actual = plan
+                .callback_endpoints(&callback.name)
+                .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
+            let mut ordinals = [0, 0];
+            let actual_layouts: Vec<_> = actual
+                .iter()
+                .map(|endpoint| {
+                    let direction = usize::from(endpoint.is_output());
+                    let ordinal = ordinals[direction];
+                    ordinals[direction] += 1;
+                    EndpointLayout {
+                        direction: endpoint.direction,
+                        ordinal,
+                        channel: &endpoint.channel,
+                        payload_type: endpoint.payload_type,
+                        transport: &endpoint.transport,
+                        kind: endpoint.kind,
+                    }
+                })
+                .collect();
+            let mapping =
+                map_callback_endpoints(&callback.name, &callback.endpoints, &actual_layouts)?;
+            for (expected, actual_index) in callback.endpoints.iter().zip(mapping) {
+                let endpoint = &actual[actual_index];
+                let output = expected.direction == Direction::Published;
+                if output && endpoint.transport != TransportId::NATIVE {
+                    local_outputs.push((
+                        endpoint.channel.clone(),
+                        endpoint.index,
+                        endpoint.kind == TransportKind::ForeignTrigger,
+                    ));
+                }
+                if endpoint.kind == TransportKind::ForeignTrigger {
+                    continue;
+                }
+                if remaining.remove(&ExplicitReplayEndpoint {
+                    callback: callback.name.clone(),
+                    direction: expected.direction,
+                    ordinal: expected.ordinal,
+                }) {
+                    continue;
+                }
+                let capable = if output {
+                    plan.can_observe_output(&callback.name, expected.ordinal)
+                } else {
+                    plan.can_inject_input(&callback.name, expected.ordinal)
+                }
+                .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
+                if !capable {
+                    return Err(ExactReplayStepError::Setup(format!(
+                        "channel '{}': missing {} capability; use an explicit endpoint binding",
+                        endpoint.channel,
+                        if output {
+                            "serialization"
+                        } else {
+                            "context-free decoding"
+                        }
+                    )));
+                }
+                if plan
+                    .endpoint_is_configured(&callback.name, expected.ordinal, output)
+                    .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?
+                {
+                    return Err(ExactReplayStepError::Setup(format!(
+                        "replay endpoint '{}' ordinal {} already configured",
+                        callback.name, expected.ordinal
+                    )));
+                }
+                if output {
+                    requests.push(Request::Output {
+                        name: callback.name.clone(),
+                        ordinal: expected.ordinal,
+                        channel: endpoint.channel.clone(),
+                        payload_type: endpoint.payload_type.to_owned(),
+                        capacity: endpoint.capacity,
+                    });
+                } else {
+                    requests.push(Request::Input {
+                        name: callback.name.clone(),
+                        ordinal: expected.ordinal,
+                    });
+                }
+            }
+        }
+        if !remaining.is_empty() {
+            return Err(ExactReplayStepError::Setup(format!(
+                "explicit replay endpoints do not identify data endpoints: {remaining:?}"
+            )));
+        }
+        // Validate the complete descriptor before any endpoints are added or rewired.
+        let mut planned = Vec::new();
+        for request in requests {
+            let (name, ordinal, binding) = match request {
+                Request::Input { name, ordinal } => {
+                    let bind = plan
+                        .inject_input(&name, ordinal, 1)
+                        .map(EndpointBinding::Input)
+                        .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
+                    (name, ordinal, bind)
+                }
+                Request::Output {
+                    name,
+                    ordinal,
+                    channel,
+                    payload_type,
+                    capacity,
+                } => {
+                    let binding = plan
+                        .observe_output(&name, ordinal)
+                        .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
+                    (
+                        name,
+                        ordinal,
+                        EndpointBinding::Output {
+                            binding,
+                            channel,
+                            payload_type,
+                            capacity,
+                        },
+                    )
+                }
+            };
+            planned.push(PlannedEndpoint {
+                name,
+                ordinal,
+                binding,
+            });
+        }
         Ok(Self {
-            plan: ReplayInputPlan::declare(plan, subscriber)?,
+            endpoints: planned,
+            local_outputs,
         })
     }
-    pub fn bind_with_decoder<'a>(
+    /// Bind before callback factories consume their endpoints. No publisher indices
+    /// are changed; the executor translates them into recorded identity space.
+    /// IPC publishers and notifiers, including explicit outputs, use local delivery.
+    pub fn bind<'a>(
         self,
-        bindings: &ChannelBindings<'a, callback::Forwarded<M, S::Bound<'a>>>,
-        decode: impl FnMut(&[u8]) -> Result<callback::Forwarded<M, S::Bound<'a>>, BoxedLogError>
-        + Send
-        + 'a,
-    ) -> Result<ReplaySource<'a>, callback::EndpointError> {
-        ReplayInputPlan {
-            publisher: callback_graph::bundle::publisher_key::<M, S>(self.plan.publisher),
+        bindings: &GraphBindings<'a>,
+    ) -> Result<ReplayBindings<'a>, ExactReplayStepError> {
+        for (channel, index, notifier) in self.local_outputs {
+            bindings
+                .set_output_local(channel.as_str(), index, notifier)
+                .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
         }
-        .bind_with_decoder(bindings, decode)
+        let mut replay = ReplayBindings::new();
+        for PlannedEndpoint {
+            name,
+            ordinal,
+            binding,
+        } in self.endpoints
+        {
+            match binding {
+                EndpointBinding::Input(bind) => replay.add_input(
+                    name,
+                    ordinal,
+                    bind(bindings).map_err(|e| ExactReplayStepError::Setup(e.to_string()))?,
+                )?,
+                EndpointBinding::Output {
+                    binding,
+                    channel,
+                    payload_type,
+                    capacity,
+                } => {
+                    let capture = OutputCapture::new(channel, payload_type, capacity);
+                    binding
+                        .attach(bindings, capture.sink())
+                        .map_err(|e| ExactReplayStepError::Setup(e.to_string()))?;
+                    replay.add_output(name, ordinal, capture)?;
+                }
+            }
+        }
+        Ok(replay)
+    }
+    /// Typed extension for contextual forwarding graphs: reserve source retention
+    /// from distinct full-header identities in the log, including reproduced outputs.
+    pub fn source_cache<T: Send + Sync + 'static>(
+        plan: &mut GraphPlan,
+        log: &ReplayLog,
+        channel: &str,
+    ) -> Result<GraphSourceCachePlan<T>, ExactReplayStepError> {
+        let plan = plan
+            .native::<T>(channel)
+            .map_err(|error| ExactReplayStepError::Setup(error.to_string()))?;
+        let cache =
+            SourceCachePlan::declare(plan, log.source_capacity(channel)).map_err(|error| {
+                ExactReplayStepError::Setup(format!("source cache '{channel}': {error:?}"))
+            })?;
+        Ok(GraphSourceCachePlan {
+            channel: channel.into(),
+            cache,
+        })
     }
 }
-pub(crate) type CacheLoader<'a> =
-    Box<dyn FnMut(LogSerializer, MessageHeader, &[u8]) -> Result<(), BoxedLogError> + Send + 'a>;
-/// Bindings use callback names and callback endpoint ordinals, not channel indices.
-#[derive(Default)]
-pub struct ReplayBindings<'a> {
-    pub(crate) inputs: HashMap<Endpoint, ReplaySource<'a>>,
-    pub(crate) outputs: HashMap<Endpoint, OutputCapture>,
-    pub(crate) caches: HashMap<callback::ChannelName, CacheLoader<'a>>,
+
+/// Typed extension for contextual forwarding graphs: reserve source retention
+/// from distinct full-header identities in the log, including reproduced outputs.
+pub struct GraphSourceCachePlan<T> {
+    channel: callback::ChannelName,
+    cache: SourceCachePlan<T>,
 }
-impl<'a> ReplayBindings<'a> {
-    pub fn new() -> Self {
-        Self::default()
-    }
-    pub fn add_input(
-        &mut self,
-        callback: impl Into<callback::CallbackName>,
-        ordinal: usize,
-        source: ReplaySource<'a>,
-    ) -> Result<(), ExactReplayStepError> {
-        let key = (callback.into(), ordinal);
-        if self.inputs.contains_key(&key) {
-            return Err(ExactReplayStepError::Setup(format!(
-                "duplicate input binding {key:?}"
-            )));
-        }
-        self.inputs.insert(key, source);
-        Ok(())
-    }
-    pub fn add_output(
-        &mut self,
-        callback: impl Into<callback::CallbackName>,
-        ordinal: usize,
-        capture: OutputCapture,
-    ) -> Result<(), ExactReplayStepError> {
-        let key = (callback.into(), ordinal);
-        if self.outputs.contains_key(&key) {
-            return Err(ExactReplayStepError::Setup(format!(
-                "duplicate output binding {key:?}"
-            )));
-        }
-        self.outputs.insert(key, capture);
-        Ok(())
-    }
-    /// Optional typed source cache for contextual forwarded-message decoders.
-    /// Logged values preload at construction; unlogged reproduced outputs load
-    /// after their producer executes. Cache storage must be planned by the caller.
-    pub fn add_cache(
-        &mut self,
-        channel: impl Into<callback::ChannelName>,
-        load: impl FnMut(LogSerializer, MessageHeader, &[u8]) -> Result<(), BoxedLogError> + Send + 'a,
-    ) -> Result<(), ExactReplayStepError> {
-        let channel = channel.into();
-        if self.caches.contains_key(&channel) {
-            return Err(ExactReplayStepError::Setup(format!(
-                "duplicate source cache '{channel}'"
-            )));
-        }
-        self.caches.insert(channel, Box::new(load));
-        Ok(())
-    }
-    pub fn set_serializer(&mut self, serializer: LogSerializer) {
-        for source in self.inputs.values_mut() {
-            source.set_serializer(serializer);
-        }
-        for capture in self.outputs.values_mut() {
-            capture.set_serializer(serializer);
-        }
+impl<T: Send + Sync + 'static> GraphSourceCachePlan<T>
+where
+    for<'ctx> T: callback::loggable::Loggable<Context<'ctx> = ()>,
+{
+    /// Install the loader automatically; return the typed cache for contextual decoders.
+    pub fn bind<'a>(
+        self,
+        bindings: &GraphBindings<'a>,
+        replay: &mut ReplayBindings<'a>,
+    ) -> Result<SourceCache<'a, T>, ExactReplayStepError> {
+        let cache = self
+            .cache
+            .bind(
+                bindings
+                    .native::<T>(&self.channel)
+                    .map_err(|error| ExactReplayStepError::Setup(error.to_string()))?,
+            )
+            .map_err(|error| ExactReplayStepError::Setup(error.to_string()))?;
+        replay.add_source_cache(self.channel, &cache)?;
+        Ok(cache)
     }
 }

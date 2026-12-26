@@ -159,6 +159,11 @@ impl ReplayLog {
     pub(crate) fn is_replayed_index(&self, index: usize) -> bool {
         CallbackId::from_index(index).is_some_and(|id| !self.skipped_callbacks.contains(&id))
     }
+    pub(crate) fn replayed_callback_count(&self) -> usize {
+        (0..self.descriptor.callbacks.len())
+            .filter(|index| self.is_replayed_index(*index))
+            .count()
+    }
     pub(crate) fn validate_replayed(&self) -> Result<(), ExactReplayStepError> {
         for (index, callback) in self.descriptor.callbacks.iter().enumerate() {
             if self.is_replayed_index(index) && callback.mode != ExecutionLogMode::Full {

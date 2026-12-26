@@ -1,17 +1,18 @@
 //! Deterministic recorded-execution replay over externally owned graph storage.
 //! Plan isolated hydration publishers before allocation, install per-endpoint captures
 //! before binding callbacks, and step recorded input snapshots in timestamp order.
+mod channel_plan;
+mod layout;
 mod output_capture;
-pub mod plan;
-pub mod replay_plan;
+mod plan;
+pub use channel_plan::{
+    BundleReplayInputPlan, ReplayBindings, ReplayInputPlan, SourceCache, SourceCachePlan,
+};
 pub use output_capture::OutputCapture;
-pub use replay_plan::{ExactReplayPlan, ExplicitReplayEndpoint, GraphSourceCachePlan};
+pub use plan::{ExactReplayPlan, ExplicitReplayEndpoint, GraphSourceCachePlan};
 mod replay;
 mod replay_log;
 pub mod report;
-pub use plan::{
-    BundleReplayInputPlan, ReplayBindings, ReplayInputPlan, SourceCache, SourceCachePlan,
-};
 pub use replay::{
     DivergencePolicy, ExactReplayConfig, ExactReplayExecutor, ExactReplayStepError, ReplayStep,
     StopSignal,
