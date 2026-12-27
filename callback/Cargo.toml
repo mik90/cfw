@@ -17,12 +17,13 @@ color = ["dep:anstyle"]
 [dependencies]
 base = { path = "../base", default-features = false }
 callback_macros = { path = "../callback_macros", optional = true }
-libc = { version = "0.2.186", optional = true } # Used for retrieving time from the system
-serde = { workspace = true, optional = true }      # Allows serde loggability for callback types
-serde_json = { workspace = true, optional = true } # JSON backend for loggability
-postcard = { workspace = true, optional = true } # Postcard backend for loggability
-pinned-init = { workspace = true, optional = true } # Optional in-place initialization support
-anstyle = { workspace = true, optional = true }
+libc = { version = "0.2.186", optional = true }                    # Used for retrieving time from the system
+serde = { workspace = true, optional = true }                      # Allows serde loggability for callback types
+serde_json = { workspace = true, optional = true }                 # JSON backend for loggability
+postcard = { workspace = true, optional = true }                   # Postcard backend for loggability
+pinned-init = { workspace = true, optional = true }                # Optional in-place initialization support
+# Optional snapshot coloring
+anstyle = { version = "1.0.14", optional = true }
 
 
 [dev-dependencies]
