@@ -3,6 +3,7 @@ pub mod capture;
 mod channel;
 mod events;
 pub mod exact_replay;
+mod execution_log;
 mod impls;
 mod live;
 mod logging_plugin;
@@ -21,6 +22,7 @@ pub use capture::{CaptureProbe, Iox2CapturePlanExt, IpcCapture, MaybeCapture, ob
 pub use channel::*;
 pub use events::*;
 pub use exact_replay::Iox2OutputCaptureExt;
+pub use execution_log::Iox2ExecutionLogOptionsExt;
 pub use logging_plugin::{Iox2FlushTriggerExt, Iox2LoggingCaptureExt};
 pub use plan::{Iox2GraphBindingsExt, Iox2GraphPlanExt, Iox2Plugin};
 pub use publisher::*;

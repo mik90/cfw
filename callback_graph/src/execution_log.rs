@@ -24,7 +24,25 @@ use std::{
 
 /// Publishers for every callback with execution logging enabled.
 pub struct ExecutionLogPublishers<'graph_storage> {
-    pub records: HashMap<CallbackName, Publisher<'graph_storage, ExecutionRecord>>,
+    pub records: HashMap<CallbackName, Box<dyn ExecutionLogPublisher + 'graph_storage>>,
+}
+
+/// Transport-neutral sink for one callback's completed execution records.
+pub trait ExecutionLogPublisher: Send {
+    /// Channel-local index stamped into each published record header.
+    fn publisher_index(&self) -> u32;
+    /// Publish one completed record, returning false if it was dropped.
+    fn publish_with_header(&mut self, header: MessageHeader, record: ExecutionRecord) -> bool;
+}
+
+impl ExecutionLogPublisher for Publisher<'_, ExecutionRecord> {
+    fn publisher_index(&self) -> u32 {
+        Publisher::publisher_index(self)
+    }
+
+    fn publish_with_header(&mut self, header: MessageHeader, record: ExecutionRecord) -> bool {
+        Publisher::publish_with_header(self, header, record).is_ok()
+    }
 }
 
 /// Persisted execution-log metadata. Contains no live records.
@@ -139,7 +157,7 @@ fn validate_record_capacity(name: &str, endpoints: &[EndpointDescriptor]) -> Res
 
 struct ExecutionLogRecorded<'graph_storage, 'publishers> {
     callback: Box<dyn Callback + 'graph_storage>,
-    record_publisher: Publisher<'publishers, ExecutionRecord>,
+    record_publisher: Box<dyn ExecutionLogPublisher + 'publishers>,
     dropped_records: Arc<AtomicUsize>,
     callback_id: callback::string_interner::CallbackId,
     mode: ExecutionLogMode,
@@ -156,11 +174,7 @@ impl ExecutionLogRecorded<'_, '_> {
     fn publish_record(&mut self, record: ExecutionRecord) {
         let mut header = MessageHeader::new(record.execution_time);
         header.publisher_index = self.record_publisher.publisher_index();
-        if self
-            .record_publisher
-            .publish_with_header(header, record)
-            .is_err()
-        {
+        if !self.record_publisher.publish_with_header(header, record) {
             self.dropped_records.fetch_add(1, Ordering::Relaxed);
         }
     }

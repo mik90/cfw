@@ -65,6 +65,16 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Publisher<T> {
         header: MessageHeader,
         value: T,
     ) -> Result<(), Iox2LoanError> {
+        self.publish_with_header_count(header, value).map(|_| ())
+    }
+
+    /// Like [`Self::publish_with_header`], returning how many subscribers
+    /// accepted the sample.
+    pub fn publish_with_header_count(
+        &self,
+        header: MessageHeader,
+        value: T,
+    ) -> Result<usize, Iox2LoanError> {
         if self.delivery == OutputDelivery::Local {
             return Err(Iox2LoanError::CannotSendToNative);
         }
@@ -73,8 +83,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Publisher<T> {
             .map_err(Iox2LoanError::Loan)?
             .write_payload(WireMessage::new(header, value))
             .send()
-            .map_err(Iox2LoanError::Send)?;
-        Ok(())
+            .map_err(Iox2LoanError::Send)
     }
     pub fn channel_name(&self) -> &ChannelName {
         &self.channel

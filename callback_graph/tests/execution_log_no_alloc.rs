@@ -161,15 +161,21 @@ fn execution_recording_is_allocation_free() {
                 records: HashMap::from([
                     (
                         "ok".into(),
-                        record_bindings
-                            .take_publisher(&ok_record_publisher)
-                            .unwrap(),
+                        Box::new(
+                            record_bindings
+                                .take_publisher(&ok_record_publisher)
+                                .unwrap(),
+                        )
+                            as Box<dyn callback_graph::execution_log::ExecutionLogPublisher>,
                     ),
                     (
                         "fails".into(),
-                        record_bindings
-                            .take_publisher(&fail_record_publisher)
-                            .unwrap(),
+                        Box::new(
+                            record_bindings
+                                .take_publisher(&fail_record_publisher)
+                                .unwrap(),
+                        )
+                            as Box<dyn callback_graph::execution_log::ExecutionLogPublisher>,
                     ),
                 ]),
             },

@@ -246,6 +246,7 @@ dependencies = [
  "exact_replay_executor",
  "googletest",
  "iceoryx2",
+ "iceoryx2-bb-container",
  "live_executor",
  "live_replay_executor",
  "logging",

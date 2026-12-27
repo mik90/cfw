@@ -13,6 +13,7 @@ testing = { path = "../testing", default-features = false }
 logging = { path = "../logging", default-features = false, features = ["serde"] }
 exact_replay_executor = { path = "../exact_replay_executor", default-features = false }
 iceoryx2 = { workspace = true }
+iceoryx2-bb-container = { workspace = true }
 
 [dev-dependencies]
 callback = { path = "../callback", features = ["testing", "serde"] }
