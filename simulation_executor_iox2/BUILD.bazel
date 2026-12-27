@@ -9,27 +9,52 @@ rust_library(
     deps = all_crate_deps(normal = True),
 )
 
-[
-    rust_test(
-        name = name + "_test",
-        srcs = [src],
-        deps = [
-            ":simulation_executor_iox2",
-            "//callback",
-            "//callback_graph",
-            "//callback_iox2",
-            "//logging",
-            "//plugin_iox2",
-            "//simulation_executor",
-        ] + all_crate_deps(
-            cargo_only = True,
-            normal = True,
-            normal_dev = True,
-        ),
-    )
-    for name, src in [
-        ("simulation", "tests/simulation.rs"),
-        ("log_simulation_ipc", "tests/log_simulation_ipc.rs"),
-        ("logging_ipc", "tests/logging_ipc.rs"),
-    ]
-]
+rust_test(
+    name = "logging_ipc_test",
+    srcs = ["tests/logging_ipc.rs"],
+    deps = [
+        ":simulation_executor_iox2",
+        "//callback",
+        "//callback_graph",
+        "//callback_iox2",
+        "//logging",
+        "//plugin_iox2",
+        "//simulation_executor",
+    ] + all_crate_deps(
+        cargo_only = True,
+        normal = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test(
+    name = "log_simulation_ipc_test",
+    srcs = ["tests/log_simulation_ipc.rs"],
+    deps = [
+        "//callback",
+        "//callback_graph",
+        "//callback_iox2",
+        "//logging",
+        "//plugin_iox2",
+        "//simulation_executor",
+    ] + all_crate_deps(
+        cargo_only = True,
+        normal_dev = True,
+    ),
+)
+
+rust_test(
+    name = "simulation_test",
+    srcs = ["tests/simulation.rs"],
+    deps = [
+        ":simulation_executor_iox2",
+        "//callback",
+        "//callback_graph",
+        "//callback_iox2",
+        "//plugin_iox2",
+        "//simulation_executor",
+    ] + all_crate_deps(
+        cargo_only = True,
+        normal = True,
+    ),
+)

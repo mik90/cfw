@@ -9,27 +9,35 @@ rust_library(
     deps = all_crate_deps(normal = True),
 )
 
-[
-    rust_test(
-        name = name + "_test",
-        srcs = [src],
-        deps = [
-            ":exact_replay_executor_iox2",
-            "//callback",
-            "//callback_graph",
-            "//callback_iox2",
-            "//exact_replay_executor",
-            "//logging",
-            "//plugin_iox2",
-            "//testing",
-        ] + all_crate_deps(
-            cargo_only = True,
-            normal = True,
-            normal_dev = True,
-        ),
-    )
-    for name, src in [
-        ("exact_replay_graph_planning", "tests/exact_replay_graph_planning.rs"),
-        ("exact_replay_ipc", "tests/exact_replay_ipc.rs"),
-    ]
-]
+rust_test(
+    name = "exact_replay_graph_planning_test",
+    srcs = ["tests/exact_replay_graph_planning.rs"],
+    deps = [
+        "//callback",
+        "//callback_graph",
+        "//callback_iox2",
+        "//exact_replay_executor",
+        "//logging",
+        "//plugin_iox2",
+        "//testing",
+    ],
+)
+
+rust_test(
+    name = "exact_replay_ipc_test",
+    srcs = ["tests/exact_replay_ipc.rs"],
+    deps = [
+        ":exact_replay_executor_iox2",
+        "//callback",
+        "//callback_graph",
+        "//callback_iox2",
+        "//exact_replay_executor",
+        "//logging",
+        "//plugin_iox2",
+        "//testing",
+    ] + all_crate_deps(
+        cargo_only = True,
+        normal = True,
+        normal_dev = True,
+    ),
+)
