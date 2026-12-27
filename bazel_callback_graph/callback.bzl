@@ -297,6 +297,7 @@ def _callback_impl(
     endpoint_deps = subscribers + publishers + ["//callback:callback"]
     if iox2:
         endpoint_deps.append("//callback_iox2")
+        endpoint_deps.append("//plugin_iox2")
     rust_library(
         name = name + "_api",
         srcs = [":" + name + "_api_src"],

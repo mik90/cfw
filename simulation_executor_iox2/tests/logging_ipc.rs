@@ -1,0 +1,176 @@
+use callback::callback;
+use callback::{
+    RequiredInput, execution_log_schema::Outcome, loggable::LogSerializer, message::MessageHeader,
+    time::FrameworkTime,
+};
+use callback_graph::{CallbackSchedule, GraphBuilder, GraphPlan};
+use callback_iox2::{Iox2Event, Iox2NotifyOutput, Iox2OptionalInput, Iox2Output, Iox2Runtime};
+use iceoryx2::prelude::{EventId, ZeroCopySend};
+use logging::{Capture, ExecutionLogOptions, ExecutionLogPlan, ReplaySource};
+use plugin_iox2::*;
+use simulation_executor_iox2::Iox2SimulationExt;
+use std::time::Duration;
+
+#[repr(C)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize, ZeroCopySend)]
+struct Payload {
+    value: u64,
+}
+struct Observe;
+#[callback]
+impl Observe {
+    fn run(
+        &self,
+        input: Iox2OptionalInput<u64>,
+        event: Iox2Event,
+        #[cfw(trigger = false)] gate: RequiredInput<u64>,
+        mut output: Iox2Output<Payload>,
+        notify: Iox2NotifyOutput,
+    ) {
+        assert_eq!(event.count(), 5);
+        output.value = input.value().unwrap() + *gate;
+        output.send();
+        notify.send();
+    }
+}
+
+#[test]
+#[cfg_attr(miri, ignore = "requires OS shared memory and IPC")]
+fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
+    let runtime = Iox2Runtime::new().unwrap();
+    let name = format!("recording_input_{}", std::process::id());
+    let output_channel = format!("recording_output_{}", std::process::id());
+    let notify_channel = format!("recording_notify_{}", std::process::id());
+    let mirror = callback_iox2::event_mirror_channel(&name);
+    let mut plan = GraphPlan::with_iox2_runtime(runtime);
+    let data_input = plan.ipc_subscriber::<u64>(&name, 1).unwrap();
+    let data_injection = plan.ipc_publisher::<u64>(&name, 1).unwrap();
+    let event = plan.event(&name, 4).unwrap();
+    let gate_input = plan.native::<u64>("gate").unwrap().subscriber(1);
+    let gate_output = plan.native::<u64>("gate").unwrap().publisher(1);
+    let output = plan.ipc_publisher::<Payload>(&output_channel, 1).unwrap();
+    let capture_key = plan.ipc_subscriber::<Payload>(&output_channel, 1).unwrap();
+    let notifier = plan.notifier_with_id(&notify_channel, 17).unwrap();
+    let storage = plan.allocate().unwrap();
+    let bindings = storage.bind().unwrap();
+    let mut graph = GraphBuilder::with_channel_names([
+        name.as_str(),
+        output_channel.as_str(),
+        notify_channel.as_str(),
+        mirror.as_str(),
+        "gate",
+    ]);
+    graph.add_scheduled_callback(
+        "observe",
+        CallbackSchedule::input_triggered().with_execution_duration(Duration::from_nanos(2)),
+        || {
+            let declaration = ObserveDeclaration::from_keys(
+                data_input.clone(),
+                event.clone(),
+                gate_input.clone(),
+                output.clone(),
+                notifier.clone(),
+            );
+            Ok(Observe.bind(
+                declaration,
+                bindings.ipc::<u64>(&name)?,
+                bindings.events(&name)?,
+                bindings.native::<u64>("gate")?,
+                bindings.ipc::<Payload>(&output_channel)?,
+                bindings.events(&notify_channel)?,
+            )?)
+        },
+    );
+    let mut graph = graph.build().unwrap();
+    bindings.build_plugin_runtimes(&mut graph).unwrap();
+    let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(2)).unwrap();
+    let log_storage = log_plan.allocate().unwrap();
+    let (graph, metadata, mut log_captures) = log_storage.attach(graph).unwrap();
+    let mut simulation = simulation_executor::SimulationState::with_config(
+        graph,
+        simulation_executor::SimulationConfig {
+            start_time: FrameworkTime::from_nanos(10),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut replay = ReplaySource::iox2(
+        bindings
+            .ipc::<u64>(&name)
+            .unwrap()
+            .take_publisher(&data_injection)
+            .unwrap(),
+    );
+    replay.set_serializer(LogSerializer::Postcard);
+    let injected = LogSerializer::Postcard.to_vec(&42_u64).unwrap();
+    replay
+        .inject(MessageHeader::new(FrameworkTime::from_nanos(7)), &injected)
+        .unwrap();
+    simulation
+        .schedule_event(FrameworkTime::from_nanos(10), &name, EventId::new(9), 5)
+        .unwrap();
+    assert!(simulation.step().unwrap().executed.is_empty());
+    assert!(
+        log_captures[0].drain_to_vec().unwrap().is_empty(),
+        "gated callbacks did not execute"
+    );
+    let mut publisher = bindings
+        .native::<u64>("gate")
+        .unwrap()
+        .take_publisher(&gate_output)
+        .unwrap();
+    simulation
+        .schedule_at(FrameworkTime::from_nanos(20), move |time| {
+            publisher.publish(3).map_err(|e| format!("{e:?}"))?;
+            publisher.flush(time);
+            Ok(())
+        })
+        .unwrap();
+    assert!(simulation.step().unwrap().executed.is_empty());
+    assert_eq!(simulation.step().unwrap().executed, [0]);
+    let rows = log_captures[0].drain_to_vec().unwrap();
+    let records: Vec<callback::execution_log_schema::ExecutionRecord> = rows
+        .iter()
+        .map(|(_, body)| serde_json::from_slice(body).unwrap())
+        .collect();
+    assert_eq!(records.len(), 1);
+    let record = &records[0];
+    assert_eq!(record.outcome, Outcome::Committed);
+    assert_eq!(record.execution_time.to_nanoseconds(), 20);
+    assert_eq!(
+        record
+            .inputs
+            .iter()
+            .map(|m| (m.ordinal, m.header.published_at.to_nanoseconds()))
+            .collect::<Vec<_>>(),
+        [(0, 7), (1, 10), (2, 20)]
+    );
+    assert_eq!(
+        metadata.descriptor.callbacks[0].endpoints[1]
+            .channel
+            .as_str(),
+        mirror.as_str()
+    );
+    assert_eq!(
+        metadata.descriptor.callbacks[0].endpoints[1].transport,
+        callback::TransportId::NATIVE
+    );
+    let mut capture = Capture::ipc(
+        bindings
+            .ipc::<Payload>(&output_channel)
+            .unwrap()
+            .take_subscriber(&capture_key)
+            .unwrap(),
+    );
+    capture.set_serializer(LogSerializer::Postcard);
+    let messages = capture.drain_to_vec().unwrap();
+    assert_eq!(
+        LogSerializer::Postcard
+            .deserialize::<Payload>(&messages[0].1)
+            .unwrap()
+            .value,
+        45
+    );
+    assert_eq!(messages[0].0.published_at.to_nanoseconds(), 20);
+    assert!(simulation.step().unwrap().executed.is_empty());
+}

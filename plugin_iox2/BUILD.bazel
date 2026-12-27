@@ -1,0 +1,40 @@
+load("@crates//:defs.bzl", "all_crate_deps")
+load("//bazel:rust.bzl", "rust_library", "rust_test")
+
+package(default_visibility = ["//visibility:public"])
+
+rust_library(
+    name = "plugin_iox2",
+    srcs = glob(["src/**/*.rs"]),
+    deps = all_crate_deps(normal = True),
+)
+
+[
+    rust_test(
+        name = name + "_test",
+        srcs = [src],
+        deps = [
+            ":plugin_iox2",
+            "//callback",
+            "//callback_graph",
+            "//callback_iox2",
+            "//live_executor",
+            "//live_replay_executor",
+            "//logging",
+            "//simulation_executor",
+            "//testing",
+        ] + all_crate_deps(
+            cargo_only = True,
+            normal = True,
+            normal_dev = True,
+        ),
+    )
+    for name, src in [
+        ("live_execution", "tests/live_execution.rs"),
+        ("live_replay_ipc", "tests/live_replay_ipc.rs"),
+        ("logging_graph_planning", "tests/logging_graph_planning.rs"),
+        ("logging_ipc", "tests/logging_ipc.rs"),
+        ("logging_live_ipc", "tests/logging_live_ipc.rs"),
+        ("logging_scheduled_ipc", "tests/logging_scheduled_ipc.rs"),
+    ]
+]

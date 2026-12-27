@@ -8,14 +8,14 @@ use std::fmt::Debug;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ZeroCopySend)]
-pub(crate) struct WireHeader {
+pub struct WireHeader {
     pub(crate) published_at_ns: i64,
     pub(crate) publisher_index: u32,
     pub(crate) batch_index: u32,
 }
 
 impl WireHeader {
-    pub(crate) fn from_header(header: MessageHeader) -> Self {
+    pub fn from_header(header: MessageHeader) -> Self {
         Self {
             published_at_ns: header.published_at.to_nanoseconds(),
             publisher_index: header.publisher_index,
@@ -23,7 +23,7 @@ impl WireHeader {
         }
     }
 
-    pub(crate) fn to_header(self) -> MessageHeader {
+    pub fn to_header(self) -> MessageHeader {
         MessageHeader {
             published_at: FrameworkTime::from_nanos(self.published_at_ns),
             publisher_index: self.publisher_index,

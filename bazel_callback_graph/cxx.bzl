@@ -470,7 +470,7 @@ def _cxx_callback_impl(
             "//callback_graph:callback_graph",
             "//callback_cxx:callback_cxx",
             "@crates//:cxx-1.0.205",
-        ] + (["//callback_iox2"] if iox2 else []) + rust_deps,
+        ] + (["//callback_iox2", "//plugin_iox2"] if iox2 else []) + rust_deps,
         proc_macro_deps = ["//callback_cxx_macros:callback_cxx_macros"],
         tags = tags,
         visibility = visibility,

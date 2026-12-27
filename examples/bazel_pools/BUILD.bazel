@@ -29,6 +29,7 @@ rust_library(
         "//callback_graph",
         "//callback_iox2",
         "//examples/bazel_pools/messages",
+        "//plugin_iox2",
     ],
 )
 

@@ -1,0 +1,24 @@
+[package]
+name = "simulation_executor_iox2"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+
+[dependencies]
+callback = { path = "../callback", default-features = false, features = ["std"] }
+callback_iox2 = { path = "../callback_iox2", default-features = false }
+plugin_iox2 = { path = "../plugin_iox2", default-features = false }
+simulation_executor = { path = "../simulation_executor", default-features = false }
+iceoryx2 = { workspace = true }
+
+[dev-dependencies]
+callback = { path = "../callback", features = ["testing", "macros", "serde"] }
+callback_graph = { path = "../callback_graph" }
+logging = { path = "../logging", default-features = false, features = ["serde", "testing"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+simulation_executor = { path = "../simulation_executor", features = ["log_simulation"] }
+
+[lints]
+workspace = true

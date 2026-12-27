@@ -1,0 +1,24 @@
+[package]
+name = "exact_replay_executor_iox2"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+
+[dependencies]
+callback = { path = "../callback", default-features = false, features = ["std"] }
+callback_iox2 = { path = "../callback_iox2", default-features = false }
+plugin_iox2 = { path = "../plugin_iox2", default-features = false }
+exact_replay_executor = { path = "../exact_replay_executor", default-features = false }
+iceoryx2 = { workspace = true }
+
+[dev-dependencies]
+callback = { path = "../callback", features = ["testing", "macros", "serde"] }
+callback_graph = { path = "../callback_graph", features = ["serde"] }
+logging = { path = "../logging", default-features = false, features = ["serde"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+testing = { path = "../testing", default-features = false }
+
+[lints]
+workspace = true

@@ -6,6 +6,10 @@ members = [
     "callback",
     "callback_graph",
     "callback_iox2",
+    "plugin_iox2",
+    "simulation_executor_iox2",
+    "exact_replay_executor_iox2",
+    "testing_iox2",
     
     "callback_macros",
     "callback_macro_common",

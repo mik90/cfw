@@ -436,7 +436,7 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
     pub fn name(&self) -> &str {
         self.plan.name()
     }
-    pub(crate) fn runtime(&self) -> Arc<Iox2Runtime> {
+    pub fn runtime(&self) -> Arc<Iox2Runtime> {
         self.plan.runtime.clone()
     }
     pub fn bind(&self) -> Result<Iox2Bindings<T>, StorageError> {
@@ -740,10 +740,10 @@ impl<'bind, 'graph_storage> Iox2EventBindings<'bind, 'graph_storage> {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Iox2DeliveryConfig {
-    pub(crate) index: usize,
-    pub(crate) notifier: bool,
-    pub(crate) delivery: OutputDelivery,
+pub struct Iox2DeliveryConfig {
+    pub index: usize,
+    pub notifier: bool,
+    pub delivery: OutputDelivery,
 }
 
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> callback_graph::plugin::ChannelPlanExt

@@ -653,7 +653,9 @@ rust_test(
         "//callback_graph",
         "//callback_iox2",
         "//live_executor",
+        "//plugin_iox2",
         "//testing",
+        "//testing_iox2",
     ],
 )
 

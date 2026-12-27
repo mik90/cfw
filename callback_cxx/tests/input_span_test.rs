@@ -12,8 +12,9 @@ mod input_span {
         REQUIRED_SPAN_IN_CHANNEL, REQUIRED_SPAN_OUT_CHANNEL, RepeatedProbe, RequiredSpanProbe,
         StopProbe,
     };
-    use callback_iox2::{EventId, Iox2Runtime, Iox2TestingBuilderExt};
+    use callback_iox2::{EventId, Iox2Runtime};
     use testing::UnitTestExecutorBuilder;
+    use testing_iox2::Iox2TestingBuilderExt;
 
     #[test]
     fn input_span_pop_and_clear() {

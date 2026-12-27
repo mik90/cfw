@@ -5,22 +5,19 @@
 //! and callback inputs subscribe to the mirror like any other native input. This
 //! keeps notification delivery out of the executors: logging, replay and
 //! simulation only need to know about native channels.
-use super::runtime::{Iox2Runtime, transport};
+use super::runtime::Iox2Runtime;
 use callback::{
-    ChannelName, Endpoint, InputEndpoint, Publisher, ReadinessSnapshot, StorageError, Subscriber,
+    ChannelName, Endpoint, InputEndpoint, Publisher, ReadinessSnapshot, Subscriber,
     execution_log_schema::TransportId,
     loggable::{DeserializeError, LogSerializer, Loggable, SerializeError, Write},
-    wake::{Wake, WakeHandle},
+    wake::WakeHandle,
 };
 use iceoryx2::{
     port::{listener::Listener, notifier::Notifier},
     prelude::*,
     service::ipc_threadsafe,
 };
-use std::sync::{
-    Arc,
-    atomic::{AtomicUsize, Ordering},
-};
+use std::sync::Arc;
 
 /// Suffix appended to an iceoryx2 event channel name to name its native mirror.
 ///
@@ -239,6 +236,10 @@ pub struct Iox2EventSource<'graph_storage> {
 }
 
 impl<'graph_storage> Iox2EventSource<'graph_storage> {
+    pub fn runtime(&self) -> &Arc<Iox2Runtime> {
+        &self.runtime
+    }
+
     pub fn new(
         channel: ChannelName,
         mirror: ChannelName,
@@ -313,51 +314,5 @@ impl<'a> Iox2NotifyOutput<'a> {
 
     pub fn send(self) {
         self.notifier.pending = true;
-    }
-}
-
-pub struct Iox2Shutdown {
-    pub listener: Listener<ipc_threadsafe::Service>,
-    pub wake: WakeHandle,
-    pub(crate) runtime: Arc<Iox2Runtime>,
-}
-
-impl Iox2Shutdown {
-    pub fn new(runtime: Arc<Iox2Runtime>) -> Result<Self, StorageError> {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let name = ServiceName::new(&format!(
-            "cfw_stop_{}_{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ))
-        .map_err(transport)?;
-        let service = runtime
-            .node
-            .service_builder(&name)
-            .event()
-            .event_id_max_value(0)
-            .open_or_create()
-            .map_err(transport)?;
-        let listener = service.listener_builder().create().map_err(transport)?;
-        let notifier = service.notifier_builder().create().map_err(transport)?;
-        Ok(Self {
-            listener,
-            wake: Arc::new(ShutdownWake { notifier }),
-            runtime,
-        })
-    }
-}
-
-struct ShutdownWake {
-    notifier: Notifier<ipc_threadsafe::Service>,
-}
-
-impl Wake for ShutdownWake {
-    fn wake(&self) {
-        let _ = self.notifier.notify();
-    }
-
-    fn readiness_changed(&self) {
-        // Shutdown is notified once; readiness changes never apply.
     }
 }

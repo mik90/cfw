@@ -1,0 +1,22 @@
+[package]
+name = "testing_iox2"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+
+[dependencies]
+callback = { path = "../callback", default-features = false, features = ["std"] }
+callback_graph = { path = "../callback_graph", default-features = false }
+callback_iox2 = { path = "../callback_iox2", default-features = false }
+plugin_iox2 = { path = "../plugin_iox2", default-features = false }
+simulation_executor = { path = "../simulation_executor", default-features = false }
+simulation_executor_iox2 = { path = "../simulation_executor_iox2", default-features = false }
+testing = { path = "../testing", default-features = false }
+iceoryx2 = { workspace = true }
+
+[dev-dependencies]
+callback = { path = "../callback", features = ["testing", "macros", "serde"] }
+
+[lints]
+workspace = true

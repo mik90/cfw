@@ -111,16 +111,16 @@ pub fn generate_registration(
                     | EndpointKind::IoxRequired
                     | EndpointKind::IoxSpan
                     | EndpointKind::IoxRequiredSpan => {
-                        quote!(::callback_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, #channel, #capacity, #keep))
+                        quote!(::plugin_iox2::Iox2GraphPlanExt::ipc_subscriber_with_keep::<#payload>(__cfw_plan, #channel, #capacity, #keep))
                     }
                     EndpointKind::IoxOutput | EndpointKind::IoxOutputSpan => {
-                        quote!(::callback_iox2::Iox2GraphPlanExt::ipc_publisher::<#payload>(__cfw_plan, #channel, #capacity))
+                        quote!(::plugin_iox2::Iox2GraphPlanExt::ipc_publisher::<#payload>(__cfw_plan, #channel, #capacity))
                     }
                     EndpointKind::IoxEvent => {
-                        quote!(::callback_iox2::Iox2GraphPlanExt::event(__cfw_plan, #channel, #capacity))
+                        quote!(::plugin_iox2::Iox2GraphPlanExt::event(__cfw_plan, #channel, #capacity))
                     }
                     EndpointKind::IoxNotifier => {
-                        quote!(::callback_iox2::Iox2GraphPlanExt::notifier(__cfw_plan, #channel))
+                        quote!(::plugin_iox2::Iox2GraphPlanExt::notifier(__cfw_plan, #channel))
                     }
                     EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                         quote!(__cfw_plan.subscriber::<#payload>(#channel, #capacity, ::callback::SubscriberPolicy { trigger: #trigger, keep_across_runs: #keep }))
@@ -161,7 +161,7 @@ pub fn generate_registration(
                     let mut __cfw_bindings_for_endpoint = ::std::vec::Vec::with_capacity(__cfw_channels[#index].len());
                     for __cfw_channel in &__cfw_channels[#index] {
                         __cfw_bindings_for_endpoint.push(
-                            ::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, __cfw_channel)?
+                            ::plugin_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, __cfw_channel)?
                         );
                     }
                     __cfw_bindings_for_endpoint
@@ -196,16 +196,16 @@ pub fn generate_registration(
                 | EndpointKind::IoxRequired
                 | EndpointKind::IoxSpan
                 | EndpointKind::IoxRequiredSpan => {
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
+                    quote!(::plugin_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
                 }
                 EndpointKind::IoxOutput | EndpointKind::IoxOutputSpan => {
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
+                    quote!(::plugin_iox2::Iox2GraphBindingsExt::ipc::<#payload>(__cfw_bindings, #channel_ref)?)
                 }
                 EndpointKind::IoxEvent => {
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, #channel_ref)?)
+                    quote!(::plugin_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, #channel_ref)?)
                 }
                 EndpointKind::IoxNotifier => {
-                    quote!(::callback_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, #channel_ref)?)
+                    quote!(::plugin_iox2::Iox2GraphBindingsExt::events(__cfw_bindings, #channel_ref)?)
                 }
                 EndpointKind::Input | EndpointKind::Required | EndpointKind::RequiredSpan => {
                     quote!(__cfw_bindings.native::<#payload>(#channel_ref)?)
@@ -246,8 +246,8 @@ pub fn generate_registration(
                 if endpoint.repeated {
                     let capture = if iox2 {
                         quote!(
-                            ::callback_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, __cfw_channel.as_str())?;
-                            ::callback_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, __cfw_channel.as_str())?;
+                            ::plugin_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, __cfw_channel.as_str())?;
+                            ::plugin_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, __cfw_channel.as_str())?;
                         )
                     } else {
                         quote!(
@@ -261,8 +261,8 @@ pub fn generate_registration(
                         }
                     ));
                 } else if iox2 {
-                    captures.push(quote!(::callback_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, #channel_ref)?;));
-                    captures.push(quote!(::callback_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, #channel_ref)?;));
+                    captures.push(quote!(::plugin_iox2::CaptureProbe::<#payload>::default().register_iox2(__cfw_plan, #channel_ref)?;));
+                    captures.push(quote!(::plugin_iox2::DecodeProbe::<#payload>::default().register_iox2(__cfw_plan, #channel_ref)?;));
                 } else {
                     captures.push(quote!(::callback_graph::capture::CaptureProbe::<#payload>::default().register_native(__cfw_plan, #channel_ref)?;));
                     captures.push(quote!(::callback_graph::replay::DecodeProbe::<#payload>::default().register_native(__cfw_plan, #channel_ref)?;));
@@ -312,8 +312,8 @@ pub fn generate_registration(
         )
     }) {
         quote! {
-            use ::callback_iox2::capture::MaybeCapture as _;
-            use ::callback_iox2::MaybeDecode as _;
+            use ::plugin_iox2::capture::MaybeCapture as _;
+            use ::plugin_iox2::MaybeDecode as _;
         }
     } else {
         quote!()

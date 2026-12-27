@@ -1,0 +1,29 @@
+[package]
+name = "plugin_iox2"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+
+[dependencies]
+callback = { path = "../callback", default-features = false, features = ["std"] }
+callback_graph = { path = "../callback_graph", default-features = false }
+callback_iox2 = { path = "../callback_iox2", default-features = false }
+logging = { path = "../logging", default-features = false, features = ["serde"] }
+iceoryx2 = { workspace = true }
+iceoryx2-bb-container = { workspace = true }
+
+[dev-dependencies]
+callback = { path = "../callback", features = ["testing", "macros", "serde"] }
+callback_graph = { path = "../callback_graph", features = ["serde"] }
+crossbeam = { workspace = true }
+live_executor = { path = "../live_executor", default-features = false }
+live_replay_executor = { path = "../live_replay_executor", default-features = false }
+logging = { path = "../logging", features = ["serde", "testing"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+simulation_executor = { path = "../simulation_executor", default-features = false }
+testing = { path = "../testing", default-features = false }
+
+[lints]
+workspace = true

@@ -225,7 +225,9 @@ dependencies = [
  "cxx",
  "cxx-build",
  "live_executor",
+ "plugin_iox2",
  "testing",
+ "testing_iox2",
 ]
 
 [[package]]
@@ -242,19 +244,7 @@ version = "0.1.0"
 dependencies = [
  "callback",
  "callback_graph",
- "crossbeam",
- "exact_replay_executor",
- "googletest",
  "iceoryx2",
- "iceoryx2-bb-container",
- "live_executor",
- "live_replay_executor",
- "logging",
- "serde",
- "serde_json",
- "simulation_executor",
- "test_callbacks",
- "testing",
 ]
 
 [[package]]
@@ -688,6 +678,22 @@ dependencies = [
  "callback",
  "callback_graph",
  "logging",
+ "serde",
+ "serde_json",
+ "testing",
+]
+
+[[package]]
+name = "exact_replay_executor_iox2"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_iox2",
+ "exact_replay_executor",
+ "iceoryx2",
+ "logging",
+ "plugin_iox2",
  "serde",
  "serde_json",
  "testing",
@@ -1300,6 +1306,7 @@ dependencies = [
  "callback_iox2",
  "clap",
  "live_executor",
+ "plugin_iox2",
 ]
 
 [[package]]
@@ -1654,6 +1661,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "plugin_iox2"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_iox2",
+ "crossbeam",
+ "iceoryx2",
+ "iceoryx2-bb-container",
+ "live_executor",
+ "live_replay_executor",
+ "logging",
+ "serde",
+ "serde_json",
+ "simulation_executor",
+ "testing",
+]
+
+[[package]]
 name = "postcard"
 version = "1.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1918,6 +1944,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "simulation_executor_iox2"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_iox2",
+ "iceoryx2",
+ "logging",
+ "plugin_iox2",
+ "serde",
+ "serde_json",
+ "simulation_executor",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1979,6 +2020,7 @@ dependencies = [
  "callback",
  "callback_graph",
  "callback_iox2",
+ "plugin_iox2",
  "testing",
 ]
 
@@ -1992,6 +2034,20 @@ dependencies = [
  "logging",
  "serde_json",
  "simulation_executor",
+]
+
+[[package]]
+name = "testing_iox2"
+version = "0.1.0"
+dependencies = [
+ "callback",
+ "callback_graph",
+ "callback_iox2",
+ "iceoryx2",
+ "plugin_iox2",
+ "simulation_executor",
+ "simulation_executor_iox2",
+ "testing",
 ]
 
 [[package]]
