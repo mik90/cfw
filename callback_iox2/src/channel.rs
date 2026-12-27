@@ -436,6 +436,9 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2ChannelStorage<T> {
     pub fn name(&self) -> &str {
         self.plan.name()
     }
+    pub(crate) fn runtime(&self) -> Arc<Iox2Runtime> {
+        self.plan.runtime.clone()
+    }
     pub fn bind(&self) -> Result<Iox2Bindings<T>, StorageError> {
         self.bind_with_delivery(OutputDelivery::Iox2)
     }
@@ -672,14 +675,20 @@ pub struct Iox2EventBindings<'bind, 'graph_storage> {
     service: &'bind Iox2Bindings<()>,
     /// Present only when the channel has notification consumers.
     mirror: Option<&'bind ChannelBindings<'graph_storage, EventRecord>>,
+    runtime: Arc<Iox2Runtime>,
 }
 
 impl<'bind, 'graph_storage> Iox2EventBindings<'bind, 'graph_storage> {
     pub fn new(
         service: &'bind Iox2Bindings<()>,
         mirror: Option<&'bind ChannelBindings<'graph_storage, EventRecord>>,
+        runtime: Arc<Iox2Runtime>,
     ) -> Self {
-        Self { service, mirror }
+        Self {
+            service,
+            mirror,
+            runtime,
+        }
     }
 
     fn mirror(&self) -> Result<&'bind ChannelBindings<'graph_storage, EventRecord>, EndpointError> {
@@ -725,6 +734,7 @@ impl<'bind, 'graph_storage> Iox2EventBindings<'bind, 'graph_storage> {
             self.mirror()?.channel_name().clone(),
             self.take_listener()?,
             self.take_publisher()?,
+            self.runtime.clone(),
         ))
     }
 }

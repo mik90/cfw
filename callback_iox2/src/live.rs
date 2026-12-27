@@ -13,7 +13,8 @@ pub(crate) fn start<'scope>(
     if sources.is_empty() {
         return Ok(());
     }
-    let shutdown = Iox2Shutdown::new().map_err(|error| format!("{error:?}"))?;
+    let runtime = sources[0].runtime.clone();
+    let shutdown = Iox2Shutdown::new(runtime).map_err(|error| format!("{error:?}"))?;
     let scheduler = host.scheduler();
     scheduler.set_external_wake(shutdown.wake.clone());
     let clock = host.clock();
@@ -43,10 +44,7 @@ fn run(
         listeners.push(listener);
         sinks.push(sink);
     }
-    let waitset = match WaitSetBuilder::new()
-        .signal_handling_mode(SignalHandlingMode::Disabled)
-        .create::<ipc_threadsafe::Service>()
-    {
+    let waitset = match shutdown.runtime.waitset_builder().create() {
         Ok(waitset) => waitset,
         Err(error) => return setup_failed(&ready, error),
     };

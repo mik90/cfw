@@ -20,6 +20,9 @@ impl Iox2Runtime {
                 .map_err(transport)?,
         }))
     }
+    pub(crate) fn waitset_builder(&self) -> WaitSetBuilder<ipc_threadsafe::Service> {
+        self.node.waitset_builder()
+    }
 }
 pub(super) fn transport(error: impl core::fmt::Display) -> StorageError {
     StorageError::Transport(error.to_string())

@@ -235,6 +235,7 @@ pub struct Iox2EventSource<'graph_storage> {
     pub mirror: ChannelName,
     pub listener: Listener<ipc_threadsafe::Service>,
     pub sink: Box<dyn EventSink + 'graph_storage>,
+    pub(crate) runtime: Arc<Iox2Runtime>,
 }
 
 impl<'graph_storage> Iox2EventSource<'graph_storage> {
@@ -243,12 +244,14 @@ impl<'graph_storage> Iox2EventSource<'graph_storage> {
         mirror: ChannelName,
         listener: Listener<ipc_threadsafe::Service>,
         publisher: Publisher<'graph_storage, EventRecord>,
+        runtime: Arc<Iox2Runtime>,
     ) -> Self {
         Self {
             channel,
             mirror,
             listener,
             sink: Box::new(publisher),
+            runtime,
         }
     }
 }
@@ -316,12 +319,12 @@ impl<'a> Iox2NotifyOutput<'a> {
 pub struct Iox2Shutdown {
     pub listener: Listener<ipc_threadsafe::Service>,
     pub wake: WakeHandle,
+    pub(crate) runtime: Arc<Iox2Runtime>,
 }
 
 impl Iox2Shutdown {
-    pub fn new() -> Result<Self, StorageError> {
+    pub fn new(runtime: Arc<Iox2Runtime>) -> Result<Self, StorageError> {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let runtime = Iox2Runtime::new()?;
         let name = ServiceName::new(&format!(
             "cfw_stop_{}_{}",
             std::process::id(),
@@ -339,17 +342,14 @@ impl Iox2Shutdown {
         let notifier = service.notifier_builder().create().map_err(transport)?;
         Ok(Self {
             listener,
-            wake: Arc::new(ShutdownWake {
-                notifier,
-                _runtime: runtime,
-            }),
+            wake: Arc::new(ShutdownWake { notifier }),
+            runtime,
         })
     }
 }
 
 struct ShutdownWake {
     notifier: Notifier<ipc_threadsafe::Service>,
-    _runtime: Arc<Iox2Runtime>,
 }
 
 impl Wake for ShutdownWake {

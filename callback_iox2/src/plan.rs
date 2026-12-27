@@ -165,17 +165,27 @@ struct Iox2PluginStorage {
 }
 impl PluginStorage for Iox2PluginStorage {
     fn bind(&self) -> Result<Box<dyn PluginBindings>, BuildError> {
+        let runtime = self.events.values().next().map(|storage| storage.runtime());
         let events = self
             .events
             .iter()
             .map(|(name, storage)| Ok((name.clone(), storage.bind()?)))
             .collect::<Result<BTreeMap<_, _>, callback::StorageError>>()?;
-        Ok(Box::new(Iox2BindingsState { events }))
+        Ok(Box::new(Iox2BindingsState { events, runtime }))
     }
 }
 
 pub(crate) struct Iox2BindingsState {
     events: BTreeMap<ChannelName, Iox2Bindings<()>>,
+    runtime: Option<Arc<Iox2Runtime>>,
+}
+
+impl Iox2BindingsState {
+    fn runtime(&self) -> Result<Arc<Iox2Runtime>, BuildError> {
+        self.runtime
+            .clone()
+            .ok_or_else(|| BuildError("event bindings have no runtime".into()))
+    }
 }
 
 impl PluginBindings for Iox2BindingsState {
@@ -192,7 +202,8 @@ impl PluginBindings for Iox2BindingsState {
             }
             let mirror_binding = bindings.native::<EventRecord>(mirror.as_str())?;
             let service = self.events.get(name).unwrap();
-            let event_bindings = Iox2EventBindings::new(service, Some(mirror_binding));
+            let event_bindings =
+                Iox2EventBindings::new(service, Some(mirror_binding), self.runtime()?);
             sources.push(event_bindings.take_source(name.clone())?);
         }
         if !sources.is_empty() {
@@ -562,7 +573,7 @@ impl<'a> Iox2GraphBindingsExt<'a> for GraphBindings<'a> {
             .ok_or_else(|| BuildError(format!("channel '{name}': no event bindings")))?;
         let mirror_name = event_mirror_channel(name);
         let mirror = self.native::<EventRecord>(mirror_name.as_str()).ok();
-        Ok(Iox2EventBindings::new(service, mirror))
+        Ok(Iox2EventBindings::new(service, mirror, state.runtime()?))
     }
 
     fn set_ipc_output_delivery(
