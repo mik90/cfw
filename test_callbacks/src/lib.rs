@@ -58,6 +58,7 @@ impl StringCollector {
         &self,
         #[cfw(channel = FIZZ_BUZZ_STRING_CHANNEL, trigger = true)] string: RequiredInput<String>,
     ) {
+        println!("{}", string.value());
         self.strings.lock().unwrap().push(string.clone());
     }
 

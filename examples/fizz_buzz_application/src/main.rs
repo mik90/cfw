@@ -195,7 +195,7 @@ fn run_live(
     color: bool,
 ) -> Result<(), BuildError> {
     let format = resolve_log_format(&args.log_path, format)?;
-    let values = with_recording(
+    with_recording(
         &args.log_path,
         format,
         !args.no_log_integer,
@@ -222,9 +222,6 @@ fn run_live(
             Ok(collected.stored_strings())
         },
     )?;
-    for value in values {
-        println!("{value}");
-    }
     Ok(())
 }
 
