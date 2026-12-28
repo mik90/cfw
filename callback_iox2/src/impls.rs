@@ -26,6 +26,12 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Subscribe
     fn publisher_index(&self) -> Option<u32> {
         None
     }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(Iox2Subscriber::capacity(self))
+    }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Subscriber<T> {
     fn update(&mut self) {
@@ -88,6 +94,12 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Optional<
 
     fn publisher_index(&self) -> Option<u32> {
         None
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(Iox2Subscriber::capacity(&self.0))
     }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Optional<T> {
@@ -152,6 +164,12 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Required<
 
     fn publisher_index(&self) -> Option<u32> {
         None
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(Iox2Subscriber::capacity(&self.0))
     }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2Required<T> {
@@ -218,6 +236,12 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2RequiredS
     fn publisher_index(&self) -> Option<u32> {
         None
     }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(Iox2Subscriber::capacity(self.subscriber()))
+    }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> InputEndpoint for Iox2RequiredSpan<T> {
     fn update(&mut self) {
@@ -282,6 +306,12 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Endpoint for Iox2Publisher
     fn publisher_index(&self) -> Option<u32> {
         Some(self.publisher_index())
     }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(Iox2Publisher::capacity(self))
+    }
 }
 impl<T: Debug + ZeroCopySend + Send + Sync + 'static> OutputEndpoint for Iox2Publisher<T> {
     fn is_local(&self) -> bool {
@@ -312,6 +342,12 @@ impl Endpoint for Iox2Notifier {
         TransportKind::ForeignTrigger
     }
     fn publisher_index(&self) -> Option<u32> {
+        None
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<()>()
+    }
+    fn capacity(&self) -> Option<usize> {
         None
     }
 }

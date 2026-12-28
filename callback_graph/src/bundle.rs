@@ -300,6 +300,7 @@ where
             capture::CaptureDeclaration {
                 declare: declare_capture::<M, S>,
                 declare_output: declare_output::<M, S>,
+                supports_trigger: true,
             },
         )?;
         Ok(())
@@ -309,6 +310,7 @@ fn declare_capture<M: Send + Sync + 'static, S: ForwardedSources>(
     plan: &mut GraphPlan,
     channel: &str,
     capacity: usize,
+    trigger: bool,
 ) -> Result<capture::CaptureBinding, BuildError>
 where
     for<'a> Value<'a, M, S>: callback::loggable::Loggable,
@@ -316,7 +318,7 @@ where
     let key = plan.bundle::<M, S>(channel)?.subscriber_with_policy(
         capacity,
         SubscriberPolicy {
-            trigger: false,
+            trigger,
             keep_across_runs: true,
         },
     );

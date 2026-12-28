@@ -59,6 +59,25 @@ impl<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static> SerializedCaptu
     fn loss_counts(&self) -> (usize, usize, usize) {
         (0, 0, self.subscriber.receive_errors())
     }
+    fn update(&mut self) {
+        self.subscriber.update();
+    }
+    fn clear(&mut self) {
+        self.subscriber.clear();
+    }
+    fn finish(&mut self) {
+        self.subscriber.finish_iteration();
+    }
+    fn set_waker(&mut self, _wake: callback::wake::WakeHandle) {}
+    fn triggers_execution(&self) -> bool {
+        false
+    }
+    fn requests_execution(&self) -> bool {
+        false
+    }
+    fn visit_headers(&self, visit: &mut dyn FnMut(MessageHeader)) {
+        self.subscriber.visit_headers(visit);
+    }
     fn drain(&mut self, visit: &mut CaptureVisitor<'_>) -> Result<(), CaptureError> {
         self.subscriber.update();
         if self.subscriber.receive_errors() != 0 {
@@ -109,6 +128,7 @@ fn declare<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static>(
     plan: &mut GraphPlan,
     channel: &str,
     capacity: usize,
+    _trigger: bool,
 ) -> Result<CaptureBinding, BuildError> {
     let subscriber = plan.iox2::<T>(channel)?.subscriber(capacity);
     let channel = channel.to_owned();
@@ -139,6 +159,7 @@ impl Iox2CapturePlanExt for GraphPlan {
             CaptureDeclaration {
                 declare: declare::<T>,
                 declare_output: declare_output::<T>,
+                supports_trigger: false,
             },
         )
     }

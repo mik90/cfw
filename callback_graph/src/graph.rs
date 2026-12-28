@@ -310,6 +310,12 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     pub fn metadata(&self) -> &GraphMetadata {
         &self.metadata
     }
+    /// Callback names and endpoint metadata in graph order.
+    pub fn callback_infos(&self) -> impl Iterator<Item = (&CallbackName, &CallbackInfo)> {
+        self.callbacks
+            .iter()
+            .map(|node| (node.name.as_ref(), &node.info))
+    }
     /// Structure of the final graph, including callbacks appended after planning.
     pub fn topology(&self) -> Topology {
         Topology::from_graph(&self.topology_metadata, &self.callbacks)

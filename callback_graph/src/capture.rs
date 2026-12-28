@@ -7,6 +7,7 @@ use callback::{
     execution_log_schema::TransportId,
     loggable::{LogSerializer, Loggable},
     message::MessageHeader,
+    wake::WakeHandle,
 };
 use std::{collections::HashSet, marker::PhantomData};
 
@@ -59,6 +60,13 @@ pub trait SerializedCapture: Send {
     fn set_serializer(&mut self, _serializer: LogSerializer) {}
     /// Cumulative writer drops, reader drops and transport receive errors.
     fn loss_counts(&self) -> (usize, usize, usize);
+    fn update(&mut self);
+    fn clear(&mut self);
+    fn finish(&mut self);
+    fn set_waker(&mut self, wake: WakeHandle);
+    fn triggers_execution(&self) -> bool;
+    fn requests_execution(&self) -> bool;
+    fn visit_headers(&self, visit: &mut dyn FnMut(MessageHeader));
 }
 
 pub struct NativeCapture<'a, T> {
@@ -107,6 +115,27 @@ impl<T: Loggable + Send + Sync> SerializedCapture for NativeCapture<'_, T> {
             0,
         )
     }
+    fn update(&mut self) {
+        self.subscriber.update();
+    }
+    fn clear(&mut self) {
+        self.subscriber.clear();
+    }
+    fn finish(&mut self) {
+        self.subscriber.finish_iteration();
+    }
+    fn set_waker(&mut self, wake: WakeHandle) {
+        self.subscriber.set_waker(wake);
+    }
+    fn triggers_execution(&self) -> bool {
+        self.subscriber.triggers_execution()
+    }
+    fn requests_execution(&self) -> bool {
+        self.subscriber.requests_execution()
+    }
+    fn visit_headers(&self, visit: &mut dyn FnMut(MessageHeader)) {
+        self.subscriber.visit_headers(visit);
+    }
     fn drain(&mut self, visit: &mut CaptureVisitor<'_>) -> Result<(), CaptureError> {
         self.subscriber.update();
         let messages: Vec<_> = self.subscriber.input_forwardable().drain().collect();
@@ -142,7 +171,8 @@ pub type CaptureBinding = Box<
 pub struct CaptureDeclaration {
     pub declare_output:
         fn(&mut GraphPlan, &super::endpoints::PlannedEndpoint) -> Result<OutputBinding, BuildError>,
-    pub declare: fn(&mut GraphPlan, &str, usize) -> Result<CaptureBinding, BuildError>,
+    pub declare: fn(&mut GraphPlan, &str, usize, bool) -> Result<CaptureBinding, BuildError>,
+    pub supports_trigger: bool,
 }
 
 fn native_output<T: Loggable + Send + Sync + 'static>(
@@ -166,11 +196,12 @@ fn native<T: Loggable + Send + Sync + 'static>(
     plan: &mut GraphPlan,
     channel: &str,
     capacity: usize,
+    trigger: bool,
 ) -> Result<CaptureBinding, BuildError> {
     let subscriber = plan.native::<T>(channel)?.subscriber_with_policy(
         capacity,
         SubscriberPolicy {
-            trigger: false,
+            trigger,
             keep_across_runs: true,
         },
     );
@@ -218,6 +249,7 @@ impl GraphPlan {
             CaptureDeclaration {
                 declare: native::<T>,
                 declare_output: native_output::<T>,
+                supports_trigger: true,
             },
         )
     }
@@ -229,14 +261,13 @@ impl GraphPlan {
     }
     /// Call after registering callbacks, before allocating their storage.
     /// Exclusions refer to resolved channel names; unmatched exclusions are harmless.
+    /// Each captured channel asks for its own nonzero capacity.
     pub fn declare_captures(
         &mut self,
-        capacity: usize,
         excluded: &HashSet<callback::ChannelName>,
+        mut capacity: impl FnMut(&callback::ChannelName) -> Result<usize, BuildError>,
+        mut trigger: impl FnMut(&callback::ChannelName) -> bool,
     ) -> Result<CapturePlan, BuildError> {
-        if capacity == 0 {
-            return Err(BuildError("capture capacity must be nonzero".into()));
-        }
         let channels: Vec<_> = self
             .loggable_channels()
             .filter(|name| !excluded.contains(*name))
@@ -245,14 +276,20 @@ impl GraphPlan {
         let bindings = channels
             .iter()
             .map(|channel| {
-                let declare = self
+                let capacity = capacity(channel)?;
+                if capacity == 0 {
+                    return Err(BuildError(format!(
+                        "capture capacity for '{channel}' must be nonzero"
+                    )));
+                }
+                let declaration = self
                     .channels
                     .get(channel.as_str())
                     .unwrap()
                     .capture
-                    .unwrap()
-                    .declare;
-                declare(self, channel, capacity)
+                    .unwrap();
+                let trigger = trigger(channel) && declaration.supports_trigger;
+                (declaration.declare)(self, channel, capacity, trigger)
             })
             .collect::<Result<_, _>>()?;
         Ok(CapturePlan { bindings, channels })

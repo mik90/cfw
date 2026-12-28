@@ -96,7 +96,7 @@ fn shared_registration_resolves_once_and_keeps_callback_ordinals_independent() {
     let log_storage = log_plan.allocate().unwrap();
     let (graph, metadata, mut log_captures) = log_storage.attach(graph).unwrap();
     let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
-    let descriptor = metadata.descriptor.clone();
+    let descriptor = metadata.descriptor().clone();
     let endpoints = &descriptor.callbacks[0].endpoints;
     assert_eq!(
         (

@@ -1,6 +1,6 @@
 use callback::callback;
 use callback::{
-    Callback, ChannelPlan, Context, LoanError, OutputDefault, Publisher,
+    Callback, CallbackName, ChannelPlan, Context, LoanError, OutputDefault, Publisher,
     execution_log_schema::{
         EXECUTION_LOG_CHANNEL, ExecutionDescriptor, ExecutionLogMode, ExecutionLogModes,
         ExecutionRecord, LoggedMessage, Outcome,
@@ -77,7 +77,7 @@ fn run(plan: GraphPlan, options: ExecutionLogOptions) -> Run {
         .collect();
     Run {
         records,
-        descriptor: metadata.descriptor,
+        descriptor: metadata.descriptor().clone(),
     }
 }
 
@@ -177,6 +177,25 @@ fn plan_rejects_invalid_capacities_and_callback_names() {
         .with_callback("missing", ExecutionLogMode::Off);
     assert!(
         ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1).with_modes(modes)).is_err()
+    );
+
+    let planned = CallbackName::new("planned");
+    let options = ExecutionLogOptions::new(1);
+    assert!(
+        ExecutionLogPlan::for_graph_with_planned_callbacks(
+            &graph,
+            options.clone(),
+            &[planned.clone(), planned]
+        )
+        .is_err()
+    );
+    assert!(
+        ExecutionLogPlan::for_graph_with_planned_callbacks(
+            &graph,
+            options,
+            &[CallbackName::new("counter")]
+        )
+        .is_err()
     );
 }
 

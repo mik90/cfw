@@ -119,6 +119,14 @@ impl Endpoint for Iox2EventSubscriber<'_> {
     fn publisher_index(&self) -> Option<u32> {
         None
     }
+
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<EventRecord>()
+    }
+
+    fn capacity(&self) -> Option<usize> {
+        Some(Iox2EventSubscriber::capacity(self))
+    }
 }
 
 impl InputEndpoint for Iox2EventSubscriber<'_> {

@@ -1,5 +1,6 @@
 #![cfg(feature = "serde")]
 use callback::{ChannelPlan, loggable::LogSerializer, message::MessageHeader, time::FrameworkTime};
+use callback_graph::GraphBuilder;
 use logging::{CapturePlan, LogFileWriter, LoggingScope};
 use std::{
     collections::HashMap,
@@ -35,15 +36,19 @@ fn session_open_writes_and_replays_postcard_file_by_extension() {
     {
         let mut plan = ChannelPlan::<Payload>::new("data");
         let publisher = plan.publisher(1);
-        let capture_plan = CapturePlan::declare(&mut plan, 2);
+        let capture_plan = CapturePlan::declare_triggering(&mut plan, 2);
         let storage = plan.allocate().unwrap();
         let bindings = storage.bind();
         let mut publisher = bindings.take_publisher(&publisher).unwrap();
         let capture = capture_plan.bind(&bindings).unwrap();
-        let session = LoggingScope::open(&path, vec![capture], 1).unwrap();
+        let logger = LoggingScope::open(&path, vec![capture], 1).unwrap();
         publisher.publish(payload.clone()).unwrap();
         publisher.flush(FrameworkTime::from_nanos(7));
-        session.finish().unwrap();
+        let graph = logger
+            .attach_simulation(GraphBuilder::new().build().unwrap())
+            .unwrap();
+        let mut simulation = simulation_executor::SimulationState::new(graph).unwrap();
+        simulation.step().unwrap();
     }
     let bytes = std::fs::read(&path).unwrap();
     assert!(bytes.starts_with(b"CFWPOST\x01"));
@@ -105,7 +110,7 @@ fn session_postcard_capture_uses_configured_serializer() {
 
     let mut plan = ChannelPlan::<Payload>::new("data");
     let publisher = plan.publisher(1);
-    let capture_plan = CapturePlan::declare(&mut plan, 2);
+    let capture_plan = CapturePlan::declare_triggering(&mut plan, 2);
     let storage = plan.allocate().unwrap();
     let bindings = storage.bind();
     let mut publisher = bindings.take_publisher(&publisher).unwrap();
@@ -119,7 +124,12 @@ fn session_postcard_capture_uses_configured_serializer() {
     };
     publisher.publish(payload.clone()).unwrap();
     publisher.flush(FrameworkTime::from_nanos(1));
-    logging.finish().unwrap();
+    let graph = logging
+        .attach_simulation(GraphBuilder::new().build().unwrap())
+        .unwrap();
+    let mut simulation = simulation_executor::SimulationState::new(graph).unwrap();
+    simulation.step().unwrap();
+    drop(simulation);
     let messages = writer.0.lock().unwrap();
     assert_eq!(messages.len(), 1);
     assert_eq!(

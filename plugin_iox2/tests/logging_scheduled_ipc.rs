@@ -56,6 +56,7 @@ fn real_ipc_event_requests_a_flush_without_data_arrival_triggering_it() {
         vec![capture.bind(&data).unwrap()],
         1,
     );
+    let status = logger.status();
     let mut graph = GraphBuilder::with_channel_names(["data", name.as_str(), mirror.as_str()])
         .build()
         .unwrap();
@@ -87,6 +88,6 @@ fn real_ipc_event_requests_a_flush_without_data_arrival_triggering_it() {
         stop.request_stop();
     })
     .unwrap();
-    logger.finish().unwrap();
+    assert!(status.errors().is_empty());
     assert_eq!(messages.load(Ordering::SeqCst), 1);
 }

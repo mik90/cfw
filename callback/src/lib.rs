@@ -35,8 +35,10 @@ pub use callback::{
     CompletedCallback, Endpoint, InputEndpoint, InputEndpointRef, InputEndpointView, InputVisitor,
     InputVisitorMut, Inputs, MessagePhase, Optional, OutputEndpoint, OutputEndpointRef,
     OutputEndpointView, OutputVisitor, OutputVisitorMut, Outputs, PreparedCallback, Required,
-    RequiredSpanEndpoint, execute_callback, prepare_callback, visit_pending_messages,
-    visit_prepared_messages, visit_readiness_snapshots,
+    RequiredSpanEndpoint, clear_inputs, execute_callback, finish_inputs, inputs_are_ready,
+    inputs_have_pending_trigger, prepare_callback, set_input_wakers, update_inputs,
+    visit_input_endpoints, visit_input_messages, visit_output_endpoints, visit_output_messages,
+    visit_pending_messages, visit_prepared_messages, visit_readiness_snapshots,
 };
 #[cfg(feature = "macros")]
 pub use callback_macros::{ForwardedSources, callback, define_callback};

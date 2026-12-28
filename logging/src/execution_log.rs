@@ -10,7 +10,11 @@ use callback_graph::{
     BuildError, BuiltGraph,
     execution_log::{ExecutionLogMetadata, ExecutionLogPublisher, ExecutionLogPublishers},
 };
-use std::{collections::HashMap, fmt, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    fmt,
+    sync::Arc,
+};
 
 /// Pluggable backend for the execution-log channel.
 ///
@@ -66,6 +70,13 @@ impl ExecutionLogOptions {
             execution_log_capacity,
             transport: Arc::new(NativeExecutionLogTransport),
         }
+    }
+    /// Simulation capacity for the execution-log loopback. Every callback
+    /// publishes at most one record per step, so two steps of all graph and
+    /// planned callbacks cover pending records plus one concurrent step.
+    pub fn for_simulation(graph: &BuiltGraph<'_>, planned_callbacks: &[CallbackName]) -> Self {
+        let callbacks = graph.metadata().callback_names.len() + planned_callbacks.len();
+        Self::new(callbacks.saturating_mul(2).max(1))
     }
     pub fn with_modes(mut self, modes: ExecutionLogModes) -> Self {
         self.modes = modes;
@@ -172,27 +183,59 @@ impl ExecutionLogPlan {
         graph: &BuiltGraph<'_>,
         options: ExecutionLogOptions,
     ) -> Result<Self, BuildError> {
+        Self::for_graph_with_planned_callbacks(graph, options, &[])
+    }
+
+    /// Build a plan that reserves publishers for callbacks appended later.
+    pub fn for_graph_with_planned_callbacks(
+        graph: &BuiltGraph<'_>,
+        options: ExecutionLogOptions,
+        planned_callbacks: &[CallbackName],
+    ) -> Result<Self, BuildError> {
         options.validate()?;
+        let mut planned = HashSet::with_capacity(planned_callbacks.len());
+        for name in planned_callbacks {
+            if graph
+                .metadata()
+                .callback_names
+                .lookup_by_value(name.as_str())
+                .is_some()
+            {
+                return Err(BuildError(format!(
+                    "planned execution log callback '{name}' already exists in the graph"
+                )));
+            }
+            if !planned.insert(name) {
+                return Err(BuildError(format!(
+                    "duplicate planned execution log callback '{name}'"
+                )));
+            }
+        }
         for name in options.modes.callbacks.keys() {
             if graph
                 .metadata()
                 .callback_names
                 .lookup_by_value(name)
                 .is_none()
+                && !planned.contains(name)
             {
                 return Err(BuildError(format!(
                     "unknown execution log callback '{name}'"
                 )));
             }
         }
-
-        let callbacks: Vec<CallbackName> = graph
+        let mut callbacks: Vec<CallbackName> = graph
             .metadata()
             .callback_names
             .names()
             .filter(|name| options.modes.mode_for(name) != ExecutionLogMode::Off)
             .map(CallbackName::new)
             .collect();
+        for name in planned_callbacks {
+            if options.modes.mode_for(name.as_str()) != ExecutionLogMode::Off {
+                callbacks.push(name.clone());
+            }
+        }
         let ExecutionLogOptions {
             modes,
             execution_log_capacity,
@@ -218,7 +261,23 @@ pub struct ExecutionLogStorage {
     backend: Box<dyn ExecutionLogChannelStorage>,
 }
 
+/// Bound execution-log publishers and captures ready for a logging callback.
+pub struct BoundExecutionLog<'storage> {
+    pub(crate) modes: ExecutionLogModes,
+    pub(crate) publishers: ExecutionLogPublishers<'storage>,
+    pub(crate) captures: Vec<Capture<'storage>>,
+}
+
 impl ExecutionLogStorage {
+    pub fn bind(&self) -> Result<BoundExecutionLog<'_>, BuildError> {
+        let binding = self.backend.bind()?;
+        Ok(BoundExecutionLog {
+            modes: self.modes.clone(),
+            publishers: binding.publishers,
+            captures: binding.captures,
+        })
+    }
+
     pub fn attach<'graph, 'storage: 'graph>(
         &'storage self,
         graph: BuiltGraph<'graph>,
@@ -230,10 +289,14 @@ impl ExecutionLogStorage {
         ),
         BuildError,
     > {
-        let binding = self.backend.bind()?;
+        let BoundExecutionLog {
+            modes,
+            publishers,
+            captures,
+        } = self.bind()?;
         let (graph, metadata) = graph
-            .with_execution_log(self.modes.clone(), binding.publishers)
+            .with_execution_log(modes, publishers)
             .map_err(BuildError)?;
-        Ok((graph, metadata, binding.captures))
+        Ok((graph, metadata, captures))
     }
 }

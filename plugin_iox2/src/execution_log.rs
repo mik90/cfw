@@ -367,6 +367,32 @@ impl SerializedCapture for Iox2ExecutionLogCapture {
         (0, self.missing_records, self.subscriber.receive_errors())
     }
 
+    fn update(&mut self) {
+        self.subscriber.update();
+    }
+
+    fn clear(&mut self) {
+        self.subscriber.clear();
+    }
+
+    fn finish(&mut self) {
+        self.subscriber.finish_iteration();
+    }
+
+    fn set_waker(&mut self, _wake: callback::wake::WakeHandle) {}
+
+    fn triggers_execution(&self) -> bool {
+        false
+    }
+
+    fn requests_execution(&self) -> bool {
+        false
+    }
+
+    fn visit_headers(&self, visit: &mut dyn FnMut(MessageHeader)) {
+        self.subscriber.visit_headers(visit);
+    }
+
     fn drain(&mut self, visit: &mut CaptureVisitor<'_>) -> Result<(), CaptureError> {
         self.subscriber.update();
         let receive_errors = self.subscriber.receive_errors();

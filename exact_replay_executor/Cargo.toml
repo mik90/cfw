@@ -16,6 +16,7 @@ serde = { workspace = true }
 [dev-dependencies]
 testing = { path = "../testing", default-features = false }
 callback = { path = "../callback", default-features = false, features = ["macros"] }
+logging = { path = "../logging", default-features = false, features = ["serde", "testing"] }
 
 [lints]
 workspace = true

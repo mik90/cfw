@@ -4,7 +4,6 @@ use fizz_buzz_application::{
 };
 use logging::LogFileFormat;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 fn fixture(unlogged: bool) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -113,8 +112,7 @@ fn recorded_simulation_with_logger_callback_exact_replays_in_both_formats() {
         ));
         let _ = std::fs::remove_file(&path);
         let expected: Vec<String> = (0..8).map(test_callbacks::fizz_buzz).collect();
-        let values =
-            record_simulation(&path, format, true, Duration::from_millis(100), 8, |_| {}).unwrap();
+        let values = record_simulation(&path, format, true, 8, |_| {}).unwrap();
         assert_eq!(values, expected);
 
         let reader = logging::create_log_reader(&path).unwrap();

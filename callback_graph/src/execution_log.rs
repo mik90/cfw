@@ -4,13 +4,14 @@
 //! captures; there is no shared recorder queue or cross-thread drain.
 use crate::BuiltGraph;
 use callback::{
-    Callback, CallbackName, Context, LoanError, Publisher,
+    Callback, CallbackInfo, CallbackName, Context, LoanError, Publisher,
     execution_log_schema::{
         CallbackDescriptor, Direction, EndpointDescriptor, ExecutionDescriptor, ExecutionLogMode,
         ExecutionLogModes, ExecutionRecord, InternTables, LoggedMessage, MAX_RECORDED_MESSAGES,
         Outcome, TransportKind,
     },
     message::MessageHeader,
+    string_interner::CallbackId,
     time::FrameworkTime,
 };
 use std::{
@@ -48,13 +49,16 @@ impl ExecutionLogPublisher for Publisher<'_, ExecutionRecord> {
 /// Persisted execution-log metadata. Contains no live records.
 #[derive(Clone)]
 pub struct ExecutionLogMetadata {
-    pub descriptor: ExecutionDescriptor,
-    pub intern_tables: InternTables,
+    descriptor: ExecutionDescriptor,
+    intern_tables: InternTables,
     dropped_records: Arc<AtomicUsize>,
 }
 impl ExecutionLogMetadata {
-    pub fn dropped(&self) -> usize {
-        self.dropped_records.load(Ordering::Relaxed)
+    pub fn descriptor(&self) -> &ExecutionDescriptor {
+        &self.descriptor
+    }
+    pub fn intern_tables(&self) -> &InternTables {
+        &self.intern_tables
     }
     pub fn dropped_records(&self) -> usize {
         self.dropped_records.load(Ordering::Relaxed)
@@ -67,35 +71,80 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     pub fn with_execution_log<'publishers>(
         self,
         modes: ExecutionLogModes,
-        mut publishers: ExecutionLogPublishers<'publishers>,
+        publishers: ExecutionLogPublishers<'publishers>,
     ) -> Result<(Self, ExecutionLogMetadata), String>
     where
         'publishers: 'graph_storage,
     {
-        for name in modes.callbacks.keys() {
-            if self
-                .metadata()
-                .callback_names
-                .lookup_by_value(name)
-                .is_none()
-            {
-                return Err(format!("unknown execution log callback '{name}'"));
-            }
+        let metadata = prepare_execution_log_metadata(&self, &modes, [])?;
+        let graph = self.with_execution_log_prepared(metadata.clone(), publishers)?;
+        Ok((graph, metadata))
+    }
+
+    /// Wrap callbacks using metadata prepared for this graph, optionally
+    /// including planned callbacks that were appended after preparation.
+    pub fn with_execution_log_prepared<'publishers>(
+        self,
+        metadata: ExecutionLogMetadata,
+        mut publishers: ExecutionLogPublishers<'publishers>,
+    ) -> Result<Self, String>
+    where
+        'publishers: 'graph_storage,
+    {
+        let callbacks: Vec<_> = self.callback_infos().collect();
+        let descriptors = &metadata.descriptor.callbacks;
+        if descriptors.len() != callbacks.len() {
+            return Err("execution log metadata does not match graph callbacks".into());
         }
-        let intern_tables = self.metadata().intern_tables();
-        let dropped_records = Arc::new(AtomicUsize::new(0));
-        let mut descriptors = Vec::new();
-        let graph = self.try_map_callbacks(|_index, name, info, callback| {
-            let mode = modes.mode_for(name);
-            let endpoints = info.recording_endpoints.clone();
-            if mode == ExecutionLogMode::Full {
-                validate_record_capacity(name, &endpoints)?;
+        let mut callback_ids = Vec::with_capacity(callbacks.len());
+        for (index, (descriptor, (name, info))) in
+            descriptors.iter().zip(callbacks.iter()).enumerate()
+        {
+            if descriptor.name.as_str() != name.as_str() {
+                return Err(format!(
+                    "execution log descriptor '{}' does not match callback '{name}'",
+                    descriptor.name
+                ));
             }
-            descriptors.push(CallbackDescriptor {
-                name: name.clone(),
-                mode,
-                endpoints,
-            });
+            if descriptor.endpoints != info.recording_endpoints {
+                return Err(format!(
+                    "execution log endpoints for callback '{name}' do not match graph metadata"
+                ));
+            }
+            if descriptor.mode == ExecutionLogMode::Full {
+                validate_record_capacity(name, &info.recording_endpoints)?;
+            }
+            let callback_id = CallbackId::from_index(index)
+                .ok_or_else(|| format!("execution log callback ID overflow for '{name}'"))?;
+            if metadata
+                .intern_tables
+                .callbacks
+                .try_lookup_by_id(callback_id)
+                != Some(name.as_str())
+            {
+                return Err(format!(
+                    "callback '{name}' does not match execution log intern table ID {index}"
+                ));
+            }
+            for endpoint in &info.recording_endpoints {
+                if metadata
+                    .intern_tables
+                    .channels
+                    .lookup_by_value(endpoint.channel.as_str())
+                    .is_none()
+                {
+                    return Err(format!(
+                        "channel '{}' is absent from execution log intern tables",
+                        endpoint.channel
+                    ));
+                }
+            }
+            callback_ids.push(callback_id);
+        }
+        let dropped_records = Arc::clone(&metadata.dropped_records);
+        let graph = self.try_map_callbacks(|index, name, _info, callback| {
+            let descriptor = &descriptors[index];
+            let mode = descriptor.mode;
             if mode == ExecutionLogMode::Off {
                 return Ok(callback);
             }
@@ -103,15 +152,11 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
                 .records
                 .remove(name)
                 .ok_or_else(|| format!("missing execution log publisher for '{name}'"))?;
-            let callback_id = intern_tables
-                .callbacks
-                .lookup_by_value(name)
-                .expect("callback must be interned");
             Ok::<_, String>(Box::new(ExecutionLogRecorded {
                 callback,
                 record_publisher,
                 dropped_records: Arc::clone(&dropped_records),
-                callback_id,
+                callback_id: callback_ids[index],
                 mode,
                 active: None,
             }) as Box<dyn Callback + 'graph_storage>)
@@ -119,16 +164,71 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         if !publishers.records.is_empty() {
             return Err("execution log publishers do not match graph callbacks".into());
         }
-        let metadata = ExecutionLogMetadata {
-            descriptor: ExecutionDescriptor {
-                callbacks: descriptors,
-                logged_channels: Vec::new(),
-            },
-            intern_tables,
-            dropped_records,
-        };
-        Ok((graph, metadata))
+        Ok(graph)
     }
+}
+
+/// Prepare metadata for existing graph callbacks plus callbacks that will be
+/// appended before [`BuiltGraph::with_execution_log_prepared`] is called.
+pub fn prepare_execution_log_metadata(
+    graph: &BuiltGraph<'_>,
+    modes: &ExecutionLogModes,
+    extra_callbacks: impl IntoIterator<Item = (CallbackName, CallbackInfo)>,
+) -> Result<ExecutionLogMetadata, String> {
+    let extra_callbacks: Vec<_> = extra_callbacks.into_iter().collect();
+    let mut known: std::collections::HashSet<CallbackName> = graph
+        .callback_infos()
+        .map(|(name, _)| name.clone())
+        .collect();
+    for (name, _) in &extra_callbacks {
+        if !known.insert(name.clone()) {
+            return Err(format!("duplicate planned execution log callback '{name}'"));
+        }
+    }
+    for name in modes.callbacks.keys() {
+        if !known.contains(name) {
+            return Err(format!("unknown execution log callback '{name}'"));
+        }
+    }
+    let mut intern_tables = graph.metadata().intern_tables();
+    let mut descriptors = Vec::with_capacity(known.len());
+    for (name, info) in graph
+        .callback_infos()
+        .chain(extra_callbacks.iter().map(|(name, info)| (name, info)))
+    {
+        let mode = modes.mode_for(name.as_str());
+        let endpoints = info.recording_endpoints.clone();
+        descriptors.push(CallbackDescriptor {
+            name: name.clone(),
+            mode,
+            endpoints,
+        });
+        if intern_tables
+            .callbacks
+            .lookup_by_value(name.as_str())
+            .is_none()
+        {
+            intern_tables.callbacks.intern(name.as_str());
+        }
+        for channel in &info.channel_names {
+            if !channel.as_str().is_empty()
+                && intern_tables
+                    .channels
+                    .lookup_by_value(channel.as_str())
+                    .is_none()
+            {
+                intern_tables.channels.intern(channel.as_str());
+            }
+        }
+    }
+    Ok(ExecutionLogMetadata {
+        descriptor: ExecutionDescriptor {
+            callbacks: descriptors,
+            logged_channels: Vec::new(),
+        },
+        intern_tables,
+        dropped_records: Arc::new(AtomicUsize::new(0)),
+    })
 }
 
 /// Reject endpoint layouts whose recorded groups exceed the record capacity.
@@ -287,5 +387,55 @@ impl Callback for ExecutionLogRecorded<'_, '_> {
             self.publish_record(active.record);
         }
         self.callback.discard_outputs();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::GraphBuilder;
+    use callback::execution_log_schema::{
+        CallbackDescriptor, Direction, EndpointDescriptor, TransportId,
+    };
+
+    #[test]
+    fn prepared_execution_log_rejects_descriptor_endpoint_mismatch() {
+        let mut builder = GraphBuilder::new();
+        builder.add_callback("work", || Ok(|_: FrameworkTime| Ok(())));
+        let graph = builder.build().unwrap();
+
+        let mut intern_tables = InternTables::default();
+        intern_tables.callbacks.intern("work");
+        intern_tables.channels.intern("bogus");
+        let metadata = ExecutionLogMetadata {
+            descriptor: ExecutionDescriptor {
+                callbacks: vec![CallbackDescriptor {
+                    name: CallbackName::new("work"),
+                    mode: ExecutionLogMode::Full,
+                    endpoints: vec![EndpointDescriptor {
+                        ordinal: 0,
+                        channel: "bogus".into(),
+                        direction: Direction::Received,
+                        transport: TransportId::NATIVE,
+                        kind: TransportKind::Message,
+                        payload_type: "u64".into(),
+                        publisher_index: None,
+                    }],
+                }],
+                logged_channels: Vec::new(),
+            },
+            intern_tables,
+            dropped_records: Arc::new(AtomicUsize::new(0)),
+        };
+        let error = match graph.with_execution_log_prepared(
+            metadata,
+            ExecutionLogPublishers {
+                records: HashMap::new(),
+            },
+        ) {
+            Ok(_) => panic!("endpoint mismatch must be rejected"),
+            Err(error) => error,
+        };
+        assert!(error.contains("endpoints"));
     }
 }

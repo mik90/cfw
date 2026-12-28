@@ -41,7 +41,7 @@ fn iox2_execution_log_records_and_reports_overflow_sequence_gaps() {
         let log_storage = log_plan.allocate().unwrap();
         let (graph, metadata, mut log_captures) = log_storage.attach(graph).unwrap();
         assert_eq!(
-            metadata.descriptor.callbacks[0].mode,
+            metadata.descriptor().callbacks[0].mode,
             callback::execution_log_schema::ExecutionLogMode::Full
         );
         let mut simulation = simulation_executor::SimulationState::with_config(

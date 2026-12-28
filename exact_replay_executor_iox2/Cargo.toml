@@ -15,7 +15,7 @@ iceoryx2 = { workspace = true }
 [dev-dependencies]
 callback = { path = "../callback", features = ["testing", "macros", "serde"] }
 callback_graph = { path = "../callback_graph", features = ["serde"] }
-logging = { path = "../logging", default-features = false, features = ["serde"] }
+logging = { path = "../logging", default-features = false, features = ["serde", "testing"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 testing = { path = "../testing", default-features = false }

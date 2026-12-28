@@ -2,6 +2,7 @@ use core::fmt::Debug;
 
 use crate::execution_log_schema::LoggedMessage;
 use crate::time::FrameworkTime;
+use crate::wake::WakeHandle;
 use crate::{Context, LoanError};
 mod endpoints;
 mod inspect;
@@ -9,6 +10,142 @@ mod node;
 pub use endpoints::*;
 pub use inspect::*;
 pub use node::CallbackNode;
+
+/// Traverse callback inputs for the pending/triggering check.
+pub fn inputs_have_pending_trigger(inputs: &impl Inputs) -> bool {
+    struct Pending(bool);
+    impl InputVisitor for Pending {
+        fn visit(&mut self, endpoint: &impl InputEndpoint) {
+            self.0 |= endpoint.requests_execution();
+        }
+    }
+    let mut pending = Pending(false);
+    inputs.visit(&mut pending);
+    pending.0
+}
+
+/// Traverse callback inputs for required readiness.
+pub fn inputs_are_ready(inputs: &impl Inputs, available: bool) -> bool {
+    struct Ready {
+        ready: bool,
+        available: bool,
+    }
+    impl InputVisitor for Ready {
+        fn visit(&mut self, endpoint: &impl InputEndpoint) {
+            self.ready &= if self.available {
+                endpoint.required_available()
+            } else {
+                endpoint.required_ready()
+            };
+        }
+    }
+    let mut ready = Ready {
+        ready: true,
+        available,
+    };
+    inputs.visit(&mut ready);
+    ready.ready
+}
+
+pub fn update_inputs(inputs: &mut impl Inputs) {
+    struct Update;
+    impl InputVisitorMut for Update {
+        fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
+            endpoint.update();
+        }
+    }
+    inputs.visit_mut(&mut Update);
+}
+
+pub fn finish_inputs(inputs: &mut impl Inputs) {
+    struct Finish;
+    impl InputVisitorMut for Finish {
+        fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
+            endpoint.finish();
+        }
+    }
+    inputs.visit_mut(&mut Finish);
+}
+
+pub fn clear_inputs(inputs: &mut impl Inputs) {
+    struct Clear;
+    impl InputVisitorMut for Clear {
+        fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
+            endpoint.clear();
+        }
+    }
+    inputs.visit_mut(&mut Clear);
+}
+
+pub fn set_input_wakers(inputs: &mut impl Inputs, wake: WakeHandle) {
+    struct Wake {
+        wake: WakeHandle,
+    }
+    impl InputVisitorMut for Wake {
+        fn visit(&mut self, endpoint: &mut impl InputEndpoint) {
+            endpoint.set_waker(self.wake.clone());
+        }
+    }
+    inputs.visit_mut(&mut Wake { wake });
+}
+
+pub fn visit_input_endpoints(inputs: &impl Inputs, visitor: &mut dyn CallbackEndpointVisitor) {
+    struct VisitInputs<'a>(&'a mut dyn CallbackEndpointVisitor);
+    impl InputVisitor for VisitInputs<'_> {
+        fn visit(&mut self, endpoint: &impl InputEndpoint) {
+            self.0.input(&InputEndpointRef(endpoint));
+        }
+    }
+    inputs.visit(&mut VisitInputs(visitor));
+}
+
+pub fn visit_output_endpoints(outputs: &impl Outputs, visitor: &mut dyn CallbackEndpointVisitor) {
+    struct VisitOutputs<'a>(&'a mut dyn CallbackEndpointVisitor);
+    impl OutputVisitor for VisitOutputs<'_> {
+        fn visit(&mut self, endpoint: &impl OutputEndpoint) {
+            self.0.output(&OutputEndpointRef(endpoint));
+        }
+    }
+    outputs.visit(&mut VisitOutputs(visitor));
+}
+
+pub fn visit_input_messages(inputs: &impl Inputs, visit: &mut dyn FnMut(LoggedMessage)) {
+    struct Messages<'a> {
+        visit: &'a mut dyn FnMut(LoggedMessage),
+        ordinal: usize,
+    }
+    impl InputVisitor for Messages<'_> {
+        fn visit(&mut self, endpoint: &impl InputEndpoint) {
+            endpoint.visit_headers(|header| {
+                (self.visit)(LoggedMessage {
+                    ordinal: self.ordinal,
+                    header,
+                });
+            });
+            self.ordinal += 1;
+        }
+    }
+    inputs.visit(&mut Messages { visit, ordinal: 0 });
+}
+
+pub fn visit_output_messages(outputs: &impl Outputs, visit: &mut dyn FnMut(LoggedMessage)) {
+    struct Messages<'a> {
+        visit: &'a mut dyn FnMut(LoggedMessage),
+        ordinal: usize,
+    }
+    impl OutputVisitor for Messages<'_> {
+        fn visit(&mut self, endpoint: &impl OutputEndpoint) {
+            endpoint.visit_headers(|header| {
+                (self.visit)(LoggedMessage {
+                    ordinal: self.ordinal,
+                    header,
+                });
+            });
+            self.ordinal += 1;
+        }
+    }
+    outputs.visit(&mut Messages { visit, ordinal: 0 });
+}
 
 /// Failure while resetting callback inputs.
 #[derive(Debug, Clone, PartialEq, Eq)]

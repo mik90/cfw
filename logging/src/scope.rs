@@ -1,33 +1,25 @@
-//! Scoped periodic and explicitly event-triggered logging, independent of callback macros.
-//!
-//! Declare captures and flush-event subscribers before allocating storage. Build
-//! the workload graph, create a LoggingScope, and append periodic or event logger
-//! callbacks before planning execution logging so the logger callbacks themselves
-//! are recorded. Release the graph or executor
-//! before calling LoggingScope::finish. Keeping a LoggingStatus clone also makes
-//! final best-effort cleanup errors observable after scope destruction.
-//!
-//! Logger callbacks run in an ordinary pool with zero simulated occupancy.
-//! Periodic mode keeps a timer active until execution stops; it does not imply EOF.
-use crate::callback::LoggingCallback;
+//! Scoped logger callbacks. Declare captures before allocating storage, build the
+//! workload graph, then attach logging callbacks. Each callback owns its shard's
+//! captures and session.
+use crate::callback::{LoggingCallback, ShardCompletion};
 use crate::diagnostics::LogStatus;
+#[cfg(feature = "serde")]
+use crate::execution_log::BoundExecutionLog;
 use crate::flush::FlushTrigger;
 use crate::session::LogSession;
 use crate::{BoxedLogError, Capture, LogFileWriter, SharedLogFileWriter};
-use callback::{ChannelName, loggable::LogSerializer};
 #[cfg(feature = "serde")]
+use callback::{Callback, CallbackInfo};
+use callback::{CallbackName, ChannelName, loggable::LogSerializer};
+#[cfg(all(feature = "serde", feature = "testing"))]
 use callback_graph::execution_log::ExecutionLogMetadata;
+#[cfg(feature = "serde")]
+use callback_graph::execution_log::ExecutionLogPublishers;
 use callback_graph::{BuiltGraph, CallbackSchedule, PoolIndex, ScheduledCallback};
-use std::{
-    sync::{
-        Mutex,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
-/// Prefix of the logger callbacks appended by [`LoggingScope::attach_periodic`]
-/// and [`LoggingScope::attach_event`].
+/// Prefix of logger callbacks appended by [`LoggingScope::attach_periodic`],
+/// [`LoggingScope::attach_event`], and [`LoggingScope::attach_simulation`].
 pub const LOGGING_CALLBACK_PREFIX: &str = "LoggingCallback[";
 
 pub fn is_logging_callback(name: &str) -> bool {
@@ -68,30 +60,24 @@ impl LoggingStatus {
     }
 }
 
-/// Own sessions outside the executor so final draining happens after callbacks stop.
-/// Graphs attached here borrow the scope and must be released before finish/Drop.
-///
-/// ```compile_fail
-/// use logging::{LogFileWriter, LoggingScope};
-/// use callback_graph::GraphBuilder;
-/// use std::time::Duration;
-/// fn finish_too_early(writer: impl LogFileWriter + 'static) {
-///     let logger = LoggingScope::new(writer, vec![], 1);
-///     let graph = logger.attach_periodic(
-///         GraphBuilder::new().build().unwrap(), Duration::from_secs(1),
-///     ).unwrap();
-///     logger.finish().unwrap();
-///     drop(graph); // The graph still borrows logger.
-/// }
-/// ```
+struct Shard<'graph_storage> {
+    session: LogSession,
+    captures: Vec<Capture<'graph_storage>>,
+}
+
+/// Owns shard sessions until the callbacks are attached. Attaching consumes the
+/// scope and moves each session into its logging callback.
 pub struct LoggingScope<'graph_storage> {
     registry: crate::intern_tables::Registry,
-    sessions: Vec<Mutex<Option<LogSession<'graph_storage>>>>,
+    shards: Vec<Shard<'graph_storage>>,
     status: LoggingStatus,
     channels: Vec<ChannelName>,
     pool: PoolIndex,
-    attached: AtomicBool,
-    execution_log_attached: AtomicBool,
+    #[cfg(feature = "serde")]
+    pending_execution_log: Option<(
+        callback::execution_log_schema::ExecutionLogModes,
+        ExecutionLogPublishers<'graph_storage>,
+    )>,
 }
 impl<'graph_storage> LoggingScope<'graph_storage> {
     /// Compute before allocation when reserving FlushEventPlan subscribers.
@@ -99,7 +85,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         requested_shards.max(1).min(captured_channels.max(1))
     }
     /// Round-robin channels across shards; clamp to at least one and at most the
-    /// number of captured channels (one empty shard can still drain execution metadata).
+    /// number of captured channels.
     pub fn new(
         writer: impl LogFileWriter + 'static,
         captures: Vec<Capture<'graph_storage>>,
@@ -116,24 +102,24 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         }
         let writer = SharedLogFileWriter::new(Box::new(writer));
         let registry = crate::intern_tables::Registry::new(channels.iter().map(|c| c.as_str()));
-        let sessions: Vec<_> = groups
+        let shards: Vec<_> = groups
             .into_iter()
-            .map(|captures| LogSession::with_registry(writer.clone(), captures, registry.clone()))
+            .map(|captures| Shard {
+                session: LogSession::with_registry(writer.clone(), registry.clone()),
+                captures,
+            })
             .collect();
         let status = LoggingStatus {
-            shards: sessions.iter().map(LogSession::status).collect(),
+            shards: shards.iter().map(|shard| shard.session.status()).collect(),
         };
         Self {
             registry,
-            sessions: sessions
-                .into_iter()
-                .map(|session| Mutex::new(Some(session)))
-                .collect(),
+            shards,
             status,
             channels,
             pool: PoolIndex::new(0),
-            attached: AtomicBool::new(false),
-            execution_log_attached: AtomicBool::new(false),
+            #[cfg(feature = "serde")]
+            pending_execution_log: None,
         }
     }
     #[cfg(feature = "serde")]
@@ -146,10 +132,16 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         Ok(Self::new(writer, captures, shards).with_serializer(serializer))
     }
     pub fn shard_count(&self) -> usize {
-        self.sessions.len()
+        self.shards.len()
     }
     pub fn channels(&self) -> &[ChannelName] {
         &self.channels
+    }
+    /// Names of the callbacks that will be appended for each shard.
+    pub fn callback_names(&self) -> Vec<CallbackName> {
+        (0..self.shards.len())
+            .map(|index| format!("{LOGGING_CALLBACK_PREFIX}{index}]").into())
+            .collect()
     }
     pub fn status(&self) -> LoggingStatus {
         self.status.clone()
@@ -159,60 +151,58 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         self
     }
     pub fn with_diagnostic_policy(mut self, policy: crate::DiagnosticPolicy) -> Self {
-        for session in &mut self.sessions {
-            session
-                .get_mut()
-                .unwrap_or_else(|p| p.into_inner())
-                .as_mut()
-                .unwrap()
-                .set_diagnostic_policy(policy);
+        for shard in &mut self.shards {
+            shard.session.set_diagnostic_policy(policy);
         }
         self
     }
     pub fn with_serializer(mut self, serializer: LogSerializer) -> Self {
-        for session in &mut self.sessions {
-            session
-                .get_mut()
-                .unwrap_or_else(|p| p.into_inner())
-                .as_mut()
-                .unwrap()
-                .set_serializer(serializer);
+        for shard in &mut self.shards {
+            shard.session.set_serializer(serializer);
+            for capture in &mut shard.captures {
+                capture.set_serializer(serializer);
+            }
         }
         self
     }
-    /// Attach execution-log metadata to the first session. Other shards share
-    /// the same registry and write through the same capture.
+    /// Add bound execution-log captures to the first shard and remember the
+    /// publishers to wrap the graph after logger callbacks are appended.
     #[cfg(feature = "serde")]
-    pub fn with_execution_log(self, metadata: ExecutionLogMetadata) -> Result<Self, BoxedLogError> {
-        self.attach_execution_log(metadata, Vec::new())?;
+    pub fn with_execution_log_bound(
+        mut self,
+        bound: BoundExecutionLog<'graph_storage>,
+    ) -> Result<Self, BoxedLogError> {
+        if self.pending_execution_log.is_some() {
+            return Err("execution log is already bound to this logging scope".into());
+        }
+        let BoundExecutionLog {
+            modes,
+            publishers,
+            captures,
+        } = bound;
+        let serializer = self.shards[0].session.serializer();
+        for mut capture in captures {
+            capture.set_serializer(serializer);
+            self.shards[0].captures.push(capture);
+        }
+        self.pending_execution_log = Some((modes, publishers));
         Ok(self)
     }
-    /// Attach execution-log metadata after logger callbacks are already in the graph.
-    /// Execution captures may be supplied separately when they were planned after
-    /// this scope was created. Logger callbacks are recorded like workload callbacks.
-    #[cfg(feature = "serde")]
-    pub fn attach_execution_log(
-        &self,
+    /// Attach prebuilt execution-log metadata to the first shard. Used by
+    /// standalone test sessions when the graph was already wrapped.
+    #[cfg(all(feature = "serde", feature = "testing"))]
+    pub fn with_execution_log(
+        mut self,
         metadata: ExecutionLogMetadata,
-        captures: Vec<Capture<'graph_storage>>,
-    ) -> Result<(), BoxedLogError> {
-        if self.execution_log_attached.load(Ordering::Acquire) {
-            return Err("execution log metadata is already attached".into());
-        }
-        let mut slot = self.sessions[0].lock().unwrap_or_else(|p| p.into_inner());
-        let mut session = slot.take().expect("logging session must be present");
-        session.add_captures(captures);
-        let result = session.attach_execution_log_for(metadata, self.channels.clone());
-        *slot = Some(session);
-        if result.is_ok() {
-            self.execution_log_attached.store(true, Ordering::Release);
-        }
-        result
+    ) -> Result<Self, BoxedLogError> {
+        self.shards[0]
+            .session
+            .attach_execution_log_for(metadata, self.channels.clone())?;
+        Ok(self)
     }
-    /// Attach periodic logger callbacks before execution-log planning so the
-    /// logger callbacks themselves are recorded and marked to be skipped by replay.
+    /// Attach periodic logger callbacks with zero modeled occupancy.
     pub fn attach_periodic<'scope>(
-        &'scope self,
+        self,
         graph: BuiltGraph<'scope>,
         period: Duration,
     ) -> Result<BuiltGraph<'scope>, BoxedLogError>
@@ -223,25 +213,34 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
             return Err("logging period must be nonzero".into());
         }
         let mut schedule = CallbackSchedule::periodic(period);
-        // Loggers flush captured data, so wait one period instead of emitting an
-        // empty flush at startup.
         schedule.run_on_start = false;
-        self.attach(
-            graph,
-            schedule,
-            (0..self.shard_count()).map(|_| None).collect(),
-        )
+        let triggers = (0..self.shards.len()).map(|_| None).collect();
+        self.attach(graph, schedule, triggers)
+    }
+    /// Attach input-triggered logger callbacks for simulation. Triggering captures
+    /// wake their shard; loopback captures are drained only when another capture
+    /// triggers the shard or at finish. Zero occupancy runs in `self.pool`; give
+    /// that pool at least one virtual thread per shard.
+    pub fn attach_simulation<'scope>(
+        self,
+        graph: BuiltGraph<'scope>,
+    ) -> Result<BuiltGraph<'scope>, BoxedLogError>
+    where
+        'graph_storage: 'scope,
+    {
+        let triggers = (0..self.shards.len()).map(|_| None).collect();
+        self.attach(graph, CallbackSchedule::input_triggered(), triggers)
     }
     /// Explicit events, not captured data arrivals, request event-mode flushes.
     pub fn attach_event<'scope>(
-        &'scope self,
+        self,
         graph: BuiltGraph<'scope>,
         triggers: Vec<FlushTrigger<'graph_storage>>,
     ) -> Result<BuiltGraph<'scope>, BoxedLogError>
     where
         'graph_storage: 'scope,
     {
-        if triggers.len() != self.shard_count() {
+        if triggers.len() != self.shards.len() {
             return Err("one flush trigger is required per logger shard".into());
         }
         self.attach(
@@ -251,7 +250,7 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
         )
     }
     fn attach<'scope>(
-        &'scope self,
+        mut self,
         graph: BuiltGraph<'scope>,
         schedule: CallbackSchedule,
         triggers: Vec<Option<FlushTrigger<'graph_storage>>>,
@@ -259,50 +258,91 @@ impl<'graph_storage> LoggingScope<'graph_storage> {
     where
         'graph_storage: 'scope,
     {
-        if self.attached.swap(true, Ordering::AcqRel) {
-            return Err("logging scope is already attached".into());
+        if triggers.len() != self.shards.len() {
+            return Err("one flush trigger is required per logger shard".into());
         }
-        if self.execution_log_attached.load(Ordering::Acquire) {
-            self.attached.store(false, Ordering::Release);
-            return Err("attach logger callbacks before execution log metadata".into());
+        let completion = ShardCompletion::new(self.shards.len());
+        let names = (0..self.shards.len())
+            .map(|index| CallbackName::new(format!("{LOGGING_CALLBACK_PREFIX}{index}]")))
+            .collect::<Vec<_>>();
+        let shards = std::mem::take(&mut self.shards);
+        let callbacks: Vec<LoggingCallback<'graph_storage>> = shards
+            .into_iter()
+            .zip(triggers)
+            .map(|(shard, trigger)| {
+                LoggingCallback::new(
+                    crate::capture::CaptureSet::new(shard.captures),
+                    shard.session,
+                    trigger,
+                    Arc::clone(&completion),
+                )
+            })
+            .collect();
+        #[cfg(feature = "serde")]
+        let mut callbacks = callbacks;
+        #[cfg(feature = "serde")]
+        let prepared_execution_log = match self.pending_execution_log.take() {
+            Some((modes, publishers)) => {
+                let extra = callbacks
+                    .iter()
+                    .zip(&names)
+                    .map(|(callback, name)| {
+                        (
+                            name.clone(),
+                            CallbackInfo::collect(callback as &dyn Callback),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let metadata = callback_graph::execution_log::prepare_execution_log_metadata(
+                    &graph, &modes, extra,
+                )?;
+                callbacks[0].attach_execution_log(metadata.clone(), self.channels.clone())?;
+                Some((metadata, publishers))
+            }
+            None => None,
+        };
+        let scheduled = callbacks.into_iter().zip(names).map(|(callback, name)| {
+            ScheduledCallback::new(
+                Arc::new(name),
+                Box::new(callback),
+                schedule
+                    .clone()
+                    .with_execution_duration(Duration::ZERO)
+                    .in_pool(self.pool),
+            )
+        });
+        let graph = graph
+            .append_callbacks(scheduled)
+            .map_err(|error| -> BoxedLogError {
+                format!("logging attachment: {error:?}").into()
+            })?;
+        #[cfg(feature = "serde")]
+        if let Some((metadata, publishers)) = prepared_execution_log {
+            let graph = graph
+                .with_execution_log_prepared(metadata, publishers)
+                .map_err(|error| -> BoxedLogError {
+                    format!("execution logging attachment: {error}").into()
+                })?;
+            completion.mark_attached();
+            return Ok(graph);
         }
-        let callbacks =
-            self.sessions
-                .iter()
-                .zip(triggers)
-                .enumerate()
-                .map(|(index, (session, trigger))| {
-                    ScheduledCallback::new(
-                        std::sync::Arc::new(format!("{LOGGING_CALLBACK_PREFIX}{index}]").into()),
-                        Box::new(LoggingCallback::new(session, trigger)),
-                        schedule
-                            .clone()
-                            .with_execution_duration(Duration::ZERO)
-                            .in_pool(self.pool),
-                    )
-                });
-        let result = graph
-            .append_callbacks(callbacks)
-            .map_err(|error| -> BoxedLogError { format!("logging attachment: {error:?}").into() })
-            .and_then(|graph| {
-                self.registry.configure(graph.metadata().intern_tables())?;
-                Ok(graph)
-            });
-        if result.is_err() {
-            self.attached.store(false, Ordering::Release);
-        }
-        result
+        self.registry.configure(graph.metadata().intern_tables())?;
+        completion.mark_attached();
+        Ok(graph)
     }
-    /// Finish every shard even if an earlier shard fails. Scope Drop performs
-    /// best-effort LogSession cleanup when explicit finish is not used.
+    /// Finalize standalone test sessions without callbacks.
+    #[cfg(feature = "testing")]
     pub fn finish(mut self) -> Result<(), BoxedLogError> {
         let mut first_error = None;
-        for slot in &mut self.sessions {
-            if let Some(session) = slot.get_mut().unwrap_or_else(|p| p.into_inner()).take()
-                && let Err(error) = session.finish()
-            {
+        for shard in &mut self.shards {
+            if let Err(error) = shard.session.finish(&mut shard.captures) {
                 first_error.get_or_insert(error);
             }
+        }
+        if first_error.is_none()
+            && let Err(error) = self.shards[0].session.write_clean_exit_artifact()
+        {
+            first_error = Some(error);
         }
         first_error.map_or(Ok(()), Err)
     }

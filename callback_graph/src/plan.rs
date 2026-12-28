@@ -480,6 +480,12 @@ impl GraphPlan {
             .get(name)
             .map_or(0, |channel| channel.publishers)
     }
+    /// Current topology of one planned channel, before storage allocation.
+    pub fn channel_topology(&self, name: &str) -> Option<callback::channel::ChannelTopology> {
+        self.channels
+            .get(name)
+            .map(|channel| channel.plan.topology())
+    }
     pub fn note_publisher(&mut self, name: &str) {
         if let Some(channel) = self.channels.get_mut(name) {
             channel.publishers += 1;

@@ -146,13 +146,13 @@ fn recording_preserves_counted_events_gated_inputs_and_output_notifier_ids() {
         [(0, 7), (1, 10), (2, 20)]
     );
     assert_eq!(
-        metadata.descriptor.callbacks[0].endpoints[1]
+        metadata.descriptor().callbacks[0].endpoints[1]
             .channel
             .as_str(),
         mirror.as_str()
     );
     assert_eq!(
-        metadata.descriptor.callbacks[0].endpoints[1].transport,
+        metadata.descriptor().callbacks[0].endpoints[1].transport,
         callback::TransportId::NATIVE
     );
     let mut capture = Capture::ipc(

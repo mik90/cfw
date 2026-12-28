@@ -1,81 +1,44 @@
 use crate::diagnostics::LogStatus;
 use crate::{
     BoxedLogError, Capture, DiagnosticKind, DiagnosticPolicy, LogDiagnostic, LogFileWriter,
+    RECORDING_COMPLETE_ARTIFACT,
 };
 use callback::{loggable::LogSerializer, time::FrameworkTime};
 #[cfg(feature = "serde")]
 use callback_graph::execution_log::ExecutionLogMetadata;
 
-/// Storage must outlive the session. Known failures are sticky and, with serde,
-/// persisted best-effort. Final cleanup never propagates a diagnostic-policy panic.
-pub(crate) struct LogSession<'a> {
-    captures: Vec<Capture<'a>>,
+/// Writer and status state for one logger shard. Captures are owned alongside
+/// the session by its logging callback.
+pub(crate) struct LogSession {
     writer: Box<dyn LogFileWriter>,
     #[cfg(feature = "serde")]
     execution_log: Option<ExecutionLogMetadata>,
     status: LogStatus,
     policy: DiagnosticPolicy,
     serializer: LogSerializer,
-    finished: bool,
 }
-impl<'a> LogSession<'a> {
-    pub(crate) fn new(writer: impl LogFileWriter + 'static, captures: Vec<Capture<'a>>) -> Self {
-        let registry = crate::intern_tables::Registry::new(captures.iter().map(Capture::channel));
-        Self::with_registry(writer, captures, registry)
-    }
+impl LogSession {
     pub(crate) fn with_registry(
         writer: impl LogFileWriter + 'static,
-        captures: Vec<Capture<'a>>,
         registry: crate::intern_tables::Registry,
     ) -> Self {
         Self {
-            captures,
             writer: Box::new(writer),
             #[cfg(feature = "serde")]
             execution_log: None,
             status: LogStatus::new(registry),
             policy: DiagnosticPolicy::Silent,
             serializer: LogSerializer::default(),
-            finished: false,
         }
-    }
-    #[cfg(feature = "serde")]
-    pub(crate) fn open(
-        path: impl AsRef<std::path::Path>,
-        captures: Vec<Capture<'a>>,
-    ) -> Result<Self, BoxedLogError> {
-        let (writer, serializer) = crate::create_log_writer(path.as_ref())?;
-        Ok(Self::new(writer, captures).with_serializer(serializer))
-    }
-    pub(crate) fn with_serializer(mut self, serializer: LogSerializer) -> Self {
-        self.set_serializer(serializer);
-        self
     }
     pub(crate) fn set_serializer(&mut self, serializer: LogSerializer) {
         self.serializer = serializer;
-        for capture in &mut self.captures {
-            capture.set_serializer(serializer);
-        }
     }
-    pub(crate) fn with_diagnostic_policy(mut self, policy: DiagnosticPolicy) -> Self {
-        self.policy = policy;
-        self
+    pub(crate) fn serializer(&self) -> LogSerializer {
+        self.serializer
     }
     pub(crate) fn set_diagnostic_policy(&mut self, policy: DiagnosticPolicy) {
         self.policy = policy;
-    }
-    /// Attach execution-log metadata without starting the session.
-    #[cfg(feature = "serde")]
-    pub(crate) fn attach_execution_log(
-        &mut self,
-        metadata: ExecutionLogMetadata,
-    ) -> Result<(), BoxedLogError> {
-        let channels = self
-            .captures
-            .iter()
-            .map(|c| callback::ChannelName::new(c.channel()))
-            .collect();
-        self.attach_execution_log_for(metadata, channels)
     }
     #[cfg(feature = "serde")]
     pub(crate) fn attach_execution_log_for(
@@ -83,7 +46,7 @@ impl<'a> LogSession<'a> {
         metadata: ExecutionLogMetadata,
         mut channels: Vec<callback::ChannelName>,
     ) -> Result<(), BoxedLogError> {
-        let mut descriptor = metadata.descriptor.clone();
+        let mut descriptor = metadata.descriptor().clone();
         channels.retain(|channel| {
             channel.as_str() != callback::execution_log_schema::EXECUTION_LOG_CHANNEL
         });
@@ -92,61 +55,10 @@ impl<'a> LogSession<'a> {
         descriptor.logged_channels.dedup();
         self.status
             .registry
-            .configure(metadata.intern_tables.clone())?;
+            .configure(metadata.intern_tables().clone())?;
         self.status.registry.recording(descriptor)?;
         self.execution_log = Some(metadata);
         Ok(())
-    }
-    /// Attach execution-log metadata. Records arrive through captures; this only
-    /// supplies the descriptor and drop counters.
-    #[cfg(feature = "serde")]
-    pub(crate) fn with_execution_log(
-        mut self,
-        metadata: ExecutionLogMetadata,
-    ) -> Result<Self, BoxedLogError> {
-        self.attach_execution_log(metadata)?;
-        Ok(self)
-    }
-    /// Add captures to a session that has not started yet.
-    pub(crate) fn add_captures(&mut self, captures: impl IntoIterator<Item = Capture<'a>>) {
-        let serializer = self.serializer;
-        for mut capture in captures {
-            capture.set_serializer(serializer);
-            self.captures.push(capture);
-        }
-    }
-    /// Supply graph tables before starting a standalone session.
-    pub(crate) fn with_intern_tables(
-        self,
-        tables: crate::InternTables,
-    ) -> Result<Self, BoxedLogError> {
-        self.status.registry.configure(tables)?;
-        Ok(self)
-    }
-    /// Write intern tables first, then the execution descriptor when present.
-    /// Idempotent. Capture-only sessions can call it explicitly or start on their
-    /// first flush.
-    pub(crate) fn start(&mut self) -> Result<(), BoxedLogError> {
-        if let Err(error) = self
-            .status
-            .registry
-            .start(self.writer.as_mut(), &self.serializer)
-        {
-            let start = self.status.diagnostics().len();
-            self.report(
-                DiagnosticKind::Artifact,
-                None,
-                None,
-                format!("logging startup artifacts: {error}"),
-            );
-            let _ = self.flush_impl(None, false);
-            self.apply_policy(start, true);
-            return Err(error);
-        }
-        Ok(())
-    }
-    pub(crate) fn captures(&self) -> &[Capture<'a>] {
-        &self.captures
     }
     pub(crate) fn status(&self) -> LogStatus {
         self.status.clone()
@@ -166,13 +78,17 @@ impl<'a> LogSession<'a> {
             error: error.to_string(),
         });
     }
-    fn flush_inner(&mut self, at: Option<FrameworkTime>) -> Result<(), BoxedLogError> {
+    fn flush_inner(
+        &mut self,
+        captures: &mut [Capture<'_>],
+        at: Option<FrameworkTime>,
+    ) -> Result<(), BoxedLogError> {
         self.status
             .registry
             .start(self.writer.as_mut(), &self.serializer)
             .inspect_err(|error| self.report(DiagnosticKind::Artifact, at, None, error))?;
         let mut first = None;
-        for capture in &mut self.captures {
+        for capture in captures {
             let channel = capture.channel().to_owned();
             if let Err(error) =
                 capture.drain(|header, body| self.writer.store_message(&channel, &header, body))
@@ -194,8 +110,8 @@ impl<'a> LogSession<'a> {
                     .unwrap_or((DiagnosticKind::Capture, None));
                 self.status.push(LogDiagnostic {
                     kind,
-                    channel: Some(self.status.registry.channel(&channel)),
                     at,
+                    channel: Some(self.status.registry.channel(&channel)),
                     header,
                     error: error.to_string(),
                 });
@@ -222,7 +138,7 @@ impl<'a> LogSession<'a> {
         first.map_or(Ok(()), Err)
     }
     #[cfg(feature = "serde")]
-    fn persist_incompleteness(&mut self) -> Result<(), BoxedLogError> {
+    fn persist_incompleteness(&mut self, captures: &[Capture<'_>]) -> Result<(), BoxedLogError> {
         let errors = self.status.errors();
         if errors.is_empty() {
             return Ok(());
@@ -231,11 +147,11 @@ impl<'a> LogSession<'a> {
             .registry
             .start(self.writer.as_mut(), &self.serializer)?;
         let snapshot = crate::incompleteness::RecordingIncompleteness {
-            captures: self.captures.iter().map(Capture::loss).collect(),
+            captures: captures.iter().map(Capture::loss).collect(),
             execution_log_entries_dropped: self
                 .execution_log
                 .as_ref()
-                .map_or(0, ExecutionLogMetadata::dropped),
+                .map_or(0, ExecutionLogMetadata::dropped_records),
             errors,
             diagnostics: self.status.diagnostics(),
         };
@@ -244,22 +160,24 @@ impl<'a> LogSession<'a> {
             &self.serializer.to_vec(&snapshot)?,
         )
     }
-    pub(crate) fn flush(&mut self) -> Result<(), BoxedLogError> {
-        self.flush_impl(None, true)
-    }
-    pub(crate) fn flush_at(&mut self, at: FrameworkTime) -> Result<(), BoxedLogError> {
-        self.flush_impl(Some(at), true)
+    pub(crate) fn flush_at(
+        &mut self,
+        captures: &mut [Capture<'_>],
+        at: FrameworkTime,
+    ) -> Result<(), BoxedLogError> {
+        self.flush_impl(captures, Some(at), true)
     }
     fn flush_impl(
         &mut self,
+        captures: &mut [Capture<'_>],
         at: Option<FrameworkTime>,
         allow_panic: bool,
     ) -> Result<(), BoxedLogError> {
         let start = self.status.diagnostics().len();
-        let result = self.flush_inner(at);
+        let result = self.flush_inner(captures, at);
         #[cfg(feature = "serde")]
         let result = {
-            let marker = self.persist_incompleteness();
+            let marker = self.persist_incompleteness(captures);
             if let Err(error) = &marker {
                 self.report(DiagnosticKind::Artifact, at, None, error);
             }
@@ -270,7 +188,7 @@ impl<'a> LogSession<'a> {
             self.report(DiagnosticKind::Flush, at, None, error);
             #[cfg(feature = "serde")]
             {
-                if let Err(error) = self.persist_incompleteness() {
+                if let Err(error) = self.persist_incompleteness(captures) {
                     self.report(DiagnosticKind::Artifact, at, None, error);
                 }
                 if let Err(error) = self.writer.flush() {
@@ -303,29 +221,57 @@ impl<'a> LogSession<'a> {
             _ => {}
         }
     }
-    pub(crate) fn finish(mut self) -> Result<(), BoxedLogError> {
-        self.finished = true;
-        self.flush()?;
+    pub(crate) fn finish(&mut self, captures: &mut [Capture<'_>]) -> Result<(), BoxedLogError> {
+        self.finalize(captures, true)
+    }
+    /// Best-effort finalization for callback drop.
+    pub(crate) fn finish_best_effort(
+        &mut self,
+        captures: &mut [Capture<'_>],
+    ) -> Result<(), BoxedLogError> {
+        self.finalize(captures, false)
+    }
+    fn finalize(
+        &mut self,
+        captures: &mut [Capture<'_>],
+        allow_panic: bool,
+    ) -> Result<(), BoxedLogError> {
+        self.flush_impl(captures, None, allow_panic)?;
         if let Some(error) = self.status.errors().first() {
             return Err(format!("log session is incomplete: {error}").into());
         }
         Ok(())
     }
-}
-impl Drop for LogSession<'_> {
-    fn drop(&mut self) {
-        if !self.finished
-            && std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.flush_impl(None, false)
-            }))
-            .is_err()
+    pub(crate) fn write_clean_exit_artifact(&mut self) -> Result<(), BoxedLogError> {
+        if let Err(error) = self
+            .status
+            .registry
+            .start(self.writer.as_mut(), &self.serializer)
         {
-            self.report(
-                DiagnosticKind::Panic,
-                None,
-                None,
-                "log writer panicked during final flush",
-            );
+            self.report(DiagnosticKind::Artifact, None, None, error.to_string());
+            return Err(error);
         }
+        #[cfg(feature = "serde")]
+        let body = match self.serializer.to_vec(&()) {
+            Ok(body) => body,
+            Err(error) => {
+                self.report(DiagnosticKind::Artifact, None, None, error.to_string());
+                return Err(error);
+            }
+        };
+        #[cfg(not(feature = "serde"))]
+        let body = Vec::new();
+        if let Err(error) = self
+            .writer
+            .write_artifact(RECORDING_COMPLETE_ARTIFACT, &body)
+        {
+            self.report(DiagnosticKind::Artifact, None, None, error.to_string());
+            return Err(error);
+        }
+        if let Err(error) = self.writer.flush() {
+            self.report(DiagnosticKind::Flush, None, None, error.to_string());
+            return Err(error);
+        }
+        Ok(())
     }
 }

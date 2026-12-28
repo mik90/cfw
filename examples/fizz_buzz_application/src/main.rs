@@ -1,8 +1,8 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use exact_replay_executor::{DivergencePolicy, ExactReplayConfig};
 use fizz_buzz_application::{
-    BuildError, exact_replay_topology, recording_topology, replay_topology, with_exact_replay,
-    with_recording, with_replay_graph,
+    BuildError, exact_replay_topology, recording_topology, replay_topology,
+    simulation_recording_topology, with_exact_replay, with_recording, with_replay_graph,
 };
 use live_replay_executor::{LiveReplayConfig, LiveReplayExecutor};
 use std::{
@@ -155,12 +155,7 @@ fn main() -> Result<(), BuildError> {
             }
             Command::RecordSimulation(args) => {
                 let format = resolve_log_format(&args.log_path, cli.log_format)?;
-                recording_topology(
-                    &args.log_path,
-                    format,
-                    !args.no_log_integer,
-                    fizz_buzz_application::LOG_PERIOD,
-                )?
+                simulation_recording_topology(&args.log_path, format, !args.no_log_integer)?
             }
             Command::LiveReplay(args) => replay_topology(args.strings_only)?,
             Command::ExactReplay(args) => {
@@ -334,7 +329,6 @@ fn run_record_simulation(
         &args.log_path,
         format,
         !args.no_log_integer,
-        fizz_buzz_application::LOG_PERIOD,
         args.count,
         |simulation| {
             step += 1;

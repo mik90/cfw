@@ -44,6 +44,9 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> Iox2Publisher<T> {
     pub fn publisher_index(&self) -> u32 {
         self.publisher_index
     }
+    pub fn capacity(&self) -> usize {
+        self.capacity
+    }
     pub fn observe(&mut self, observer: impl FnMut(MessageHeader, &T) + Send + 'static) {
         self.observers.push(Box::new(observer));
     }

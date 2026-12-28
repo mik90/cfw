@@ -68,7 +68,12 @@ fn selected_payloads_and_execution_snapshots_survive_simulation_shutdown() {
             session.finish().unwrap();
         }
         let data = data.lock().unwrap();
-        assert_eq!(data.artifacts().len(), 2);
+        assert_eq!(data.artifacts().len(), 3);
+        assert!(
+            data.artifacts()
+                .iter()
+                .any(|artifact| artifact.name() == logging::RECORDING_COMPLETE_ARTIFACT)
+        );
         let payloads: Vec<_> = data
             .messages()
             .iter()

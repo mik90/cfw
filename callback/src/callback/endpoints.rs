@@ -19,6 +19,8 @@ pub trait Endpoint {
         TransportKind::Message
     }
     fn publisher_index(&self) -> Option<u32>;
+    fn payload_type(&self) -> &'static str;
+    fn capacity(&self) -> Option<usize>;
 }
 
 pub trait InputEndpoint: Endpoint {
@@ -85,7 +87,7 @@ impl<P: InputEndpoint> InputEndpointView for InputEndpointRef<'_, P> {
         Endpoint::channel_name(self.0)
     }
     fn payload_type(&self) -> &'static str {
-        core::any::type_name::<P::Payload>()
+        Endpoint::payload_type(self.0)
     }
     fn transport(&self) -> TransportId {
         Endpoint::transport(self.0)
@@ -97,7 +99,7 @@ impl<P: InputEndpoint> InputEndpointView for InputEndpointRef<'_, P> {
         Endpoint::publisher_index(self.0)
     }
     fn capacity(&self) -> Option<usize> {
-        None
+        Endpoint::capacity(self.0)
     }
     fn is_required(&self) -> bool {
         InputEndpoint::is_required(self.0)
@@ -117,6 +119,8 @@ pub trait OutputEndpointView {
     fn transport(&self) -> TransportId;
     fn transport_kind(&self) -> TransportKind;
     fn publisher_index(&self) -> Option<u32>;
+    /// Declared publisher capacity when the view knows it.
+    fn capacity(&self) -> Option<usize>;
     /// True when committing this output cannot publish to an external transport.
     fn is_local(&self) -> bool;
 }
@@ -129,7 +133,7 @@ impl<P: OutputEndpoint> OutputEndpointView for OutputEndpointRef<'_, P> {
         Endpoint::channel_name(self.0)
     }
     fn payload_type(&self) -> &'static str {
-        core::any::type_name::<P::Payload>()
+        Endpoint::payload_type(self.0)
     }
     fn transport(&self) -> TransportId {
         Endpoint::transport(self.0)
@@ -139,6 +143,9 @@ impl<P: OutputEndpoint> OutputEndpointView for OutputEndpointRef<'_, P> {
     }
     fn publisher_index(&self) -> Option<u32> {
         Endpoint::publisher_index(self.0)
+    }
+    fn capacity(&self) -> Option<usize> {
+        Endpoint::capacity(self.0)
     }
     fn is_local(&self) -> bool {
         OutputEndpoint::is_local(self.0)
@@ -232,7 +239,14 @@ impl<T> Endpoint for Subscriber<'_, T> {
     fn publisher_index(&self) -> Option<u32> {
         None
     }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(Subscriber::capacity(self))
+    }
 }
+
 impl<T> InputEndpoint for Subscriber<'_, T> {
     fn update(&mut self) {
         Subscriber::update(self);
@@ -296,6 +310,12 @@ impl<T> Endpoint for Optional<Subscriber<'_, T>> {
     }
     fn publisher_index(&self) -> Option<u32> {
         None
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(self.0.capacity())
     }
 }
 impl<T> InputEndpoint for Optional<Subscriber<'_, T>> {
@@ -361,6 +381,12 @@ impl<T> Endpoint for Required<Subscriber<'_, T>> {
     }
     fn publisher_index(&self) -> Option<u32> {
         None
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(self.0.capacity())
     }
 }
 impl<T> InputEndpoint for Required<Subscriber<'_, T>> {
@@ -461,6 +487,12 @@ impl<T> Endpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
     fn publisher_index(&self) -> Option<u32> {
         None
     }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(self.subscriber.capacity())
+    }
 }
 impl<T> InputEndpoint for RequiredSpanEndpoint<Subscriber<'_, T>> {
     fn update(&mut self) {
@@ -530,6 +562,12 @@ impl<T> Endpoint for Publisher<'_, T> {
     }
     fn publisher_index(&self) -> Option<u32> {
         Some(self.publisher_index())
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(self.loan_capacity())
     }
 }
 impl<T> OutputEndpoint for Publisher<'_, T> {

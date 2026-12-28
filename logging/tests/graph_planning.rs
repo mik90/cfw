@@ -473,26 +473,34 @@ fn automatic_captures_populate_session_descriptor_and_persist_overflow() {
             .register(&mut plan)
             .unwrap();
         let captures =
-            GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(capacity)).unwrap();
+            GraphCapturePlan::declare(&mut plan, &CaptureOptions::new(capacity).triggering(true))
+                .unwrap();
         let storage = plan.allocate().unwrap();
         let bindings = storage.bind().unwrap();
         let graph = storage.build_with(&bindings).unwrap();
-        let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(1)).unwrap();
+        let captures = captures.bind(&bindings).unwrap();
+        let bytes = Bytes::default();
+        let logger = LoggingScope::new(bytes.clone(), captures, 1);
+        let status = logger.status();
+        let callback_names = logger.callback_names();
+        let log_plan = ExecutionLogPlan::for_graph_with_planned_callbacks(
+            &graph,
+            ExecutionLogOptions::new(8),
+            &callback_names,
+        )
+        .unwrap();
         let log_storage = log_plan.allocate().unwrap();
-        let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
+        let bound = log_storage.bind().unwrap();
+        let logger = logger.with_execution_log_bound(bound).unwrap();
+        let mut graph = logger.attach_simulation(graph).unwrap();
         graph.configure_schedules(|_, schedule| {
             *schedule =
                 CallbackSchedule::on_start().with_execution_duration(std::time::Duration::ZERO);
         });
-        let mut graph = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
-        let bytes = Bytes::default();
-        let mut captures = captures.bind(&bindings).unwrap();
-        captures.extend(log_captures);
-        let session = LoggingScope::new(bytes.clone(), captures, 1)
-            .with_execution_log(metadata)
-            .unwrap();
-        graph.run_until_idle(8).unwrap();
-        assert_eq!(session.finish().is_ok(), capacity == 2);
+        let mut executor = testing::UnitTestExecutor::new_with_graph(graph, Default::default());
+        executor.run_until_idle(8).unwrap();
+        drop(executor);
+        assert_eq!(status.errors().is_empty(), capacity == 2);
         let artifacts = bytes.artifacts.lock().unwrap();
         let descriptor_bytes = artifacts
             .iter()

@@ -92,7 +92,7 @@ impl CallbackEndpointVisitor for Collector {
         self.info.outputs_are_local &= output.is_local();
         self.info.endpoint_details.push(CallbackEndpointDetails {
             payload_type: output.payload_type(),
-            capacity: None,
+            capacity: output.capacity(),
             triggers_execution: false,
         });
         self.info.recording_endpoints.push(EndpointDescriptor {

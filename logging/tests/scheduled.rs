@@ -117,7 +117,6 @@ fn periodic_flush_uses_executor_time_and_does_not_run_at_start() {
         assert_eq!(state.messages[0].1.published_at, at(0));
         assert_eq!(state.flushes, 1);
     }
-    logger.finish().unwrap();
 }
 
 #[test]
@@ -157,7 +156,6 @@ fn event_mode_waits_for_explicit_pulses_and_final_finish_drains_the_tail() {
         publisher.flush(at(2));
         assert!(sim.step().unwrap().executed.is_empty());
     }
-    logger.finish().unwrap();
     assert_eq!(writer.0.lock().unwrap().messages.len(), 2);
 }
 
@@ -222,7 +220,6 @@ fn event_pulses_fan_out_to_shards_and_coalesce_without_duplicate_messages() {
         assert!(sim.step().unwrap().executed.is_empty());
         assert_eq!(writer.0.lock().unwrap().messages.len(), 2);
     }
-    logger.finish().unwrap();
     assert_eq!(writer.0.lock().unwrap().messages.len(), 2);
 }
 
@@ -269,7 +266,7 @@ fn scheduled_errors_do_not_stop_workload_and_remain_sticky_after_recovery() {
         publisher.flush(at(2));
         assert_eq!(sim.step().unwrap().executed, [0]);
     }
-    assert!(logger.finish().is_err());
+    assert!(!status.errors().is_empty());
     let state = writer.0.lock().unwrap();
     assert_eq!(state.messages.len(), 1);
     #[cfg(feature = "serde")]
@@ -279,10 +276,16 @@ fn scheduled_errors_do_not_stop_workload_and_remain_sticky_after_recovery() {
             .iter()
             .any(|(name, _)| name == logging::incompleteness::RECORDING_INCOMPLETENESS_ARTIFACT)
     );
+    assert!(
+        !state
+            .artifacts
+            .iter()
+            .any(|(name, _)| name == logging::RECORDING_COMPLETE_ARTIFACT)
+    );
 }
 
 #[test]
-fn invalid_schedule_trigger_count_and_duplicate_attachment_are_rejected() {
+fn invalid_schedule_trigger_count_and_attachment_options_are_rejected() {
     assert_eq!(LoggingScope::planned_shard_count(0, 0), 1);
     assert_eq!(LoggingScope::planned_shard_count(2, 5), 2);
     assert_eq!(LoggingScope::planned_shard_count(5, 2), 2);
@@ -292,27 +295,13 @@ fn invalid_schedule_trigger_count_and_duplicate_attachment_are_rejected() {
             .attach_periodic(GraphBuilder::new().build().unwrap(), Duration::ZERO)
             .is_err()
     );
-    #[cfg(feature = "serde")]
-    {
-        let graph = GraphBuilder::new().build().unwrap();
-        let plan =
-            logging::ExecutionLogPlan::for_graph(&graph, logging::ExecutionLogOptions::new(8))
-                .unwrap();
-        let storage = plan.allocate().unwrap();
-        let (graph, metadata, captures) = storage.attach(graph).unwrap();
-        let ordered = LoggingScope::new(Writer::default(), captures, 1);
-        ordered.attach_execution_log(metadata, vec![]).unwrap();
-        assert!(
-            ordered
-                .attach_periodic(graph, Duration::from_nanos(1))
-                .is_err()
-        );
-    }
+    let logger = LoggingScope::new(Writer::default(), vec![], 0);
     assert!(
         logger
             .attach_event(GraphBuilder::new().build().unwrap(), vec![])
             .is_err()
     );
+    let logger = LoggingScope::new(Writer::default(), vec![], 0);
     let graph = logger
         .attach_periodic(
             GraphBuilder::new().build().unwrap(),
@@ -320,15 +309,25 @@ fn invalid_schedule_trigger_count_and_duplicate_attachment_are_rejected() {
         )
         .unwrap();
     drop(graph);
+
+    let writer = Writer::default();
+    let logger = LoggingScope::new(writer.clone(), vec![], 0);
+    let mut builder = GraphBuilder::new();
+    builder.add_callback("LoggingCallback[0]", || Ok(|_: FrameworkTime| Ok(())));
     assert!(
         logger
-            .attach_periodic(
-                GraphBuilder::new().build().unwrap(),
-                Duration::from_nanos(1)
-            )
+            .attach_periodic(builder.build().unwrap(), Duration::from_nanos(1),)
             .is_err()
     );
-    logger.finish().unwrap();
+    assert!(
+        !writer
+            .0
+            .lock()
+            .unwrap()
+            .artifacts
+            .iter()
+            .any(|(name, _)| name == logging::RECORDING_COMPLETE_ARTIFACT)
+    );
 }
 
 #[cfg(feature = "serde")]
@@ -359,7 +358,6 @@ fn logging_scope_uses_configured_serializer_for_serde_payloads() {
         assert!(simulation.step().unwrap().executed.is_empty());
         assert_eq!(simulation.step().unwrap().executed, [0]);
     }
-    logger.finish().unwrap();
     let state = writer.0.lock().unwrap();
     assert_eq!(state.messages.len(), 1);
     assert_eq!(
@@ -394,15 +392,20 @@ fn shards_share_a_writer_and_execution_log_records_logger_callbacks() {
     let captures = vec![a_log.bind(&a).unwrap(), b_log.bind(&b).unwrap()];
     let log_storage;
     let logger = LoggingScope::new(writer.clone(), captures, 2);
+    let status = logger.status();
+    let callback_names = logger.callback_names();
+    let log_plan = logging::ExecutionLogPlan::for_graph_with_planned_callbacks(
+        &graph,
+        logging::ExecutionLogOptions::new(8),
+        &callback_names,
+    )
+    .unwrap();
+    log_storage = log_plan.allocate().unwrap();
+    let bound = log_storage.bind().unwrap();
+    let logger = logger.with_execution_log_bound(bound).unwrap();
     let graph = logger
         .attach_periodic(graph, Duration::from_nanos(10))
         .unwrap();
-    let log_plan =
-        logging::ExecutionLogPlan::for_graph(&graph, logging::ExecutionLogOptions::new(8)).unwrap();
-    log_storage = log_plan.allocate().unwrap();
-    let (graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
-    logger.attach_execution_log(metadata, log_captures).unwrap();
-    let status = logger.status();
     {
         let mut sim = simulation_executor::SimulationState::with_config(
             graph,
@@ -417,7 +420,6 @@ fn shards_share_a_writer_and_execution_log_records_logger_callbacks() {
         assert_eq!(sim.step().unwrap().executed, [2, 3]);
         assert_eq!(sim.step().unwrap().executed, [2, 3]);
     }
-    logger.finish().unwrap();
     assert!(status.errors().is_empty());
     let state = writer.0.lock().unwrap();
     let execution_records: Vec<_> = state
@@ -426,6 +428,11 @@ fn shards_share_a_writer_and_execution_log_records_logger_callbacks() {
         .filter(|(channel, _, _)| channel == EXECUTION_LOG_CHANNEL)
         .collect();
     assert_eq!(execution_records.len(), 6);
+    let records: Vec<callback::execution_log_schema::ExecutionRecord> = execution_records
+        .iter()
+        .map(|(_, _, body)| serde_json::from_slice(body).unwrap())
+        .collect();
+    assert!(records.iter().any(|record| !record.inputs.is_empty()));
     let descriptors: Vec<_> = state
         .artifacts
         .iter()
@@ -445,7 +452,7 @@ fn shards_share_a_writer_and_execution_log_records_logger_callbacks() {
 }
 
 #[test]
-fn scope_cleanup_after_unwind_flushes_tail_and_keeps_errors_observable() {
+fn callback_drop_after_unwind_flushes_tail_and_keeps_errors_observable() {
     let mut plan = ChannelPlan::<Wire>::new("data");
     let publisher = plan.publisher(1);
     let capture = CapturePlan::declare(&mut plan, 1);
@@ -458,9 +465,12 @@ fn scope_cleanup_after_unwind_flushes_tail_and_keeps_errors_observable() {
     writer.0.lock().unwrap().fail = true;
     let logger = LoggingScope::new(writer.clone(), vec![capture.bind(&bindings).unwrap()], 0);
     let status = logger.status();
+    let graph = logger
+        .attach_simulation(GraphBuilder::new().build().unwrap())
+        .unwrap();
     assert!(
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
-            let _logger = logger;
+            let _graph = graph;
             panic!("workload failure");
         }))
         .is_err()
@@ -505,6 +515,5 @@ fn live_periodic_logger_flushes_while_workers_run() {
         stop.request_stop();
     })
     .unwrap();
-    logger.finish().unwrap();
     assert_eq!(writer.0.lock().unwrap().messages.len(), 1);
 }

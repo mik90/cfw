@@ -143,7 +143,7 @@ fn replay_batches_with(logged_source: bool, logged_forward: bool, serializer: Lo
         let log_plan = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(10)).unwrap();
         let log_storage = log_plan.allocate().unwrap();
         let (mut graph, metadata, log_captures) = log_storage.attach(graph).unwrap();
-        let descriptor = metadata.descriptor.clone();
+        let descriptor = metadata.descriptor().clone();
         graph.configure_schedules(|name, schedule| {
             *schedule = if matches!(name, "a" | "b") {
                 callback_graph::CallbackSchedule {

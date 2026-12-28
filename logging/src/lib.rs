@@ -44,10 +44,14 @@ pub use ::callback::loggable::LogSerializer;
 pub use callback_graph::execution_log::ExecutionLogMetadata;
 pub use capture::{Capture, CapturePlan};
 #[cfg(feature = "serde")]
-pub use execution_log::{ExecutionLogOptions, ExecutionLogPlan, ExecutionLogStorage};
+pub use execution_log::{
+    BoundExecutionLog, ExecutionLogOptions, ExecutionLogPlan, ExecutionLogStorage,
+};
 pub use replay_source::{ReplaySource, ReplaySourcePlan};
 #[cfg(feature = "testing")]
 pub use testing::InMemoryWriter;
+
+pub const RECORDING_COMPLETE_ARTIFACT: &str = "recording_complete";
 
 pub use log_file::{
     BoxedLogError, LogEntry, LogEntryIter, LogFileReader, LogFileWriter, SharedLogFileWriter,

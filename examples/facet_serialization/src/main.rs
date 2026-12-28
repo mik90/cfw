@@ -181,11 +181,16 @@ fn run_live(
     let captures = captures.bind(&bindings)?;
     let log_storage;
     let logger = LoggingScope::open(&log_path, captures, 1)?;
-    let graph = logger.attach_periodic(graph, Duration::from_millis(100))?;
-    let execution_log = ExecutionLogPlan::for_graph(&graph, ExecutionLogOptions::new(32))?;
+    let callback_names = logger.callback_names();
+    let execution_log = ExecutionLogPlan::for_graph_with_planned_callbacks(
+        &graph,
+        ExecutionLogOptions::new(32),
+        &callback_names,
+    )?;
     log_storage = execution_log.allocate()?;
-    let (graph, metadata, execution_captures) = log_storage.attach(graph)?;
-    logger.attach_execution_log(metadata, execution_captures)?;
+    let bound = log_storage.bind()?;
+    let logger = logger.with_execution_log_bound(bound)?;
+    let graph = logger.attach_periodic(graph, Duration::from_millis(100))?;
     LiveExecutor::new(
         callback_graph::ThreadPoolConfig::try_from(1).unwrap(),
         graph,
@@ -196,7 +201,6 @@ fn run_live(
         }
         Ok(())
     })??;
-    logger.finish()?;
     drop(log_storage);
     println!("Done");
     Ok(())
