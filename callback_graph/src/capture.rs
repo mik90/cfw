@@ -3,7 +3,8 @@ pub mod output;
 
 use crate::{BuildError, GraphBindings, GraphPlan};
 use callback::{
-    Subscriber, SubscriberPolicy,
+    ChannelName, Subscriber, SubscriberPolicy,
+    execution_log_schema::TransportId,
     loggable::{LogSerializer, Loggable},
     message::MessageHeader,
 };
@@ -47,7 +48,13 @@ pub fn failure(
 
 /// An already-bound serialized subscriber; payloads never pass through Any.
 pub trait SerializedCapture: Send {
+    fn channel_name(&self) -> &ChannelName;
     fn channel(&self) -> &str;
+    fn payload_type(&self) -> &'static str;
+    fn transport(&self) -> TransportId;
+    fn capacity(&self) -> usize;
+    fn reader_len(&self) -> usize;
+    fn pending_len(&self) -> usize;
     fn drain(&mut self, visit: &mut CaptureVisitor<'_>) -> Result<(), CaptureError>;
     fn set_serializer(&mut self, _serializer: LogSerializer) {}
     /// Cumulative writer drops, reader drops and transport receive errors.
@@ -69,8 +76,26 @@ impl<'a, T> NativeCapture<'a, T> {
     }
 }
 impl<T: Loggable + Send + Sync> SerializedCapture for NativeCapture<'_, T> {
-    fn channel(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.subscriber.channel_name()
+    }
+    fn channel(&self) -> &str {
+        self.subscriber.channel_name().as_str()
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn transport(&self) -> TransportId {
+        TransportId::NATIVE
+    }
+    fn capacity(&self) -> usize {
+        self.subscriber.capacity()
+    }
+    fn reader_len(&self) -> usize {
+        self.subscriber.reader_len()
+    }
+    fn pending_len(&self) -> usize {
+        self.subscriber.pending_len()
     }
     fn set_serializer(&mut self, serializer: LogSerializer) {
         self.serializer = serializer;

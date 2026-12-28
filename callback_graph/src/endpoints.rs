@@ -284,15 +284,13 @@ mod tests {
         assert!(plan.inject_input("reader", 0, 0).is_err());
         assert!(!plan.endpoint_is_configured("reader", 0, false).unwrap());
         let source = plan.inject_input("reader", 0, 2).unwrap();
-        let publisher_count = plan.topology().channels[0].publishers.len();
         assert!(plan.inject_input("reader", 0, 2).is_err());
-        assert_eq!(
-            plan.topology().channels[0].publishers.len(),
-            publisher_count
-        );
-
         let storage = plan.allocate().unwrap();
         let bindings = storage.bind().unwrap();
+        assert_eq!(
+            bindings.native::<Value>("data").unwrap().publisher_count(),
+            2
+        );
         let mut source = source(&bindings).unwrap();
         let channel = bindings.native::<Value>("data").unwrap();
         let mut publisher = channel.take_publisher(&publisher).unwrap();

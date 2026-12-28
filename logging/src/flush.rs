@@ -39,6 +39,7 @@ pub struct FlushTrigger<'a>(pub(crate) Box<dyn FlushBackend + 'a>);
 
 pub trait FlushBackend: Send {
     fn channel(&self) -> &ChannelName;
+    fn capacity(&self) -> usize;
     fn pending(&self) -> bool;
     fn ready(&self) -> bool;
     fn update(&self);
@@ -49,6 +50,9 @@ pub trait FlushBackend: Send {
 impl FlushBackend for Subscriber<'_, ()> {
     fn channel(&self) -> &ChannelName {
         self.channel_name()
+    }
+    fn capacity(&self) -> usize {
+        self.capacity()
     }
     fn pending(&self) -> bool {
         self.has_pending()
@@ -76,6 +80,9 @@ impl<'a> FlushTrigger<'a> {
     }
     pub(crate) fn channel(&self) -> &ChannelName {
         self.0.channel()
+    }
+    pub(crate) fn capacity(&self) -> usize {
+        self.0.capacity()
     }
     pub(crate) fn pending(&self) -> bool {
         self.0.pending()

@@ -2,6 +2,8 @@
 use crate::plan::Iox2GraphBindingsExt;
 use crate::plan::Iox2GraphPlanExt;
 use callback::{
+    ChannelName,
+    execution_log_schema::TransportId,
     loggable::{LogSerializer, Loggable},
     message::MessageHeader,
 };
@@ -30,8 +32,26 @@ impl<T: Debug + ZeroCopySend + Send + Sync + 'static> IpcCapture<T> {
 impl<T: Loggable + Debug + ZeroCopySend + Send + Sync + 'static> SerializedCapture
     for IpcCapture<T>
 {
-    fn channel(&self) -> &str {
+    fn channel_name(&self) -> &ChannelName {
         self.subscriber.channel_name()
+    }
+    fn channel(&self) -> &str {
+        self.subscriber.channel_name().as_str()
+    }
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<T>()
+    }
+    fn transport(&self) -> TransportId {
+        callback_iox2::IOX2_DATA
+    }
+    fn capacity(&self) -> usize {
+        self.subscriber.capacity()
+    }
+    fn reader_len(&self) -> usize {
+        self.subscriber.reader_len()
+    }
+    fn pending_len(&self) -> usize {
+        self.subscriber.pending_len()
     }
     fn set_serializer(&mut self, serializer: LogSerializer) {
         self.serializer = serializer;

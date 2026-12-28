@@ -149,12 +149,18 @@ fn topology_exposes_endpoints_capacities_and_conflicting_declarations() {
         .output_channel("output", "loop");
     builder.add_test_publisher::<u64>("loop");
     builder.add_test_subscriber::<u64>("loop");
-    let setup = builder.allocate();
-    let topology = setup.topology();
-    assert_eq!(topology.endpoints.len(), 2);
-    assert_eq!(topology.endpoints[0].name, "input");
-    assert_eq!(topology.endpoints[1].name, "output");
-    assert_eq!(topology.channels[0].sources[1], Some(vec![0]));
+    let mut app = callback_graph::ApplicationBuilder::new();
+    app.add_callback("double\"quoted", Double)
+        .input_channel("input", "loop")
+        .output_channel("output", "loop");
+    let plan = app.plan().unwrap();
+    let storage = plan.allocate().unwrap();
+    let graph = storage.build().unwrap();
+    let topology = graph.topology();
+    let callback = &topology.callbacks[0];
+    assert_eq!(callback.inputs.len(), 1);
+    assert_eq!(callback.outputs.len(), 1);
+    assert!(callback.inputs[0].channel.as_str() == "loop");
     assert!(topology.to_string().contains("capacity="));
     assert!(topology.dot().contains("double\\\"quoted"));
     let mut builder = UnitTestExecutorBuilder::new();

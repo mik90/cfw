@@ -331,8 +331,32 @@ impl Iox2ExecutionLogCapture {
 }
 
 impl SerializedCapture for Iox2ExecutionLogCapture {
-    fn channel(&self) -> &str {
+    fn channel_name(&self) -> &callback::ChannelName {
         self.subscriber.channel_name()
+    }
+
+    fn channel(&self) -> &str {
+        self.subscriber.channel_name().as_str()
+    }
+
+    fn payload_type(&self) -> &'static str {
+        core::any::type_name::<Iox2ExecutionRecord>()
+    }
+
+    fn transport(&self) -> callback::execution_log_schema::TransportId {
+        callback_iox2::IOX2_DATA
+    }
+
+    fn capacity(&self) -> usize {
+        self.subscriber.capacity()
+    }
+
+    fn reader_len(&self) -> usize {
+        self.subscriber.reader_len()
+    }
+
+    fn pending_len(&self) -> usize {
+        self.subscriber.pending_len()
     }
 
     fn set_serializer(&mut self, serializer: LogSerializer) {

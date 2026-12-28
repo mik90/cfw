@@ -6,6 +6,14 @@ use crate::channel_name::ChannelName;
 use crate::execution_log_schema::{Direction, EndpointDescriptor};
 use crate::readiness_snapshot::ReadinessSnapshot;
 
+/// Static details captured for each recording endpoint.
+#[derive(Clone, Copy, Debug)]
+pub struct CallbackEndpointDetails {
+    pub payload_type: &'static str,
+    pub capacity: Option<usize>,
+    pub triggers_execution: bool,
+}
+
 /// Metadata captured once when a callback is bound into a graph.
 ///
 /// Endpoint fields come from [`Callback::visit_endpoints`].
@@ -21,6 +29,8 @@ pub struct CallbackInfo {
     pub outputs_are_local: bool,
     /// Endpoint descriptors recorded for execution logging.
     pub recording_endpoints: Vec<EndpointDescriptor>,
+    /// Static endpoint details matching `recording_endpoints` by index.
+    pub endpoint_details: Vec<CallbackEndpointDetails>,
 }
 
 impl Default for CallbackInfo {
@@ -31,6 +41,7 @@ impl Default for CallbackInfo {
             has_triggering_inputs: false,
             outputs_are_local: true,
             recording_endpoints: Vec::new(),
+            endpoint_details: Vec::new(),
         }
     }
 }
@@ -59,6 +70,11 @@ impl CallbackEndpointVisitor for Collector {
         self.info.channel_names.push(input.channel_name().clone());
         self.info.required_input_slots += usize::from(input.is_required());
         self.info.has_triggering_inputs |= input.triggers_execution();
+        self.info.endpoint_details.push(CallbackEndpointDetails {
+            payload_type: input.payload_type(),
+            capacity: input.capacity(),
+            triggers_execution: input.triggers_execution(),
+        });
         self.info.recording_endpoints.push(EndpointDescriptor {
             ordinal: self.input_ordinal,
             channel: input.channel_name().clone(),
@@ -74,6 +90,11 @@ impl CallbackEndpointVisitor for Collector {
     fn output(&mut self, output: &dyn OutputEndpointView) {
         self.info.channel_names.push(output.channel_name().clone());
         self.info.outputs_are_local &= output.is_local();
+        self.info.endpoint_details.push(CallbackEndpointDetails {
+            payload_type: output.payload_type(),
+            capacity: None,
+            triggers_execution: false,
+        });
         self.info.recording_endpoints.push(EndpointDescriptor {
             ordinal: self.output_ordinal,
             channel: output.channel_name().clone(),

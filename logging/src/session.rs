@@ -145,6 +145,9 @@ impl<'a> LogSession<'a> {
         }
         Ok(())
     }
+    pub(crate) fn captures(&self) -> &[Capture<'a>] {
+        &self.captures
+    }
     pub(crate) fn status(&self) -> LogStatus {
         self.status.clone()
     }

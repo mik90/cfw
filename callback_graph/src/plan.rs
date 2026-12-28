@@ -16,7 +16,6 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-use topology::Topology;
 
 #[derive(Debug)]
 pub struct BuildError(pub String);
@@ -557,45 +556,46 @@ impl GraphPlan {
             .get_or_insert(declaration);
         Ok(())
     }
-    pub fn topology(&self) -> Topology {
-        let mut snapshot = Topology {
-            forwarding: self.forwarding_edges.clone(),
-            callbacks: self.callbacks_to_endpoints.keys().cloned().collect(),
-            channels: self
-                .channels
-                .values()
-                .map(|channel| channel.plan.topology())
-                .collect(),
-            endpoints: vec![],
-        };
+    fn topology_metadata(&self) -> topology::TopologyMetadata {
+        let mut channels: Vec<_> = self
+            .channels
+            .values()
+            .map(|channel| channel.plan.topology())
+            .collect();
         for plugin in &self.plugins {
             for channel in plugin.topology(self) {
                 if !self.channels.contains_key(&channel.name) {
-                    snapshot.channels.push(channel);
+                    channels.push(channel);
                 }
             }
         }
-        snapshot.channels.sort_by(|a, b| a.name.cmp(&b.name));
-        for (callback, endpoints) in &self.callbacks_to_endpoints {
-            let mut ordinals = [0, 0];
-            for endpoint in &self.endpoints[endpoints.clone()] {
-                let ordinal = ordinals[usize::from(endpoint.is_output())];
-                ordinals[usize::from(endpoint.is_output())] += 1;
-                snapshot.endpoints.push(topology::EndpointTopology {
-                    forwardable: endpoint.forwardable,
-                    callback: callback.clone(),
-                    name: endpoint.name.clone().unwrap_or_else(|| ordinal.to_string()),
-                    ordinal,
-                    output: endpoint.is_output(),
-                    channel: endpoint.channel.clone(),
-                    transport: endpoint.transport.clone(),
-                    payload_type: endpoint.payload_type,
-                    capacity: endpoint.capacity,
-                    endpoint_index: endpoint.index,
-                });
-            }
+        channels.sort_by(|a, b| a.name.cmp(&b.name));
+        let planned_endpoints = self
+            .callbacks_to_endpoints
+            .iter()
+            .map(|(callback, endpoints)| {
+                let endpoints = self.endpoints[endpoints.clone()]
+                    .iter()
+                    .map(|endpoint| topology::PlannedEndpointTopology {
+                        output: endpoint.is_output(),
+                        endpoint: topology::EndpointTopology {
+                            forwardable: endpoint.forwardable,
+                            channel: endpoint.channel.clone(),
+                            transport: endpoint.transport.clone(),
+                            payload_type: endpoint.payload_type,
+                            capacity: endpoint.capacity,
+                            triggering: false,
+                        },
+                    })
+                    .collect();
+                (callback.clone(), endpoints)
+            })
+            .collect();
+        topology::TopologyMetadata {
+            forwarding: self.forwarding_edges.clone(),
+            channels,
+            planned_endpoints,
         }
-        snapshot
     }
     pub fn native_workload_publishers<T: Send + Sync + 'static>(
         &mut self,
@@ -742,7 +742,7 @@ impl GraphPlan {
     }
     pub fn allocate(mut self) -> Result<GraphStorage, BuildError> {
         self.prepare()?;
-        let topology = self.topology();
+        let topology_metadata = self.topology_metadata();
         let mut names = callback::ChannelNameInterner::new();
         let mut channels: BTreeMap<ChannelName, Box<dyn plugin::ChannelStorageExt>> =
             BTreeMap::new();
@@ -758,7 +758,7 @@ impl GraphPlan {
             .collect::<Result<Vec<_>, _>>()?;
         Ok(GraphStorage {
             pending_callbacks: RefCell::new(Some(std::mem::take(&mut self.pending_callbacks))),
-            topology,
+            topology_metadata,
             channels,
             names: Arc::new(names),
             plugins,
@@ -812,15 +812,12 @@ impl GraphPlan {
 /// ```
 pub struct GraphStorage {
     pending_callbacks: RefCell<Option<Vec<PendingCallback>>>,
-    topology: Topology,
+    topology_metadata: topology::TopologyMetadata,
     channels: BTreeMap<callback::ChannelName, Box<dyn plugin::ChannelStorageExt>>,
     names: Arc<callback::ChannelNameInterner>,
     plugins: Vec<Box<dyn plugin::PluginStorage>>,
 }
 impl GraphStorage {
-    pub fn topology(&self) -> &Topology {
-        &self.topology
-    }
     pub fn bind(&self) -> Result<GraphBindings<'_>, BuildError> {
         Ok(GraphBindings {
             channels: self
@@ -865,7 +862,11 @@ impl GraphStorage {
                 ))
             })
             .collect::<Result<_, BuildError>>()?;
-        let mut graph = BuiltGraph::from_callbacks(callbacks, self.names.clone());
+        let mut graph = BuiltGraph::from_callbacks(
+            callbacks,
+            self.names.clone(),
+            self.topology_metadata.clone(),
+        );
         bindings.build_plugin_runtimes(&mut graph)?;
         Ok(graph)
     }

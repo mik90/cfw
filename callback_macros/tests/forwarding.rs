@@ -98,7 +98,6 @@ fn bundle_budgets_channels_and_repeated_fields_and_drops_sources() {
                 .unwrap(),
             if shared { 139 } else { 70 }
         );
-        assert_eq!(plan.topology().forwarding.len(), 3);
         let storage = plan.allocate().unwrap();
         let bindings = storage.bind().unwrap();
         assert!(
@@ -132,6 +131,7 @@ fn bundle_budgets_channels_and_repeated_fields_and_drops_sources() {
             >(capture))
             .unwrap();
         let mut graph = storage.build_with(&bindings).unwrap();
+        assert_eq!(graph.topology().forwarding.len(), 3);
         graph.configure_schedules(|_, schedule| {
             *schedule = CallbackSchedule::input_triggered()
                 .with_execution_duration(std::time::Duration::from_nanos(1));

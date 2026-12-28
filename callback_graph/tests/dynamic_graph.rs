@@ -45,6 +45,13 @@ fn appending_callbacks_preserves_existing_ids_and_registers_infrastructure_names
             .unwrap(),
         id
     );
+    let topology = graph.topology();
+    let callbacks: Vec<_> = topology
+        .callbacks
+        .iter()
+        .map(|callback| callback.name.as_str())
+        .collect();
+    assert_eq!(callbacks, ["workload", "logger"]);
     graph.configure_schedules(|_, schedule| {
         *schedule = callback_graph::CallbackSchedule::on_start()
             .with_execution_duration(std::time::Duration::ZERO);

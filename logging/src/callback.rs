@@ -39,6 +39,9 @@ impl InputEndpointView for TriggerView<'_, '_> {
     fn publisher_index(&self) -> Option<u32> {
         None
     }
+    fn capacity(&self) -> Option<usize> {
+        Some(self.0.capacity())
+    }
     fn is_required(&self) -> bool {
         false
     }
@@ -92,6 +95,12 @@ impl Callback for LoggingCallback<'_, '_> {
         self.trigger.as_ref().is_none_or(FlushTrigger::ready)
     }
     fn visit_endpoints(&self, visitor: &mut dyn CallbackEndpointVisitor) {
+        let session = self.session.lock().expect("logging session poisoned");
+        if let Some(session) = session.as_ref() {
+            for capture in session.captures() {
+                visitor.input(capture);
+            }
+        }
         if let Some(trigger) = &self.trigger {
             visitor.input(&TriggerView(trigger));
         }

@@ -6,7 +6,8 @@ use std::time::Duration;
 use callback::time::FrameworkTime;
 use callback::{Callback, CallbackInfo, CallbackName, ChannelName, Context, ForeignInputSource};
 
-use crate::{BuildError, GraphBindings, PoolIndex};
+use crate::topology::TopologyMetadata;
+use crate::{BuildError, GraphBindings, PoolIndex, Topology};
 
 pub type FactoryError = Box<dyn std::error::Error + Send + Sync>;
 type StoredCallback<'graph_storage> = Box<dyn Callback + 'graph_storage>;
@@ -142,7 +143,11 @@ impl<'build, 'graph_storage> GraphBuilder<'build, 'graph_storage> {
             })?;
             callbacks.push(ScheduledCallback::new(Arc::new(name), callback, schedule));
         }
-        Ok(BuiltGraph::from_callbacks(callbacks, self.channel_names))
+        Ok(BuiltGraph::from_callbacks(
+            callbacks,
+            self.channel_names,
+            TopologyMetadata::default(),
+        ))
     }
 }
 
@@ -166,6 +171,7 @@ pub(crate) fn validate_callbacks<'a>(
 pub struct BuiltGraph<'graph_storage> {
     callbacks: Vec<ScheduledCallback<'graph_storage>>,
     metadata: GraphMetadata,
+    topology_metadata: Arc<TopologyMetadata>,
     /// Runtime resources owned by the graph until an executor takes them.
     runtimes: Vec<Box<dyn crate::plugin::RuntimeResource + 'graph_storage>>,
     /// Live producers for foreign input channels, run by the live executor.
@@ -185,6 +191,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     pub(crate) fn from_callbacks(
         callbacks: Vec<ScheduledCallback<'graph_storage>>,
         channel_names: Arc<ChannelNameInterner>,
+        topology_metadata: TopologyMetadata,
     ) -> Self {
         let mut graph = Self {
             callbacks: Vec::new(),
@@ -192,6 +199,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
                 channel_names,
                 callback_names: Arc::new(CallbackNameInterner::new()),
             },
+            topology_metadata: Arc::new(topology_metadata),
             runtimes: Vec::new(),
             foreign_sources: Vec::new(),
         };
@@ -217,6 +225,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         }
         self.callbacks.extend(callbacks);
     }
+
     /// Reject callbacks with no triggering input, timer, or startup invocation.
     pub fn validate_runnable(&self) -> Result<(), GraphBuildError> {
         for node in &self.callbacks {
@@ -279,6 +288,7 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
         Ok(Self {
             callbacks,
             metadata: self.metadata,
+            topology_metadata: self.topology_metadata,
             runtimes: self.runtimes,
             foreign_sources: self.foreign_sources,
         })
@@ -299,6 +309,10 @@ impl<'graph_storage> BuiltGraph<'graph_storage> {
     }
     pub fn metadata(&self) -> &GraphMetadata {
         &self.metadata
+    }
+    /// Structure of the final graph, including callbacks appended after planning.
+    pub fn topology(&self) -> Topology {
+        Topology::from_graph(&self.topology_metadata, &self.callbacks)
     }
     pub fn push_runtime(
         &mut self,

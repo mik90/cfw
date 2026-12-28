@@ -81,6 +81,10 @@ impl<'graph_storage> Iox2EventSubscriber<'graph_storage> {
         self.subscriber.channel_name()
     }
 
+    pub fn capacity(&self) -> usize {
+        self.subscriber.capacity()
+    }
+
     pub fn has_pending(&self) -> bool {
         self.subscriber.has_pending()
     }

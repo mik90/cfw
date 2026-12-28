@@ -77,6 +77,18 @@ pub fn with_recording<R>(
     result
 }
 
+/// Topology of the final recording graph, including logging support callbacks.
+pub fn recording_topology(
+    path: &Path,
+    format: LogFileFormat,
+    log_integer: bool,
+    log_period: std::time::Duration,
+) -> Result<String, BuildError> {
+    with_recording(path, format, log_integer, log_period, |graph, _| {
+        Ok(graph.topology().to_string())
+    })
+}
+
 /// Record a bounded simulation, including explicit modeled callback durations.
 pub fn record_simulation(
     path: &Path,
@@ -148,12 +160,23 @@ pub fn with_replay_graph<R>(
     run(graph, replay.bind(&bindings)?, collected)
 }
 
-pub fn print_graph(strings_only: bool, replay: bool) {
-    if !replay {
-        println!("{PRODUCER}: -> {INTEGER_CHANNEL}");
-    }
-    if !strings_only {
-        println!("{CALCULATOR}: {INTEGER_CHANNEL} -> {FIZZ_BUZZ_STRING_CHANNEL}");
-    }
-    println!("{COLLECTOR}: {FIZZ_BUZZ_STRING_CHANNEL} -> collected strings");
+/// Topology of the final replay graph, including any support callbacks.
+pub fn replay_topology(strings_only: bool) -> Result<String, BuildError> {
+    with_replay_graph(strings_only, |graph, _, _| Ok(graph.topology().to_string()))
+}
+
+/// Topology of the final exact-replay graph, including any support callbacks.
+pub fn exact_replay_topology(path: &Path, format: LogFileFormat) -> Result<String, BuildError> {
+    let log = ReplayLog::from_sorted(logging::SortedLogStreamReader::from_path_with_format(
+        path, format, 1024,
+    )?)?;
+    let collected = StringCollector::default();
+    let mut plan = application(true, true, &collected).plan()?;
+    let replay = ExactReplayPlan::declare(&mut plan, &log)?;
+    let storage = plan.allocate()?;
+    let endpoints = storage.bind()?;
+    let bound = replay.bind(&endpoints)?;
+    let graph = storage.build_with(&endpoints)?;
+    drop(bound);
+    Ok(graph.topology().to_string())
 }

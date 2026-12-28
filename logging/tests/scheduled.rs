@@ -99,6 +99,13 @@ fn periodic_flush_uses_executor_time_and_does_not_run_at_start() {
         let graph = logger
             .attach_periodic(builder.build().unwrap(), Duration::from_nanos(10))
             .unwrap();
+        assert!(
+            graph
+                .topology()
+                .callbacks
+                .iter()
+                .any(|callback| logging::is_logging_callback(callback.name.as_str()))
+        );
         let mut sim = simulation_executor::SimulationState::new(graph).unwrap();
         assert_eq!(sim.step().unwrap().executed, [0]);
         assert!(writer.0.lock().unwrap().messages.is_empty());

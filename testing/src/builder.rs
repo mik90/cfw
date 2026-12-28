@@ -497,9 +497,6 @@ pub struct UnitTestStorage {
     session: SessionGuard,
 }
 impl UnitTestStorage {
-    pub fn topology(&self) -> &callback_graph::Topology {
-        self.storage.topology()
-    }
     pub fn build(&self) -> UnitTestExecutor<'_> {
         self.try_build().expect("could not build unit test")
     }

@@ -25,6 +25,9 @@ impl FlushBackend for Iox2FlushBackend<'_> {
     fn channel(&self) -> &callback::ChannelName {
         self.0.channel_name()
     }
+    fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
     fn pending(&self) -> bool {
         self.0.has_pending()
     }

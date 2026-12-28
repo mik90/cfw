@@ -1,6 +1,8 @@
 use crate::BoxedLogError;
 use callback::{
-    ChannelBindings, ChannelPlan, Subscriber, SubscriberKey, SubscriberPolicy,
+    ChannelBindings, ChannelName, ChannelPlan, InputEndpointView, ReadinessSnapshot, Subscriber,
+    SubscriberKey, SubscriberPolicy,
+    execution_log_schema::{TransportId, TransportKind},
     loggable::{LogSerializer, Loggable},
     message::MessageHeader,
 };
@@ -46,6 +48,9 @@ impl<'a> Capture<'a> {
     ) -> Self {
         Self { drain }
     }
+    pub fn channel_name(&self) -> &ChannelName {
+        self.drain.channel_name()
+    }
     pub fn channel(&self) -> &str {
         self.drain.channel()
     }
@@ -75,5 +80,47 @@ impl<'a> Capture<'a> {
             Ok(())
         })?;
         Ok(messages)
+    }
+}
+
+impl InputEndpointView for Capture<'_> {
+    fn channel_name(&self) -> &ChannelName {
+        self.drain.channel_name()
+    }
+    fn payload_type(&self) -> &'static str {
+        self.drain.payload_type()
+    }
+    fn transport(&self) -> TransportId {
+        self.drain.transport()
+    }
+    fn transport_kind(&self) -> TransportKind {
+        TransportKind::Message
+    }
+    fn publisher_index(&self) -> Option<u32> {
+        None
+    }
+    fn capacity(&self) -> Option<usize> {
+        Some(self.drain.capacity())
+    }
+    fn is_required(&self) -> bool {
+        false
+    }
+    fn triggers_execution(&self) -> bool {
+        false
+    }
+    fn snapshot(&self, input_index: usize) -> ReadinessSnapshot<'_> {
+        let prepared_len = self.drain.reader_len();
+        let pending_len = self.drain.pending_len();
+        ReadinessSnapshot {
+            input_index,
+            channel: self.drain.channel_name(),
+            required: false,
+            trigger: false,
+            ready: prepared_len > 0,
+            available: pending_len > 0,
+            prepared_len,
+            pending_len,
+            min_count: None,
+        }
     }
 }

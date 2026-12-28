@@ -1,6 +1,9 @@
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use exact_replay_executor::{DivergencePolicy, ExactReplayConfig};
-use fizz_buzz_application::{BuildError, with_exact_replay, with_recording, with_replay_graph};
+use fizz_buzz_application::{
+    BuildError, exact_replay_topology, recording_topology, replay_topology, with_exact_replay,
+    with_recording, with_replay_graph,
+};
 use live_replay_executor::{LiveReplayConfig, LiveReplayExecutor};
 use std::{
     io::IsTerminal,
@@ -140,15 +143,32 @@ struct RecordSimulationArgs {
 fn main() -> Result<(), BuildError> {
     let cli = Cli::parse();
     if cli.print {
-        match cli.command {
-            Command::Live(_) | Command::RecordSimulation(_) => {
-                fizz_buzz_application::print_graph(false, false)
+        let topology = match &cli.command {
+            Command::Live(args) => {
+                let format = resolve_log_format(&args.log_path, cli.log_format)?;
+                recording_topology(
+                    &args.log_path,
+                    format,
+                    !args.no_log_integer,
+                    fizz_buzz_application::LOG_PERIOD,
+                )?
             }
-            Command::LiveReplay(args) => {
-                fizz_buzz_application::print_graph(args.strings_only, true)
+            Command::RecordSimulation(args) => {
+                let format = resolve_log_format(&args.log_path, cli.log_format)?;
+                recording_topology(
+                    &args.log_path,
+                    format,
+                    !args.no_log_integer,
+                    fizz_buzz_application::LOG_PERIOD,
+                )?
             }
-            Command::ExactReplay(_) => fizz_buzz_application::print_graph(false, false),
-        }
+            Command::LiveReplay(args) => replay_topology(args.strings_only)?,
+            Command::ExactReplay(args) => {
+                let format = resolve_log_format(&args.log_path, cli.log_format)?;
+                exact_replay_topology(&args.log_path, format)?
+            }
+        };
+        print!("{topology}");
         return Ok(());
     }
     // record_simulation is bounded by its count and should stay interruptible

@@ -67,6 +67,8 @@ pub trait InputEndpointView {
     fn transport(&self) -> TransportId;
     fn transport_kind(&self) -> TransportKind;
     fn publisher_index(&self) -> Option<u32>;
+    /// Declared subscriber capacity when the view knows it.
+    fn capacity(&self) -> Option<usize>;
     /// Whether this input gates its callback's scheduling readiness.
     fn is_required(&self) -> bool;
     /// Whether this input can request execution independent of its buffered contents.
@@ -93,6 +95,9 @@ impl<P: InputEndpoint> InputEndpointView for InputEndpointRef<'_, P> {
     }
     fn publisher_index(&self) -> Option<u32> {
         Endpoint::publisher_index(self.0)
+    }
+    fn capacity(&self) -> Option<usize> {
+        None
     }
     fn is_required(&self) -> bool {
         InputEndpoint::is_required(self.0)
