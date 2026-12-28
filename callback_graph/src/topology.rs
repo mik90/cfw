@@ -1,11 +1,27 @@
 //! Owned, deterministic inspection of the final built graph.
+use crate::PoolIndex;
 use callback::{
     CallbackInfo, CallbackName, ChannelName,
     execution_log_schema::{Direction, TransportId},
 };
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 pub use callback::channel::ChannelTopology;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScheduleValue {
+    Fixed(Duration),
+    Custom,
+}
+impl std::fmt::Display for ScheduleValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Fixed(duration) => write!(f, "{duration:?}"),
+            Self::Custom => f.write_str("custom"),
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct EndpointTopology {
@@ -21,8 +37,11 @@ pub struct EndpointTopology {
 #[derive(Clone, Debug)]
 pub struct CallbackTopology {
     pub name: CallbackName,
+    pub pool: PoolIndex,
     pub inputs: Vec<EndpointTopology>,
     pub outputs: Vec<EndpointTopology>,
+    pub periodic: Option<ScheduleValue>,
+    pub estimated_execution_duration: Option<ScheduleValue>,
 }
 
 #[derive(Clone, Debug)]
@@ -53,10 +72,25 @@ impl Topology {
             .iter()
             .map(|node| {
                 let name = node.name.as_ref().clone();
+                let schedule = &node.schedule;
+                let periodic = if schedule.next_execution_time_callback.is_some() {
+                    Some(ScheduleValue::Custom)
+                } else {
+                    schedule.period.map(ScheduleValue::Fixed)
+                };
+                let estimated_execution_duration = if schedule.execution_duration_callback.is_some()
+                {
+                    Some(ScheduleValue::Custom)
+                } else {
+                    schedule.execution_duration.map(ScheduleValue::Fixed)
+                };
                 let mut callback = CallbackTopology {
                     name: name.clone(),
+                    pool: schedule.pool,
                     inputs: Vec::new(),
                     outputs: Vec::new(),
+                    periodic,
+                    estimated_execution_duration,
                 };
                 if let Some(planned) = metadata.planned_endpoints.get(&name) {
                     for endpoint in planned {
@@ -86,6 +120,16 @@ impl Topology {
             forwarding: metadata.forwarding.clone(),
             callbacks,
         }
+    }
+}
+
+impl Topology {
+    fn callbacks_by_pool(&self) -> BTreeMap<PoolIndex, Vec<&CallbackTopology>> {
+        let mut pools: BTreeMap<PoolIndex, Vec<&CallbackTopology>> = BTreeMap::new();
+        for callback in &self.callbacks {
+            pools.entry(callback.pool).or_default().push(callback);
+        }
+        pools
     }
 }
 
@@ -145,28 +189,37 @@ fn endpoint_label(endpoint: &EndpointTopology) -> String {
 
 impl std::fmt::Display for Topology {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        for callback in &self.callbacks {
-            writeln!(f, "- {}", callback.name)?;
-            if !callback.inputs.is_empty() {
-                writeln!(f, "  - inputs:")?;
-                for endpoint in &callback.inputs {
-                    writeln!(
-                        f,
-                        "    - {}: {}",
-                        endpoint.channel.as_str(),
-                        endpoint_label(endpoint)
-                    )?;
+        for (pool, callbacks) in self.callbacks_by_pool() {
+            writeln!(f, "pool_{}:", pool.as_usize())?;
+            for callback in callbacks {
+                writeln!(f, "  - {}", callback.name)?;
+                if !callback.inputs.is_empty() {
+                    writeln!(f, "    - inputs:")?;
+                    for endpoint in &callback.inputs {
+                        writeln!(
+                            f,
+                            "      - {}: {}",
+                            endpoint.channel.as_str(),
+                            endpoint_label(endpoint)
+                        )?;
+                    }
                 }
-            }
-            if !callback.outputs.is_empty() {
-                writeln!(f, "  - outputs:")?;
-                for endpoint in &callback.outputs {
-                    writeln!(
-                        f,
-                        "    - {}: {}",
-                        endpoint.channel.as_str(),
-                        endpoint_label(endpoint)
-                    )?;
+                if !callback.outputs.is_empty() {
+                    writeln!(f, "    - outputs:")?;
+                    for endpoint in &callback.outputs {
+                        writeln!(
+                            f,
+                            "      - {}: {}",
+                            endpoint.channel.as_str(),
+                            endpoint_label(endpoint)
+                        )?;
+                    }
+                }
+                if let Some(periodic) = &callback.periodic {
+                    writeln!(f, "    - periodic: {periodic}")?;
+                }
+                if let Some(duration) = &callback.estimated_execution_duration {
+                    writeln!(f, "    - estimated_execution_duration: {duration}")?;
                 }
             }
         }
@@ -209,14 +262,31 @@ impl Topology {
             )
             .unwrap();
         }
-        for callback in &self.callbacks {
+        for (pool, callbacks) in self.callbacks_by_pool() {
             writeln!(
                 text,
-                "  {:?} [shape=box,label={:?}];",
-                format!("callback:{}", callback.name.as_str()),
-                callback.name.as_str()
+                "  subgraph {:?} {{",
+                format!("cluster_pool_{}", pool.as_usize())
             )
             .unwrap();
+            writeln!(text, "    label={:?};", format!("pool_{}", pool.as_usize())).unwrap();
+            for callback in callbacks {
+                let mut label = callback.name.to_string();
+                if let Some(periodic) = &callback.periodic {
+                    label.push_str(&format!("\nperiodic: {periodic}"));
+                }
+                if let Some(duration) = &callback.estimated_execution_duration {
+                    label.push_str(&format!("\nestimated_execution_duration: {duration}"));
+                }
+                writeln!(
+                    text,
+                    "    {:?} [shape=box,label={:?}];",
+                    format!("callback:{}", callback.name.as_str()),
+                    label
+                )
+                .unwrap();
+            }
+            writeln!(text, "  }}").unwrap();
         }
         for channel in &channels {
             writeln!(
