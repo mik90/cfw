@@ -31,7 +31,7 @@ members = [
     "integration_tests",
     "callback_cxx/tests",
 
-    "examples/*",
+    "examples/*", "protoc-gen-iox2",
 ]
 exclude = [
     # Bazel members are not supported in cargo, unsurprisingly.
