@@ -1,0 +1,12 @@
+# buf.yaml
+version: v2
+modules:
+  - path: .
+    excludes:
+      - bazel-bin
+      - bazel-cfw
+      - bazel-out
+      - bazel-testlogs
+      - external
+      - target
+      - tmp
