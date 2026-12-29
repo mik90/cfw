@@ -1770,6 +1770,7 @@ dependencies = [
 name = "protoc-gen-iox2"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "prost",
  "prost-types",
 ]

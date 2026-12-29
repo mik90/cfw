@@ -1,6 +1,39 @@
+use anyhow::bail;
 use prost::Message;
 use prost_types::compiler;
 use std::io::{self, Read, Write};
+
+enum RustField {
+    Primitive(&'static str),
+    // TODO Message
+    // TODO enum
+}
+
+fn proto_to_rust_type(
+    proto_type: prost_types::field_descriptor_proto::Type,
+) -> anyhow::Result<RustField> {
+    use prost_types::field_descriptor_proto::Type as prost_field_type;
+    let rust_field: RustField = match proto_type {
+        prost_field_type::Double => RustField::Primitive("f64"),
+        prost_field_type::Float => RustField::Primitive("f32"),
+        prost_field_type::Int32 | prost_field_type::Sfixed32 | prost_field_type::Sint32 => {
+            RustField::Primitive("i32")
+        }
+        prost_field_type::Int64 | prost_field_type::Sfixed64 | prost_field_type::Sint64 => {
+            RustField::Primitive("i64")
+        }
+        prost_field_type::Uint64 | prost_field_type::Fixed64 => RustField::Primitive("u64"),
+        prost_field_type::Uint32 | prost_field_type::Fixed32 => RustField::Primitive("u32"),
+        prost_field_type::Bool => RustField::Primitive("bool"),
+        prost_field_type::String => todo!("Need to implement fixed capacity string"),
+        prost_field_type::Group => bail!("Group is not supported"),
+        prost_field_type::Message => todo!("Need to implement sub messages"),
+        prost_field_type::Bytes => todo!("Need to implement fixed capacity byte vector"),
+        prost_field_type::Enum => todo!("Need to implement enums of values"),
+    };
+
+    Ok(rust_field)
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut buffer = Vec::new();
@@ -34,7 +67,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         for message in &proto_file.message_type {
             let message_name = message.name();
-            output.push_str(&format!("pub struct {}Iox2;\n", message_name));
+
+            let mut message_rust_struct = format!("pub struct {}Iox2 {{ \n", message_name);
+
+            for field in &message.field {
+                eprintln!("DEBUG: {}", message_name);
+                eprintln!("DEBUG:   {:?}", field);
+            }
+            message_rust_struct.push('}');
+
+            output.push_str(&message_rust_struct);
         }
 
         codegen_response

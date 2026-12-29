@@ -1,0 +1,12 @@
+load("@rules_proto//proto:defs.bzl", "proto_library")
+load("//protoc-gen-iox2:iox2_proto_library.bzl", "iox2_proto_library")
+
+proto_library(
+    name = "fizz_buzz",
+    srcs = ["fizz_buzz.proto"],
+)
+
+iox2_proto_library(
+    name = "fizz_buzz_iox2",
+    proto = ":fizz_buzz",
+)
