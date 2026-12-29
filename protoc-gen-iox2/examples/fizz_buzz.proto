@@ -1,10 +1,12 @@
 syntax = "proto3";
 package examples;
 
+import "protoc-gen-iox2/options.proto";
+
 message Integer {
-  int32 value = 1;
+  int32 value = 1 [(cfw.iox2.options) = {integer_width: INTEGER_WIDTH_8}];
 }
 
 message FizzBuzz {
-  string description = 1;
+  string description = 1 [(cfw.iox2.options) = {capacity: 32}];
 }

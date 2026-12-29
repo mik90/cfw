@@ -4,6 +4,7 @@ load("//protoc-gen-iox2:iox2_proto_library.bzl", "iox2_proto_library")
 proto_library(
     name = "fizz_buzz",
     srcs = ["fizz_buzz.proto"],
+    deps = ["//protoc-gen-iox2:options"],
 )
 
 iox2_proto_library(

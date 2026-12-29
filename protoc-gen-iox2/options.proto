@@ -1,0 +1,22 @@
+syntax = "proto3";
+
+package cfw.iox2;
+
+import "google/protobuf/descriptor.proto";
+
+enum IntegerWidth {
+  INTEGER_WIDTH_UNSPECIFIED = 0;
+  INTEGER_WIDTH_8 = 1;
+  INTEGER_WIDTH_16 = 2;
+  INTEGER_WIDTH_32 = 3;
+  INTEGER_WIDTH_64 = 4;
+}
+
+message Iox2Options {
+  optional uint32 capacity = 1;
+  optional IntegerWidth integer_width = 2;
+}
+
+extend google.protobuf.FieldOptions {
+  Iox2Options options = 50000;
+}
