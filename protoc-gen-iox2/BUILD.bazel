@@ -1,11 +1,17 @@
 load("@crates//:defs.bzl", "all_crate_deps")
 load("@rules_proto//proto:defs.bzl", "proto_library")
-load("//bazel:rust.bzl", "rust_binary")
+load("//bazel:rust.bzl", "rust_binary", "rust_test")
 
 rust_binary(
     name = "protoc-gen-iox2",
     srcs = glob(["src/**/*.rs"]),
     visibility = ["//visibility:public"],
+    deps = all_crate_deps(normal = True),
+)
+
+rust_test(
+    name = "protoc-gen-iox2_test",
+    crate = ":protoc-gen-iox2",
     deps = all_crate_deps(normal = True),
 )
 
