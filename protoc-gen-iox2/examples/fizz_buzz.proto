@@ -4,7 +4,7 @@ package examples;
 import "protoc-gen-iox2/options.proto";
 
 message Integer {
-  int32 value = 1 [(cfw.iox2.options) = {integer_width: INTEGER_WIDTH_8}];
+  int32 value = 1 [(cfw.iox2.options) = {small_integer_width: SMALL_INTEGER_WIDTH_8}];
 }
 
 message FizzBuzz {

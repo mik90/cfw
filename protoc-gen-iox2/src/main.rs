@@ -1,3 +1,5 @@
+mod lib;
+
 use anyhow::{anyhow, bail};
 use prost::Message;
 use prost_types::{compiler, field_options};
@@ -86,11 +88,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
                 if let Some(iox2_extensions) = maybe_iox2_extensions.as_ref() {
                     // file imported our iox2 options proto
-                    if !field_options.has_extension(iox2_extensions) {
+                    if field_options.has_extension(iox2_extensions) {
                         // field has an extension
 
                         let field_extension = field_options.get_extension(iox2_extensions);
-                        if let Some(iox2_extension) = field_extension.as_ref().as_message() {
+                        if let prost_reflect::Value::Message(iox2_extension) =
+                            field_extension.as_ref()
+                        {
                             eprintln!("DEBUG: Saw iox2 extension {:?}", iox2_extension);
                         }
                     }
