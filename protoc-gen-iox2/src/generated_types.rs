@@ -1,5 +1,33 @@
 use anyhow::Context;
+use heck::ToUpperCamelCase;
 use std::collections::HashSet;
+
+pub fn enum_proto_to_rust_type(
+    enum_descriptor: &prost_reflect::EnumDescriptor,
+) -> anyhow::Result<GeneratedRustEnum> {
+    let mut enumerators: Vec<(String, i32)> = vec![];
+
+    let enum_name = enum_descriptor.name();
+    for proto_enum_name in enum_descriptor.values() {
+        let rust_enum_name = proto_enum_name.name().to_upper_camel_case();
+
+        // Proto guidelines sya to prefix enum values with the name of the enum type
+        // so this strips that extra noise from the codegen.
+        let rust_enum_name = rust_enum_name
+            .trim_prefix(
+                // We suffix the enums with "Iox2", so we can get rid of that too
+                enum_name.trim_suffix("Iox2"),
+            )
+            .to_string();
+
+        let underyling_value = proto_enum_name.number();
+        enumerators.push((rust_enum_name, underyling_value));
+    }
+    Ok(GeneratedRustEnum {
+        name: enum_name.into(),
+        enumerators,
+    })
+}
 
 pub fn proto_to_rust_type(
     field_descriptor: &prost_reflect::FieldDescriptor,
@@ -114,13 +142,13 @@ pub struct GeneratedRustEnum {
 
 impl std::fmt::Display for GeneratedRustEnum {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("#[repr(i32)\n")?;
+        f.write_str("#[repr(i32)]\n")?;
         f.write_fmt(format_args!("pub enum {}Iox2 {{\n", self.name))?;
 
         for (name, integer) in &self.enumerators {
-            f.write_fmt(format_args!("{} = {},\n", name, integer))?;
+            f.write_fmt(format_args!("    {} = {},\n", name, integer))?;
         }
-        f.write_str("}}\n")?;
+        f.write_str("}\n")?;
 
         Ok(())
     }
@@ -173,24 +201,11 @@ impl std::fmt::Display for GeneratedRustStruct {
     }
 }
 
-pub enum StructOrEnum {
-    Struct(GeneratedRustStruct),
-    Enum(GeneratedRustEnum),
-}
-
-impl std::fmt::Display for StructOrEnum {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match &self {
-            Self::Struct(s) => f.write_fmt(format_args!("{}", s)),
-            Self::Enum(e) => f.write_fmt(format_args!("{}", e)),
-        }
-    }
-}
-
 pub struct GeneratedRustOutput {
     pub proto_file: String,
     pub extra_options: String,
-    pub bodies: Vec<StructOrEnum>,
+    pub structs: Vec<GeneratedRustStruct>,
+    pub enums: Vec<GeneratedRustEnum>,
     pub imports: HashSet<&'static str>,
 }
 
@@ -199,7 +214,8 @@ impl GeneratedRustOutput {
         GeneratedRustOutput {
             proto_file: proto_file.to_string(),
             extra_options: extra_options.to_string(),
-            bodies: vec![],
+            structs: vec![],
+            enums: vec![],
             imports: HashSet::new(),
         }
     }
@@ -219,8 +235,12 @@ impl<'a> std::fmt::Display for GeneratedRustOutput {
         }
         f.write_str("\n")?;
 
-        for body in &self.bodies {
-            f.write_fmt(format_args!("{}\n", body))?;
+        for e in &self.enums {
+            f.write_fmt(format_args!("{}\n", e))?;
+        }
+
+        for s in &self.structs {
+            f.write_fmt(format_args!("{}\n", s))?;
         }
 
         Ok(())

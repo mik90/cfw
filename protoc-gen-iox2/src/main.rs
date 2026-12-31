@@ -5,7 +5,7 @@ use prost::Message;
 use prost_types::compiler;
 use std::io::{self, Read, Write};
 
-use crate::generated_types::{CustomIox2Options, GeneratedRustField, RustType::Primitive};
+use crate::generated_types::{enum_proto_to_rust_type, CustomIox2Options, GeneratedRustField};
 
 /// Lets us decode a proto file without dropping custom options
 #[derive(prost::Message)]
@@ -78,6 +78,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .insert("::iceoryx2::prelude::ZeroCopySend");
         rust_output.imports.insert("::std::fmt::Debug");
 
+        for enum_descriptor in file_descriptor.enums() {
+            let generated_enum = enum_proto_to_rust_type(&enum_descriptor)?;
+            rust_output.enums.push(generated_enum);
+        }
         for message in file_descriptor.messages() {
             let message_name = message.name();
 
@@ -126,21 +130,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     generated_types::RustType::Message(_submessage_fields) => {
                         todo!("Submessages not handled yet")
                     }
-                    generated_types::RustType::Enum(generated_enum) => {
-                        rust_output
-                            .bodies
-                            .push(generated_types::StructOrEnum::Enum(generated_enum));
+                    generated_types::RustType::Enum(_generated_enum) => {
+                        todo!("Enums inside of message bodies are unsupported")
                     }
                 };
             }
 
             rust_output
-                .bodies
-                .push(generated_types::StructOrEnum::Struct(
-                    generated_types::GeneratedRustStruct::new(
-                        &format!("{}Iox2", message_name),
-                        rust_fields,
-                    ),
+                .structs
+                .push(generated_types::GeneratedRustStruct::new(
+                    &format!("{}Iox2", message_name),
+                    rust_fields,
                 ));
         }
 
