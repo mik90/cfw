@@ -1,15 +1,10 @@
 mod lib;
 
 use anyhow::{anyhow, bail};
+use lib::RustType as RustField;
 use prost::Message;
-use prost_types::{compiler, field_options};
+use prost_types::compiler;
 use std::io::{self, Read, Write};
-
-enum RustField {
-    Primitive(&'static str),
-    // TODO Message
-    // TODO enum
-}
 
 fn proto_to_rust_type(
     proto_type: prost_types::field_descriptor_proto::Type,
@@ -45,6 +40,31 @@ struct RawCodeGeneratorRequest {
     proto_file: Vec<Vec<u8>>,
 }
 
+fn iox2_field_options(
+    field_descriptor: &prost_reflect::FieldDescriptor,
+    maybe_iox2_extensions: &Option<prost_reflect::ExtensionDescriptor>,
+) -> Option<prost_reflect::DynamicMessage> {
+    let field_options = field_descriptor.options();
+
+    let iox2_extensions = match maybe_iox2_extensions {
+        Some(v) => v,
+        None => return None,
+    };
+
+    if !field_options.has_extension(iox2_extensions) {
+        return None;
+    }
+
+    let field_extension = field_options.get_extension(iox2_extensions);
+
+    if let prost_reflect::Value::Message(iox2_extension) = field_extension.as_ref() {
+        // TODO this could be a borrow, somehow
+        Some(iox2_extension.clone())
+    } else {
+        None
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut buffer = Vec::new();
     eprintln!("Running");
@@ -53,7 +73,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let codegen_request = compiler::CodeGeneratorRequest::decode(buffer.as_slice())?;
     let raw_codegen_request = RawCodeGeneratorRequest::decode(buffer.as_slice())?;
 
-    let extra_options = codegen_request.parameter.unwrap_or_default();
+    let mut rust_output = lib::GeneratedRustOutput::default();
+    rust_output.extra_options = codegen_request.parameter.unwrap_or_default();
 
     let mut descriptor_pool = prost_reflect::DescriptorPool::new();
     for proto_file in &raw_codegen_request.proto_file {
@@ -72,43 +93,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let Some(file_descriptor) = descriptor_pool.get_file_by_name(proto_file) else {
             return Err(anyhow!("Missing file descriptor for {proto_file}").into());
         };
-        let mut output = String::new();
-        output.push_str(&format!("// Generated from {}\n", proto_file));
-        output.push_str(&format!("// Options {}\n\n", extra_options));
 
         for message in file_descriptor.messages() {
             let message_name = message.name();
 
-            let mut message_rust_struct = format!("pub struct {}Iox2 {{ \n", message_name);
+            let mut generated_rust_struct =
+                lib::GeneratedRustStruct::new(&format!("{}Iox2 {{ \n", message_name));
             eprintln!("DEBUG: {}", message_name);
 
-            for field in message.fields() {
-                eprintln!("DEBUG:   {:?}", field.name());
-                let field_options = field.options();
-
-                if let Some(iox2_extensions) = maybe_iox2_extensions.as_ref() {
-                    // file imported our iox2 options proto
-                    if field_options.has_extension(iox2_extensions) {
-                        // field has an extension
-
-                        let field_extension = field_options.get_extension(iox2_extensions);
-                        if let prost_reflect::Value::Message(iox2_extension) =
-                            field_extension.as_ref()
-                        {
-                            eprintln!("DEBUG: Saw iox2 extension {:?}", iox2_extension);
-                        }
-                    }
+            for field_descriptor in message.fields() {
+                if let Some(iox2_option) =
+                    iox2_field_options(&field_descriptor, &maybe_iox2_extensions)
+                {
+                    eprintln!("DEBUG:  saw iox2 option");
                 }
             }
-            message_rust_struct.push_str("}\n\n");
-
-            output.push_str(&message_rust_struct);
         }
+
         codegen_response
             .file
             .push(compiler::code_generator_response::File {
                 name: Some(format!("{}.iox2.rs", proto_file.trim_end_matches(".proto"))),
-                content: Some(output),
+                content: Some(format!("{}", rust_output)),
                 ..Default::default()
             });
     }

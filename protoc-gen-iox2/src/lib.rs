@@ -1,5 +1,3 @@
-use std::io::Write;
-
 pub struct CustomIox2Options<'a> {
     // Dynamic field option message, could sync this in code but prost
     // doesn't support extending options so it's a bit harder
@@ -37,30 +35,69 @@ impl<'a> CustomIox2Options<'a> {
     }
 }
 
-pub struct GeneratedRustField {
-    pub identifier: String,
+pub enum RustType {
+    Primitive(&'static str),
+    // TODO Message
+    // TODO enum
+}
+
+#[derive(Default)]
+pub struct GeneratedRustField<'a> {
+    pub identifier: &str,
     pub rust_type: String,
 }
 
-pub struct GeneratedRustStruct {
+pub struct GeneratedRustStruct<'a> {
     pub name: String,
-    pub derives: Vec<String>,
-    pub fields: Vec<GeneratedRustField>,
+    pub derives: Vec<&'static str>,
+    pub repr: &'static str,
+    pub fields: Vec<GeneratedRustField<'a>>,
 }
 
-impl GeneratedRustStruct {
-    pub fn to_buffer(&self, mut writer: impl Write) -> std::io::Result<()> {
-        // Derives
-        writer.write_fmt(format_args!("#[derive({})]\n", self.derives.join(",")))?;
-        // Struct declaration
-        writer.write_fmt(format_args!("{} {{\n", self.name))?;
+impl<'a> GeneratedRustStruct<'_> {
+    pub fn new(name: &str) -> Self {
+        GeneratedRustStruct {
+            name: name.to_string(),
+            derives: vec!["Debug", "ZeroCopySend", "Send", "Sync", "'static"],
+            repr: "C",
+            fields: vec![],
+        }
+    }
+}
+
+impl<'a> std::fmt::Display for GeneratedRustStruct<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_fmt(format_args!("#[derive({})]\n", self.derives.join(",")));
+        f.write_fmt(format_args!("#[repr({})]\n", self.repr));
+        // Start struct declaration
+        f.write_fmt(format_args!("pub struct {} {{\n", self.name));
 
         for field in &self.fields {
-            writer.write_fmt(format_args!("{}: {},\n", field.identifier, field.rust_type))?;
+            f.write_fmt(format_args!("{}: {},\n", field.identifier, field.rust_type));
         }
 
         // Struct declaration end
-        writer.write_fmt(format_args!("}}\n"))?;
+        f.write_fmt(format_args!("}}\n"));
+
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct GeneratedRustOutput {
+    pub proto_file: String,
+    pub extra_options: String,
+    pub structs: Vec<GeneratedRustStruct>,
+}
+
+impl std::fmt::Display for GeneratedRustOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_fmt(format_args!("// Generated from {}\n", self.proto_file));
+        f.write_fmt(format_args!("// Options {}\n\n", self.extra_options));
+
+        for generated_struct in &self.structs {
+            f.write_fmt(format_args!("{}", generated_struct));
+        }
 
         Ok(())
     }
