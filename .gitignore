@@ -21,3 +21,6 @@
 
 # clangd external repository symlink created by compile-db tooling
 /external
+
+# This'll keep changing between bazel and cargo
+.vscode/settings.json
