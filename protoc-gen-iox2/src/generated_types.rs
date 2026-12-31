@@ -44,8 +44,15 @@ pub fn proto_to_rust_type(
 
             RustType::Bytes(capacity)
         }
-        prost_field_type::Enum(_e) => {
-            todo!("Need to implement enums of values")
+        prost_field_type::Enum(e) => {
+            let mut enumerators: Vec<(String, i32)> = vec![];
+            for value in e.values() {
+                enumerators.push((value.name().into(), value.number()));
+            }
+            RustType::Enum(GeneratedRustEnum {
+                name: e.name().into(),
+                enumerators,
+            })
         }
     };
 
@@ -100,8 +107,23 @@ pub enum RustType {
 }
 
 pub struct GeneratedRustEnum {
+    pub name: String,
     // TODO support any type of backing type
-    enumerators: Vec<(String, i64)>,
+    pub enumerators: Vec<(String, i32)>,
+}
+
+impl std::fmt::Display for GeneratedRustEnum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("#[repr(i32)\n")?;
+        f.write_fmt(format_args!("pub enum {}Iox2 {{\n", self.name))?;
+
+        for (name, integer) in &self.enumerators {
+            f.write_fmt(format_args!("{} = {},\n", name, integer))?;
+        }
+        f.write_str("}}\n")?;
+
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -151,10 +173,24 @@ impl std::fmt::Display for GeneratedRustStruct {
     }
 }
 
+pub enum StructOrEnum {
+    Struct(GeneratedRustStruct),
+    Enum(GeneratedRustEnum),
+}
+
+impl std::fmt::Display for StructOrEnum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self {
+            Self::Struct(s) => f.write_fmt(format_args!("{}", s)),
+            Self::Enum(e) => f.write_fmt(format_args!("{}", e)),
+        }
+    }
+}
+
 pub struct GeneratedRustOutput {
     pub proto_file: String,
     pub extra_options: String,
-    pub structs: Vec<GeneratedRustStruct>,
+    pub bodies: Vec<StructOrEnum>,
     pub imports: HashSet<&'static str>,
 }
 
@@ -163,7 +199,7 @@ impl GeneratedRustOutput {
         GeneratedRustOutput {
             proto_file: proto_file.to_string(),
             extra_options: extra_options.to_string(),
-            structs: vec![],
+            bodies: vec![],
             imports: HashSet::new(),
         }
     }
@@ -183,8 +219,8 @@ impl<'a> std::fmt::Display for GeneratedRustOutput {
         }
         f.write_str("\n")?;
 
-        for generated_struct in &self.structs {
-            f.write_fmt(format_args!("{}\n", generated_struct))?;
+        for body in &self.bodies {
+            f.write_fmt(format_args!("{}\n", body))?;
         }
 
         Ok(())

@@ -10,3 +10,10 @@ message Integer {
 message FizzBuzz {
   string description = 1 [(cfw.iox2.options) = {capacity: 32}];
 }
+
+enum FizzBuzzResults {
+  FIZZ_BUZZ_RESULTS_UNSPECIFIED = 0;
+  FIZZ_BUZZ_RESULTS_FIZZ = 1;
+  FIZZ_BUZZ_RESULTS_BUZZ = 2;
+  FIZZ_BUZZ_RESULTS_INTEGER = 3;
+}

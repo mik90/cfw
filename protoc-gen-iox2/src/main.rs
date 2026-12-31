@@ -123,20 +123,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             ),
                         });
                     }
-                    generated_types::RustType::Message(submessage_fields) => {
+                    generated_types::RustType::Message(_submessage_fields) => {
                         todo!("Submessages not handled yet")
                     }
-                    generated_types::RustType::Enum(enum_descriptor) => {
-                        todo!("Enum descriptor not handled yet")
+                    generated_types::RustType::Enum(generated_enum) => {
+                        rust_output
+                            .bodies
+                            .push(generated_types::StructOrEnum::Enum(generated_enum));
                     }
                 };
             }
 
             rust_output
-                .structs
-                .push(generated_types::GeneratedRustStruct::new(
-                    &format!("{}Iox2", message_name),
-                    rust_fields,
+                .bodies
+                .push(generated_types::StructOrEnum::Struct(
+                    generated_types::GeneratedRustStruct::new(
+                        &format!("{}Iox2", message_name),
+                        rust_fields,
+                    ),
                 ));
         }
 
