@@ -1,0 +1,192 @@
+use anyhow::Context;
+use std::collections::HashSet;
+
+pub fn proto_to_rust_type(
+    field_descriptor: &prost_reflect::FieldDescriptor,
+    maybe_iox2_custom_options: &Option<CustomIox2Options>,
+) -> anyhow::Result<RustType> {
+    use prost_reflect::Kind as prost_field_type;
+
+    let rust_field: RustType = match field_descriptor.kind() {
+        prost_field_type::Double => RustType::Primitive("f64"),
+        prost_field_type::Float => RustType::Primitive("f32"),
+        prost_field_type::Int32 | prost_field_type::Sfixed32 | prost_field_type::Sint32 => {
+            RustType::Primitive("i32")
+        }
+        prost_field_type::Int64 | prost_field_type::Sfixed64 | prost_field_type::Sint64 => {
+            RustType::Primitive("i64")
+        }
+        prost_field_type::Uint64 | prost_field_type::Fixed64 => RustType::Primitive("u64"),
+        prost_field_type::Uint32 | prost_field_type::Fixed32 => RustType::Primitive("u32"),
+        prost_field_type::Bool => RustType::Primitive("bool"),
+        prost_field_type::String => {
+            let options = maybe_iox2_custom_options
+                .as_ref()
+                .context("String types require a fixed capacity")?;
+
+            let capacity = options
+                .iox2_capacity()
+                .context("String types require a fixed capacity")?;
+
+            RustType::String(capacity)
+        }
+        prost_field_type::Message(_m) => {
+            todo!("Submessage not yet supported")
+        }
+        prost_field_type::Bytes => {
+            let options = maybe_iox2_custom_options
+                .as_ref()
+                .context("Byte buffers require a fixed capacity")?;
+
+            let capacity = options
+                .iox2_capacity()
+                .context("Byte buffers require a fixed capacity")?;
+
+            RustType::Bytes(capacity)
+        }
+        prost_field_type::Enum(_e) => {
+            todo!("Need to implement enums of values")
+        }
+    };
+
+    Ok(rust_field)
+}
+
+pub struct CustomIox2Options {
+    // Dynamic field option message, could sync this in code but prost
+    // doesn't support extending options so it's a bit harder
+    // We could generate a prost type and then transcode it
+    message: prost_reflect::DynamicMessage,
+}
+
+pub enum Iox2IntegerWidth {
+    Width8,
+    Width16,
+}
+
+impl CustomIox2Options {
+    pub fn new(message: prost_reflect::DynamicMessage) -> Self {
+        Self { message }
+    }
+
+    pub fn iox2_capacity(&self) -> Option<u32> {
+        self.message
+            .get_field_by_name("capacity")
+            .and_then(|value| value.as_u32())
+    }
+
+    pub fn iox2_integer_width(&self) -> Option<Iox2IntegerWidth> {
+        let maybe_enum_number = self
+            .message
+            .get_field_by_name("integer_width")
+            .and_then(|value| value.as_enum_number());
+
+        match maybe_enum_number {
+            Some(8) => Some(Iox2IntegerWidth::Width8),
+            Some(16) => Some(Iox2IntegerWidth::Width16),
+            Some(_) | None => None,
+        }
+    }
+}
+
+pub enum RustType {
+    Primitive(&'static str),
+    /// String with capacity
+    String(u32),
+    /// Bytes with capacity
+    Bytes(u32),
+    Message(Vec<RustType>),
+    Enum(GeneratedRustEnum),
+}
+
+pub struct GeneratedRustEnum {
+    // TODO support any type of backing type
+    enumerators: Vec<(String, i64)>,
+}
+
+#[derive(Default)]
+pub struct GeneratedRustField {
+    pub identifier: String,
+    pub rust_type: String,
+}
+
+pub struct GeneratedRustStruct {
+    pub name: String,
+    pub derives: Vec<&'static str>,
+    pub repr: &'static str,
+    pub fields: Vec<GeneratedRustField>,
+}
+
+impl GeneratedRustStruct {
+    pub fn new(name: &str, fields: Vec<GeneratedRustField>) -> Self {
+        GeneratedRustStruct {
+            name: name.to_string(),
+            derives: vec!["Debug", "ZeroCopySend"],
+            repr: "C",
+            fields,
+        }
+    }
+}
+
+impl std::fmt::Display for GeneratedRustStruct {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if !self.derives.is_empty() {
+            f.write_fmt(format_args!("#[derive({})]\n", self.derives.join(", ")))?;
+        }
+        f.write_fmt(format_args!("#[repr({})]\n", self.repr))?;
+        // Start struct declaration
+        f.write_fmt(format_args!("pub struct {} {{\n", self.name))?;
+
+        for field in &self.fields {
+            f.write_fmt(format_args!(
+                "    {}: {},\n",
+                field.identifier, field.rust_type
+            ))?;
+        }
+
+        // Struct declaration end
+        f.write_fmt(format_args!("}}\n"))?;
+
+        Ok(())
+    }
+}
+
+pub struct GeneratedRustOutput {
+    pub proto_file: String,
+    pub extra_options: String,
+    pub structs: Vec<GeneratedRustStruct>,
+    pub imports: HashSet<&'static str>,
+}
+
+impl GeneratedRustOutput {
+    pub fn new(proto_file: &str, extra_options: &str) -> Self {
+        GeneratedRustOutput {
+            proto_file: proto_file.to_string(),
+            extra_options: extra_options.to_string(),
+            structs: vec![],
+            imports: HashSet::new(),
+        }
+    }
+}
+
+impl<'a> std::fmt::Display for GeneratedRustOutput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_fmt(format_args!("//! Generated from {}\n", self.proto_file))?;
+        if !self.extra_options.is_empty() {
+            f.write_fmt(format_args!("//! Extra options {}\n\n", self.extra_options))?;
+        } else {
+            f.write_str("\n")?;
+        }
+
+        for import in &self.imports {
+            f.write_fmt(format_args!("use {};\n", import))?;
+        }
+        f.write_str("\n")?;
+
+        for generated_struct in &self.structs {
+            f.write_fmt(format_args!("{}\n", generated_struct))?;
+        }
+
+        Ok(())
+    }
+}

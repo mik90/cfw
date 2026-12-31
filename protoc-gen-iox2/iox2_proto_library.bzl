@@ -3,6 +3,12 @@ Proto library with generated iox2 from a .proto file.
 """
 
 load("@rules_proto//proto:defs.bzl", "ProtoInfo", "proto_common")
+load("//bazel:rust.bzl", "rust_library")
+
+_IOX2_DEPS = [
+    "@crates//:iceoryx2",
+    "@crates//:iceoryx2-bb-container",
+]
 
 def _iox2_proto_library_rule_impl(ctx):
     proto_info = ctx.attr.proto[ProtoInfo]
@@ -55,10 +61,19 @@ _iox2_proto_library_rule = rule(
     },
 )
 
-def _iox2_proto_library_impl(name, visibility, **kwargs):
+def _iox2_proto_library_impl(name, visibility, proto, **kwargs):
+    generated_code_src = name + "_srcs"
     _iox2_proto_library_rule(
-        name = name,
+        name = generated_code_src,
+        proto = proto,
         visibility = visibility,
+        **kwargs
+    )
+    rust_library(
+        name = name,
+        srcs = [":" + generated_code_src],
+        visibility = visibility,
+        deps = _IOX2_DEPS,
         **kwargs
     )
 
