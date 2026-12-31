@@ -13,7 +13,10 @@ rust_library(
 rust_test(
     name = "callback_graph_unit_tests",
     crate = ":callback_graph",
-    deps = all_crate_deps(normal_dev = True),
+    # Keep dev-only crates (testing) out of this unit-test target: merging its
+    # deps into the library crate creates a rust-analyzer crate-graph cycle.
+    # Tests that need `testing` belong in a separate `tests/*.rs` target.
+    deps = all_crate_deps(normal = True),
 )
 
 rust_test(

@@ -20,7 +20,11 @@ rust_test(
         "serde",
         "testing",
     ],
-    deps = all_crate_deps(normal_dev = True),
+    # Keep dev-only crates (testing, simulation_executor, live_executor) out of
+    # this unit-test target: merging them into the library crate creates a
+    # rust-analyzer crate-graph cycle. Tests that need those crates belong in a
+    # separate `tests/*.rs` target.
+    deps = all_crate_deps(normal = True),
 )
 
 miri_test(
