@@ -5,7 +5,7 @@ use prost::Message;
 use prost_types::compiler;
 use std::io::{self, Read, Write};
 
-use crate::generated_types::{CustomIox2Options, GeneratedRustField, enum_proto_to_rust_type};
+use crate::generated_types::{GeneratedRustField, enum_proto_to_rust_type};
 
 /// Lets us decode a proto file without dropping custom options
 #[derive(prost::Message)]
@@ -30,11 +30,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         descriptor_pool.decode_file_descriptor_proto(proto_file.as_slice())?;
     }
 
-    let mut codegen_response = compiler::CodeGeneratorResponse::default();
-
-    // declare proto3 support
-    codegen_response.supported_features =
-        Some(compiler::code_generator_response::Feature::Proto3Optional as u64);
+    let mut codegen_response = compiler::CodeGeneratorResponse {
+        // declare proto3 support
+        supported_features: Some(compiler::code_generator_response::Feature::Proto3Optional as u64),
+        ..Default::default()
+    };
 
     let maybe_iox2_extensions = descriptor_pool.get_extension_by_name("cfw.iox2.options");
 

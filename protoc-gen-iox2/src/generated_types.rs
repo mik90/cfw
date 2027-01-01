@@ -8,10 +8,7 @@ pub fn iox2_options_for_field(
 ) -> Option<CustomIox2Options> {
     let field_options = field_descriptor.options();
 
-    let iox2_extensions = match maybe_iox2_extensions {
-        Some(v) => v,
-        None => return None,
-    };
+    let iox2_extensions = maybe_iox2_extensions.as_ref()?;
 
     if !field_options.has_extension(iox2_extensions) {
         return None;
@@ -61,7 +58,7 @@ pub fn proto_to_rust_type(
     use prost_reflect::Kind as prost_field_type;
 
     let maybe_iox2_field_options =
-        iox2_options_for_field(&field_descriptor, &maybe_iox2_extension_descriptor);
+        iox2_options_for_field(field_descriptor, maybe_iox2_extension_descriptor);
 
     let rust_field: RustType = match field_descriptor.kind() {
         prost_field_type::Double => RustType::Primitive("f64"),
@@ -260,7 +257,7 @@ impl GeneratedRustOutput {
     }
 }
 
-impl<'a> std::fmt::Display for GeneratedRustOutput {
+impl std::fmt::Display for GeneratedRustOutput {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_fmt(format_args!("//! Generated from {}\n", self.proto_file))?;
         if !self.extra_options.is_empty() {

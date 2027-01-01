@@ -4,6 +4,7 @@ exports_files([
     ".clang-tidy",
     "Cargo.lock",
     "MODULE.bazel",
+    "clippy.toml",
 ])
 
 test_suite(
