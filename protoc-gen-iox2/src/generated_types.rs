@@ -2,6 +2,31 @@ use anyhow::Context;
 use heck::ToUpperCamelCase;
 use std::{collections::HashSet, vec};
 
+pub fn iox2_options_for_field(
+    field_descriptor: &prost_reflect::FieldDescriptor,
+    maybe_iox2_extensions: &Option<prost_reflect::ExtensionDescriptor>,
+) -> Option<CustomIox2Options> {
+    let field_options = field_descriptor.options();
+
+    let iox2_extensions = match maybe_iox2_extensions {
+        Some(v) => v,
+        None => return None,
+    };
+
+    if !field_options.has_extension(iox2_extensions) {
+        return None;
+    }
+
+    let field_extension = field_options.get_extension(iox2_extensions);
+
+    if let prost_reflect::Value::Message(iox2_extension) = field_extension.as_ref() {
+        // TODO this could be a borrow, somehow
+        Some(CustomIox2Options::new(iox2_extension.clone()))
+    } else {
+        None
+    }
+}
+
 pub fn enum_proto_to_rust_type(
     enum_descriptor: &prost_reflect::EnumDescriptor,
 ) -> anyhow::Result<GeneratedRustEnum> {
@@ -31,9 +56,12 @@ pub fn enum_proto_to_rust_type(
 
 pub fn proto_to_rust_type(
     field_descriptor: &prost_reflect::FieldDescriptor,
-    maybe_iox2_custom_options: &Option<CustomIox2Options>,
+    maybe_iox2_extension_descriptor: &Option<prost_reflect::ExtensionDescriptor>,
 ) -> anyhow::Result<RustType> {
     use prost_reflect::Kind as prost_field_type;
+
+    let maybe_iox2_field_options =
+        iox2_options_for_field(&field_descriptor, &maybe_iox2_extension_descriptor);
 
     let rust_field: RustType = match field_descriptor.kind() {
         prost_field_type::Double => RustType::Primitive("f64"),
@@ -48,7 +76,7 @@ pub fn proto_to_rust_type(
         prost_field_type::Uint32 | prost_field_type::Fixed32 => RustType::Primitive("u32"),
         prost_field_type::Bool => RustType::Primitive("bool"),
         prost_field_type::String => {
-            let options = maybe_iox2_custom_options
+            let options = maybe_iox2_field_options
                 .as_ref()
                 .context("String types require a fixed capacity")?;
 
@@ -59,17 +87,20 @@ pub fn proto_to_rust_type(
             RustType::String(capacity)
         }
         prost_field_type::Message(message_descriptor) => {
+            /*
             let mut field_types: Vec<RustType> = vec![];
             for subfield_descriptor in message_descriptor.fields() {
                 field_types.push(proto_to_rust_type(
                     &subfield_descriptor,
-                    maybe_iox2_custom_options,
+                    maybe_iox2_extension_descriptor,
                 )?);
-            }
-            RustType::Message(field_types)
+            }*/
+            // TODO This doesn't handle messages declared in other modules
+            let iox2_message_type = format!("{}Iox2", message_descriptor.name());
+            RustType::Message(iox2_message_type)
         }
         prost_field_type::Bytes => {
-            let options = maybe_iox2_custom_options
+            let options = maybe_iox2_field_options
                 .as_ref()
                 .context("Byte buffers require a fixed capacity")?;
 
@@ -137,7 +168,8 @@ pub enum RustType {
     String(u32),
     /// Bytes with capacity
     Bytes(u32),
-    Message(Vec<RustType>),
+    /// Message type name as declared in our proto gen
+    Message(String),
     Enum(GeneratedRustEnum),
 }
 

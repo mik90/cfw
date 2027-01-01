@@ -5,7 +5,7 @@ use prost::Message;
 use prost_types::compiler;
 use std::io::{self, Read, Write};
 
-use crate::generated_types::{enum_proto_to_rust_type, CustomIox2Options, GeneratedRustField};
+use crate::generated_types::{CustomIox2Options, GeneratedRustField, enum_proto_to_rust_type};
 
 /// Lets us decode a proto file without dropping custom options
 #[derive(prost::Message)]
@@ -13,33 +13,6 @@ struct RawCodeGeneratorRequest {
     // tag 15 is the proto file in the raw request
     #[prost(bytes = "vec", repeated, tag = "15")]
     proto_file: Vec<Vec<u8>>,
-}
-
-fn iox2_field_options(
-    field_descriptor: &prost_reflect::FieldDescriptor,
-    maybe_iox2_extensions: &Option<prost_reflect::ExtensionDescriptor>,
-) -> Option<CustomIox2Options> {
-    let field_options = field_descriptor.options();
-
-    let iox2_extensions = match maybe_iox2_extensions {
-        Some(v) => v,
-        None => return None,
-    };
-
-    if !field_options.has_extension(iox2_extensions) {
-        return None;
-    }
-
-    let field_extension = field_options.get_extension(iox2_extensions);
-
-    if let prost_reflect::Value::Message(iox2_extension) = field_extension.as_ref() {
-        // TODO this could be a borrow, somehow
-        Some(generated_types::CustomIox2Options::new(
-            iox2_extension.clone(),
-        ))
-    } else {
-        None
-    }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -88,13 +61,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut rust_fields: Vec<generated_types::GeneratedRustField> = vec![];
 
             for field_descriptor in message.fields() {
-                let maybe_iox2_field_options =
-                    iox2_field_options(&field_descriptor, &maybe_iox2_extensions);
-
-                let rust_type = generated_types::proto_to_rust_type(
-                    &field_descriptor,
-                    &maybe_iox2_field_options,
-                )?;
+                let rust_type =
+                    generated_types::proto_to_rust_type(&field_descriptor, &maybe_iox2_extensions)?;
 
                 match rust_type {
                     generated_types::RustType::Primitive(v) => {
@@ -104,9 +72,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         });
                     }
                     generated_types::RustType::String(capacity) => {
-                        rust_output
-                            .imports
-                            .insert("::iceoryx2_bb_container::string::StaticString");
                         rust_fields.push(GeneratedRustField {
                             identifier: field_descriptor.name().to_string(),
                             rust_type: format!(
@@ -116,9 +81,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         });
                     }
                     generated_types::RustType::Bytes(capacity) => {
-                        rust_output
-                            .imports
-                            .insert("::iceoryx2_bb_container::vector::StaticVec");
                         rust_fields.push(GeneratedRustField {
                             identifier: field_descriptor.name().to_string(),
                             rust_type: format!(
@@ -127,8 +89,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             ),
                         });
                     }
-                    generated_types::RustType::Message(_submessage_fields) => {
-                        todo!("Submessages not handled yet")
+                    generated_types::RustType::Message(message_type) => {
+                        rust_fields.push(GeneratedRustField {
+                            identifier: field_descriptor.name().to_string(),
+                            rust_type: message_type,
+                        });
                     }
                     generated_types::RustType::Enum(_generated_enum) => {
                         todo!("Enums inside of message bodies are unsupported")

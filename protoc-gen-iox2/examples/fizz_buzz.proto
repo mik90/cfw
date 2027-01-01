@@ -17,3 +17,7 @@ enum FizzBuzzResults {
   FIZZ_BUZZ_RESULTS_BUZZ = 2;
   FIZZ_BUZZ_RESULTS_INTEGER = 3;
 }
+
+message FizzBuzzWrapper {
+    FizzBuzz inner = 1;
+}
