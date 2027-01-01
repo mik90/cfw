@@ -1,6 +1,6 @@
 use anyhow::Context;
 use heck::ToUpperCamelCase;
-use std::collections::HashSet;
+use std::{collections::HashSet, vec};
 
 pub fn enum_proto_to_rust_type(
     enum_descriptor: &prost_reflect::EnumDescriptor,
@@ -58,8 +58,15 @@ pub fn proto_to_rust_type(
 
             RustType::String(capacity)
         }
-        prost_field_type::Message(_m) => {
-            todo!("Submessage not yet supported")
+        prost_field_type::Message(message_descriptor) => {
+            let mut field_types: Vec<RustType> = vec![];
+            for subfield_descriptor in message_descriptor.fields() {
+                field_types.push(proto_to_rust_type(
+                    &subfield_descriptor,
+                    maybe_iox2_custom_options,
+                )?);
+            }
+            RustType::Message(field_types)
         }
         prost_field_type::Bytes => {
             let options = maybe_iox2_custom_options
