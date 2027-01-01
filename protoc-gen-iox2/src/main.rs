@@ -98,6 +98,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     generated_types::RustType::Enum(_generated_enum) => {
                         todo!("Enums inside of message bodies are unsupported")
                     }
+                    generated_types::RustType::List { element, capacity } => {
+                        let element_type = todo!("TODO handle element types");
+                        rust_fields.push(GeneratedRustField {
+                            identifier: field_descriptor.name().to_string(),
+                            rust_type: format!(
+                                "::iceoryx2_bb_container::vector::StaticVec<{}, {}>",
+                                capacity
+                            ),
+                        });
+                    }
+                    generated_types::RustType::Map {
+                        key,
+                        value,
+                        capacity,
+                    } => {
+                        todo!("map types")
+                    }
                 };
             }
 

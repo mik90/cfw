@@ -60,6 +60,18 @@ pub fn proto_to_rust_type(
     let maybe_iox2_field_options =
         iox2_options_for_field(field_descriptor, maybe_iox2_extension_descriptor);
 
+    let maybe_repeated_capacity: Option<u32> = if field_descriptor.is_list() {
+        let options = maybe_iox2_field_options
+            .as_ref()
+            .context("Repeated types require custom iox2 options")?;
+        let repeated_capacity = options
+            .iox2_capacity()
+            .context("Repeated types require a fixed capacity")?;
+        Some(repeated_capacity)
+    } else {
+        None
+    };
+
     let rust_field: RustType = match field_descriptor.kind() {
         prost_field_type::Double => RustType::Primitive("f64"),
         prost_field_type::Float => RustType::Primitive("f32"),
@@ -75,23 +87,22 @@ pub fn proto_to_rust_type(
         prost_field_type::String => {
             let options = maybe_iox2_field_options
                 .as_ref()
-                .context("String types require a fixed capacity")?;
+                .context("Container types (repeated/map) require custom iox2 options")?;
 
-            let capacity = options
-                .iox2_capacity()
-                .context("String types require a fixed capacity")?;
-
-            RustType::String(capacity)
+            if field_descriptor.is_list() {
+                let element_capacity = options
+                    .capacity_per_element()
+                    .context("String types require a fixed capacity")?;
+                RustType::String(element_capacity)
+            } else {
+                let capacity = options
+                    .iox2_capacity()
+                    .context("String types require a fixed capacity")?;
+                RustType::String(capacity)
+            }
         }
         prost_field_type::Message(message_descriptor) => {
-            /*
-            let mut field_types: Vec<RustType> = vec![];
-            for subfield_descriptor in message_descriptor.fields() {
-                field_types.push(proto_to_rust_type(
-                    &subfield_descriptor,
-                    maybe_iox2_extension_descriptor,
-                )?);
-            }*/
+            // TODO this is where maps would end up
             // TODO This doesn't handle messages declared in other modules
             let iox2_message_type = format!("{}Iox2", message_descriptor.name());
             RustType::Message(iox2_message_type)
@@ -99,13 +110,19 @@ pub fn proto_to_rust_type(
         prost_field_type::Bytes => {
             let options = maybe_iox2_field_options
                 .as_ref()
-                .context("Byte buffers require a fixed capacity")?;
+                .context("Container types (repeated/map) require custom iox2 options")?;
 
-            let capacity = options
-                .iox2_capacity()
-                .context("Byte buffers require a fixed capacity")?;
-
-            RustType::Bytes(capacity)
+            if field_descriptor.is_list() {
+                let element_capacity = options
+                    .capacity_per_element()
+                    .context("Byte types require a fixed capacity")?;
+                RustType::Bytes(element_capacity)
+            } else {
+                let capacity = options
+                    .iox2_capacity()
+                    .context("Byte types require a fixed capacity")?;
+                RustType::Bytes(capacity)
+            }
         }
         prost_field_type::Enum(e) => {
             let mut enumerators: Vec<(String, i32)> = vec![];
@@ -119,7 +136,14 @@ pub fn proto_to_rust_type(
         }
     };
 
-    Ok(rust_field)
+    // Wrap fields in repeated containers if requested
+    match maybe_repeated_capacity {
+        Some(c) => Ok(RustType::List {
+            element: Box::new(rust_field),
+            capacity: c,
+        }),
+        None => Ok(rust_field),
+    }
 }
 
 pub struct CustomIox2Options {
@@ -145,6 +169,27 @@ impl CustomIox2Options {
             .and_then(|value| value.as_u32())
     }
 
+    /// Only relevant in a repeated list
+    pub fn capacity_per_element(&self) -> Option<u32> {
+        self.message
+            .get_field_by_name("element")
+            .and_then(|value| value.as_u32())
+    }
+
+    /// Only relevant in a map
+    pub fn capacity_per_key(&self) -> Option<u32> {
+        self.message
+            .get_field_by_name("key")
+            .and_then(|value| value.as_u32())
+    }
+
+    /// Only relevant in a map
+    pub fn capacity_per_value(&self) -> Option<u32> {
+        self.message
+            .get_field_by_name("value")
+            .and_then(|value| value.as_u32())
+    }
+
     pub fn iox2_integer_width(&self) -> Option<Iox2IntegerWidth> {
         let maybe_enum_number = self
             .message
@@ -167,6 +212,17 @@ pub enum RustType {
     Bytes(u32),
     /// Message type name as declared in our proto gen
     Message(String),
+    /// Repeated types
+    List {
+        element: Box<RustType>,
+        capacity: u32,
+    },
+    // Map type
+    Map {
+        key: Box<RustType>,
+        value: Box<RustType>,
+        capacity: u32,
+    },
     Enum(GeneratedRustEnum),
 }
 

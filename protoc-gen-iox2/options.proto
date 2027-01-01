@@ -13,6 +13,13 @@ enum SmallIntegerWidth {
 message Iox2Options {
   optional uint32 capacity = 1;
   optional SmallIntegerWidth small_integer_width = 2;
+
+  // Options for the element type of a repeated field
+  optional Iox2Options element = 3;
+
+  // Options for the key/value types in a map
+  optional Iox2Options key = 4;
+  optional Iox2Options value = 5;
 }
 
 extend google.protobuf.FieldOptions {
